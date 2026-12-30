@@ -1564,10 +1564,10 @@ test('PlayCanvas evaluates rigid tracks and gameplay pause preserves authored an
   app.destroy();runCleanups();
 });
 
-test('SDK 9.0 starters install only their selected PlayCanvas systems and loaders',()=>{
+test('SDK 10.0 starters install only their selected PlayCanvas systems and loaders',()=>{
   for (const scene of ['sprites','lit']) {
     const {sdk,pc,create,runCleanups}=nativeAppTest();
-    assert.equal(sdk.SDK_VERSION,'9.0.0');
+    assert.equal(sdk.SDK_VERSION,'10.0.0');
     assert.equal('Application' in pc,false);
     const app=create({scene});
     assert.ok(app instanceof PlayCanvas.AppBase);

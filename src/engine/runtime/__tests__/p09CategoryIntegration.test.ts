@@ -28,7 +28,8 @@ import { DRAFT_TEXTURE_LIMITS } from '../draftTextureAssets';
 import { prepareNativeWebGlPreviewAssets, prepareSavedNativeWebGlAssets } from '../nativeWebGlPreview';
 import { buildAssetRunnableAppHtml, validateRunnableTextureApp } from '../../runnableTextureApp';
 import { LOCAL_PLAYCANVAS_PATH } from '../localPackageBundles';
-import { isStandaloneGuestDocument, SANDBOX_DOCUMENT_PREFIX } from '../universal/sandboxBootstrap';
+import { createMemoryAssetByteSource } from '../assets/scopedAssetBroker';
+import { acceptsAssetBytes, isStandaloneGuestDocument, SANDBOX_DOCUMENT_PREFIX } from '../universal/sandboxBootstrap';
 
 function makeStudyQueue(): StudyQueueItem[] {
   return [
@@ -135,6 +136,7 @@ test('P09.01: Standard Study uses shared SDK, scoped assets, CSP, unhandledrejec
   assert.equal(prep.ok, true);
   if (!prep.ok || prep.prepared.transport !== 'source_html') return;
   const doc = prep.prepared.srcDoc;
+  assert.equal(acceptsAssetBytes(doc),false);
   assert.equal(doc.includes("default-src 'none'"), true);
   assert.equal(doc.includes("connect-src 'none'"), true);
   assert.equal(doc.includes('__builtin:studyverse/sdk'), true);
@@ -502,6 +504,12 @@ test('Standalone PlayCanvas exports round-trip bundled guests and inline texture
   assert.equal(inline.assets[0].dataBase64,bytes.toString('base64'));
   const plain=parseSessionRunnableApp(await buildPreparedSessionRunnableApp(source));
   const embedded=parseSessionRunnableApp(await buildPreparedSessionRunnableApp({...source,assets,decoder}));
+  const sourceCode='export function renderSession(ctx){return StudyVerseAssets.getStats();}';
+  const metadata=parseSessionRunnableApp(await buildPreparedSessionRunnableApp({...source,assets,decoder,
+    sourceCode,files:[{path:'main.js',content:sourceCode}]}));
+  assert.equal(metadata.assets?.length ?? 0,0);
+  assert.ok(metadata.guestDocument.includes('tile.png'));
+  assert.ok(!metadata.guestDocument.includes(bytes.toString('base64')));
   assert.equal(embedded.assets?.[0].dataBase64,bytes.toString('base64'));
   assert.match(embedded.guestDocument,/loadTexture: __loadTexture/);
   assert.doesNotMatch(embedded.guestDocument,/getImageUrl:|getGlbBytes:|__installInlineLegacyAssets/);
@@ -561,11 +569,55 @@ test('Standard Study shares scoped PNGs in Live Test, saved practice and PlayCan
     html.replace(png,'AAAA'),html+'<!--STUDYVERSE_PNG_ASSETS_END-->',html+'é'.repeat(5*1024**2)])
     await assert.rejects(validateRunnableTextureApp(bad,decoder));
   const simple='export function renderGame(ctx){ctx.container.textContent="Ready";}';
-  const plain=await buildAssetRunnableAppHtml({...source,sourceCode:simple,files:[{path:'main.js',content:simple}]},assets,decoder);
+  const unused=await buildAssetRunnableAppHtml({...source,sourceCode:simple,files:[{path:'main.js',content:simple}]},assets,decoder);
+  assert.ok(!unused.includes(png));
+  assert.doesNotMatch(unused,/studyverse-inline-assets|__dispatchTx/);
+  const usesBytes='export function renderGame(){return StudyVerseAssets.readBytes("tile.png");}';
+  const plain=await buildAssetRunnableAppHtml({...source,sourceCode:usesBytes,files:[{path:'main.js',content:usesBytes}]},assets,decoder);
+  assert.ok(plain.includes(png));
   await validateRunnableTextureApp(plain,decoder);
   await assert.rejects(validateRunnableTextureApp(plain+'é'.repeat(1024**2),decoder),/2 MiB/);
 });
 
+
+test('Session host binds the broker and posts inline data only for byte consumers',async t=>{
+  const bus=Object.assign(new EventTarget(),{setTimeout:()=>1,clearTimeout(){}});
+  const global=globalThis as any;
+  const oldWindow=global.window,oldDocument=global.document;
+  t.after(()=>{
+    if(oldWindow===undefined)delete global.window;else global.window=oldWindow;
+    if(oldDocument===undefined)delete global.document;else global.document=oldDocument;
+  });
+  global.window=bus;
+  const assetSource=createMemoryAssetByteSource([{path:'a.png',mimeType:'image/png',bytes:Uint8Array.of(0),byteLength:1}]);
+  const assets=[{path:'a.png',mediaType:'image/png',byteLength:1,sha256:'0'.repeat(64),dataBase64:'AA=='}] as const;
+  for (const [call,expected] of [['getStats()',0],['readBytes("a.png")',1]] as const) {
+    const messages:string[]=[];
+    const source={postMessage(m:{type:string}){messages.push(m.type);}};
+    const frame=Object.assign(new EventTarget(),{contentWindow:source,style:{},setAttribute(){},remove(){}});
+    global.document={createElement:()=>frame};
+    const sourceCode='export function renderSession(ctx){StudyVerseAssets.'+call+';}';
+    const srcdoc=buildSessionSandboxDocument({framework:'vanilla',entryFile:'main.js',sourceCode,
+      files:[{path:'main.js',content:sourceCode}],assetManifest:assetSource.list()},'test');
+    let brokers=0;
+    const sandbox=mountPreparedSessionSandbox({append(){}} as unknown as HTMLElement,{
+      token:'test',srcdoc,assetSource,assets,bindAssetStats(){brokers++;return ()=>{brokers--;};},
+      session:{queue:makeStudyQueue(),supportedTypes:['multiple_choice'],moduleName:'Delivery',
+        timerSeconds:6,checkMode:'after_answering',encounterMode:'completion'}});
+    function send(type:string){
+      bus.dispatchEvent(Object.assign(new Event('message'),{source,origin:'null',
+        data:{version:SESSION_PROTOCOL_VERSION,type:'STUDYVERSE_SESSION_'+type,token:'test'}}));
+    }
+    send('READY');
+    assert.equal(sandbox.getPhase(),'starting');
+    assert.equal(brokers,expected);
+    assert.equal(messages.filter(type=>type==='STUDYVERSE_SESSION_ASSETS').length,expected);
+    const stopped=sandbox.dispose();
+    send('DISPOSED');
+    await stopped;
+    assert.equal(brokers,0);
+  }
+});
 
 test('Session countdown sends only current seconds, realigns delayed ticks and expires once', async t=>{
   const messages: any[]=[], clocks: (number|null)[]=[], revisions:number[]=[], completions:string[]=[];

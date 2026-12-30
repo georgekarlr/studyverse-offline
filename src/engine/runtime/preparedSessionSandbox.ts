@@ -1,3 +1,4 @@
+import { acceptsAssetBytes } from './universal/sandboxBootstrap';
 import {SESSION_PROTOCOL_VERSION} from './sessionProtocol.js';
 import {gameFrameName} from '../../runtime/gameMode';
 import {createSessionController,restoreSessionController,type PublicSessionState,type SessionCompletion,type SessionControllerSnapshot,type SessionFinishReason,type SessionRequestKind} from './sessionController';
@@ -64,7 +65,8 @@ export function mountPreparedSessionSandbox(host:HTMLElement,options:PreparedSes
   const {token,srcdoc}=options;
   if(!token||!srcdoc)throw Error('Missing prepared session document.');
   if(options.assets&&(!Array.isArray(options.assets)||options.assets.length>4))throw Error('Invalid prepared session assets.');
-  const scopedAssets=options.assets?.length?options.assets.map(entry=>({...entry})):undefined;
+  const delivery=acceptsAssetBytes(srcdoc);
+  const scopedAssets=delivery && options.assets?.length?options.assets.map(entry=>({...entry})):undefined;
   const controller=options.initialSnapshot
     ? restoreSessionController(options.initialSnapshot,{token,now:()=>performance.now()})
     : createSessionController({...options.session,token,now:()=>performance.now()});
@@ -80,7 +82,7 @@ export function mountPreparedSessionSandbox(host:HTMLElement,options:PreparedSes
   let disposal:Promise<void>|undefined,resolveDisposal:(()=>void)|undefined;
   let disposalTimeout:number|undefined,clockTimer:number|undefined,startupTimeout:number|undefined;
   const post=(type:string,fields:Record<string,unknown>={})=>frame.contentWindow?.postMessage({version:SESSION_PROTOCOL_VERSION,token,type,...fields},'*');
-  const assetBroker=options.assetSource?attachScopedAssetBroker({
+  const assetBroker=delivery && options.assetSource?attachScopedAssetBroker({
     getExpectedWindow:()=>frame.contentWindow,
     token,
     source:options.assetSource,

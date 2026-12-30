@@ -14,7 +14,7 @@ export const applicationSource = (lod:boolean) => String.raw`
     try {
       attachPlayCanvas(app,nativeLibrary);
       if (typeof __registerPlayCanvasApp==='function')
-        __registerPlayCanvasApp(app,nativeLibrary,getPerformanceProfile${lod ? ',(entity,changed)=>observeHierarchy(bindingFor(app),entity,changed)' : ''});
+        __registerPlayCanvasApp(app,nativeLibrary${lod ? ',(entity,changed)=>observeHierarchy(bindingFor(app),entity,changed)' : ''});
       pendingDevices.delete(device);
       return app;
     } catch (error) {

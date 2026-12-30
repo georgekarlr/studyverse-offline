@@ -343,8 +343,8 @@ test('A comment ending in punctuation cannot hide an imported HUD function', () 
   assert.equal(code.match(/__imp_0\.setText/g)?.length, 1);
 });
 
-test('SDK 9.0 rejects all previous dependency locks even when their source matches', () => {
-  for (const version of ['1.0.0','2.0.0','3.0.0','5.0.0','6.0.0','7.0.0','8.0.0',...Array.from({length:44},(_,minor)=>'4.'+minor+'.0')]) {
+test('SDK 10.0 rejects all previous dependency locks even when their source matches', () => {
+  for (const version of ['1.0.0','2.0.0','3.0.0','5.0.0','6.0.0','7.0.0','8.0.0','9.0.0',...Array.from({length:44},(_,minor)=>'4.'+minor+'.0')]) {
     for (const engine of ['none','current','previous']) {
       const content = (engine === 'none' ? '' : "import 'playcanvas';\n") +
         "import { createLoop } from 'studyverse/sdk';\nexport function renderGame(){return createLoop(()=>{});}";

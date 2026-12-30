@@ -13,10 +13,10 @@ import {decodeSessionGlb} from '../sessionGlbCore.js';
 import assert from 'node:assert/strict';
 import * as PlayCanvas from 'playcanvas';
 import {buildAmmoBundle, buildBasisBundle, buildLocalPlayCanvasBundle} from '../../../../scripts/build-renderer-packages.mjs';
-import {compileMultiFileRuntime} from '../../multiFileBundler';
+import {buildMultiFileSandboxSrcDoc,compileMultiFileRuntime} from '../../multiFileBundler';
 import {buildGuestAssetRuntimeScript} from '../assets/guestAssetRuntime';
 import type {AssetDescriptorEntry} from '../assets/scopedAssetBroker';
-import {moduleEngineRequirements,prepareLocalEngineSource} from '../localEngineProject';
+import {buildPreparedRunnableApp,moduleEngineRequirements,prepareLocalEngineSource} from '../localEngineProject';
 import {PLAYCANVAS_GUIDE_EXPORTS, AMMO_PATH, BASIS_PATH, LOCAL_PLAYCANVAS_PATH} from '../playCanvasPackage.js';
 import {compiledSource,resolveModuleGraph} from '../universal/moduleGraphResolver';
 import {buildSessionSandboxDocument} from '../sessionSandboxDocument';
@@ -189,7 +189,12 @@ test('Only reachable asset helpers select streaming, LOD, progressive and GPU wo
   new Function('window',small+'\n__installInlineAssets([{path:"data.json",mediaType:"application/json",dataBase64:"e30="}]);')(host);
   assert.deepEqual(await host.StudyVerseAssets.readJson('data.json'),{});
   host.StudyVerseAssets.dispose();
-  for (const use of ['const a=StudyVerseAssets;', 'window.StudyVerseAssets[method]();','const {createLod}=StudyVerseAssets;']){
+  for (const use of ['const a=StudyVerseAssets;','const a=window.StudyVerseAssets; a.getStats()',
+    'const {getStats:stats}=StudyVerseAssets;stats()', 'StudyVerseAssets["getStats"]()',
+    'if(typeof window!=="undefined") StudyVerseAssets.getStats()', 'const a=StudyVerseAssets; const b=`${a.list()}`',
+    'function info(){return a.getStats()} const a=StudyVerseAssets;']) assert.equal(compile(use),unused,use);
+  for (const use of ['const a=StudyVerseAssets;doSomething(a)', 'window.StudyVerseAssets[method]();',
+    'const a=StudyVerseAssets;a[method]()','export const a=StudyVerseAssets;', 'const {...rest}=StudyVerseAssets;']){
     assert.match(compile(use),/__createLod/);
     assert.match(compile(use),/__loadProgressive/);
   }
@@ -197,10 +202,12 @@ test('Only reachable asset helpers select streaming, LOD, progressive and GPU wo
   assert.equal(stats,unused);
   const resident=compile('StudyVerseAssets.createLod(levels,{app}); StudyVerseAssets.getStats()');
   assert.match(resident,/function __createLod/);
+  assert.equal(compile('const {createLod}=StudyVerseAssets;'),resident);
+  assert.equal(compile('const a=StudyVerseAssets; a.createLod(levels,{app});'),resident);
   assert.doesNotMatch(resident,/__createStreamedLod|__dispatchTx|__loadNativeSource|__textureLimit|__inlineAssetStore/);
   const streamed=compile('StudyVerseAssets.createStreamedLod(levels,callbacks)');
   assert.match(streamed,/function __createStreamedLod/);
-  assert.doesNotMatch(streamed,/function __createLod|__registerPlayCanvasApp|__loadNativeSource/);
+  assert.doesNotMatch(streamed,/function __createLod|__registerPlayCanvasApp|__loadNativeSource|__textureLimit/);
   const mixed=compile('StudyVerseAssets.createLod(levels,{app}); StudyVerseAssets.readText(path)');
   assert.match(mixed,/function __createLod/);
   assert.doesNotMatch(mixed,/__loadEngineAsset|__loadNativeSource|__textureLimit|__createStreamedLod/);
@@ -327,6 +334,77 @@ test('Offline PlayCanvas links exactly the requested APIs and native rigid bodie
       assert.equal(api.getStats().disposed,true);
       app.destroy();
     }
+  });
+
+  await t.test('Asset-free Standard preview, export and replay all install procedural LOD',async()=>{
+    const sourceCode=`import {AppBase,AppOptions,NullGraphicsDevice,Entity} from 'playcanvas';
+      import {registerPlayCanvasApp} from 'studyverse/sdk';
+      export function renderGame(ctx){
+        const device=new NullGraphicsDevice();
+        Object.defineProperty(device,'deviceType',{value:'webgl2'});
+        const app=new AppBase(device.canvas);
+        app.init(Object.assign(new AppOptions(),{graphicsDevice:device,devtools:false}));
+        registerPlayCanvasApp(app);
+        const a=new Entity('a',app),b=new Entity('b',app);
+        app.root.addChild(a);app.root.addChild(b);
+        const levels=window.StudyVerseAssets.createLod([{distance:0,entity:a},{distance:5,entity:b}],{app});
+        levels.update(10);
+        if (b.enabled && !a.enabled) ctx.container.started++;
+        return ()=>{levels.dispose();app.destroy();};
+      }`;
+    const project={sourceCode,name:'Scene',supportedType:'multiple_choice' as const,framework:'vanilla' as const,entryFile:'main.js'};
+    const preview=buildMultiFileSandboxSrcDoc({...project,...await prepareLocalEngineSource(project),token:'test',publicItemPayload:{}});
+    const exported=await buildPreparedRunnableApp(project);
+    for (const html of [preview,exported]) {
+      const script=html.slice(html.lastIndexOf('<script>')+8,html.lastIndexOf('</script>'));
+      assert.doesNotMatch(script,/__dispatchTx|__loadNativeSource/);
+      const errors:string[]=[],root={started:0};
+      const reset={addEventListener(_name:string,fn:()=>void){click=fn;}};
+      let click!:()=>void,hide!:()=>void;
+      const doc={getElementById:(id:string)=>id==='game-root'?root:id==='sv-standalone-reset'?reset:null,
+        addEventListener(){},removeEventListener(){}};
+      const win={parent:{postMessage(m:any){if (m.type==='STUDYVERSE_ERROR') errors.push(m.message);}},
+        addEventListener(n:string,f:()=>void){if (n==='pagehide') hide=f;},removeEventListener(){}};
+      new Function('window','document','console',script)(win,doc,{});
+      assert.deepEqual(errors,[]);
+      assert.equal(root.started,1);
+      if (html===exported) {
+        click();
+        assert.deepEqual(errors,[]);
+        assert.equal(root.started,2);
+      }
+      hide();
+    }
+  });
+
+  await t.test('An interrupted native shader scan cannot count as warmup of the replacement scene',async()=>{
+    const {script}=await build([...base,'Entity'],managed+',createLoop');
+    const load=new Function('window','requestAnimationFrame','cancelAnimationFrame',script+'\nreturn load;')(
+      {name:'sv-game:default:warm',addEventListener(){},removeEventListener(){}},()=>1,()=>{});
+    const pc=load('__builtin:playcanvas'),sdk=load('__builtin:studyverse/sdk');
+    const device=new pc.NullGraphicsDevice();
+    Object.defineProperty(device,'deviceType',{value:'webgl2'});
+    const app=new pc.AppBase(device.canvas);
+    app.init(Object.assign(new pc.AppOptions(),{graphicsDevice:device,devtools:false}));
+    sdk.registerPlayCanvasApp(app);
+    const scans:string[]=[],loop=sdk.createLoop(()=>{}),caller=new AbortController();
+    app.on('precompile:start',()=>scans.push(app.root.children[0].name));
+    app.start();
+    const first=loop.prepare(app,()=>app.root.addChild(new pc.Entity('first',app)),caller.signal);
+    const turn=()=>new Promise<void>(resolve=>setImmediate(resolve));
+    await turn();app.tick(10);await turn();
+    assert.deepEqual(scans,['first']);
+    caller.abort();
+    await assert.rejects(first,/interrupted/);
+    const second=loop.prepare(app,()=>{
+      app.root.children[0].destroy();
+      app.root.addChild(new pc.Entity('second',app));
+    });
+    await turn();
+    for(const time of [26,42,58,74]) {app.tick(time);await turn();}
+    assert.equal(await second,true);
+    assert.deepEqual(scans,['first','second']);
+    loop.dispose();app.destroy();
   });
 
   await t.test('Named camera, shadow and callback imports omit independent native effects',async()=>{

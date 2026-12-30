@@ -6,33 +6,41 @@ export const LAUNCH_HINTS = String.raw`
   var gameRelief = false;
 `;
 
+export const LOD_SCALE={low:1.5,medium:1.15,high:1} as const;
+
+// Also used by asset-only streams before a managed graphics profile is available.
+export const DEVICE_TIER = String.raw`
+  function __deviceTier(cores,ram,limited) {
+    if (limited || (cores>0 && cores<=2)) return 'low';
+    return ram>=8 && cores>=6 ? 'high' : 'medium';
+  }
+`;
+
 export const PROFILE_READERS = String.raw`
   // An advisory starting point without allocating a probe GL context.
   var performanceProfiles = Object.freeze({
-    low: Object.freeze({tier:'low',particleScale:0.5,shadowInterval:3,farAnimationInterval:4,lodScale:1.5}),
-    medium: Object.freeze({tier:'medium',particleScale:0.75,shadowInterval:2,farAnimationInterval:3,lodScale:1.15}),
-    high: Object.freeze({tier:'high',particleScale:1,shadowInterval:1,farAnimationInterval:2,lodScale:1})
+    low: Object.freeze({tier:'low',particleScale:0.5,shadowInterval:3,farAnimationInterval:4,lodScale:${LOD_SCALE.low}}),
+    medium: Object.freeze({tier:'medium',particleScale:0.75,shadowInterval:2,farAnimationInterval:3,lodScale:${LOD_SCALE.medium}}),
+    high: Object.freeze({tier:'high',particleScale:1,shadowInterval:1,farAnimationInterval:2,lodScale:${LOD_SCALE.high}})
   });
   const profileListeners=new Set();
   function refreshProfile(){
-    if (!profileListeners.size) return;
     const profile=getPerformanceProfile();
+    if (typeof __setLodScale==='function') __setLodScale(profile.lodScale);
+    if (!profileListeners.size) return;
     profileListeners.forEach(function(fn){try {fn(profile);} catch (_e) {}});
   }
+  ${DEVICE_TIER}
   var deviceTier;
   function defaultPerformanceTier() {
-    if (!deviceTier) {
-      const small=(hardwareConcurrency>0 && hardwareConcurrency<=2) || workingSetLimit()<=67108864;
-      deviceTier=small ? 'low' : deviceMemoryGiB>=8 && hardwareConcurrency>=6 ? 'high' : 'medium';
-    }
-    return deviceTier;
+    return deviceTier ??= __deviceTier(hardwareConcurrency,deviceMemoryGiB,workingSetLimit()<=67108864);
   }
   function getPerformanceProfile() {
     var requested=graphicsModes[graphicsMode].tier;
     var lower=gameRelief || memoryPressure || gamePower==='low-power';
     return performanceProfiles[requested || (lower ? 'low' : defaultPerformanceTier())];
   }
-
+  if (typeof __setLodScale==='function') __setLodScale(getPerformanceProfile().lodScale);
 `;
 
 export const GRAPHICS_MODES = String.raw`

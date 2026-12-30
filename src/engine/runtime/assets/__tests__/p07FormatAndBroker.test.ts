@@ -1,3 +1,4 @@
+import {acceptsAssetBytes} from '../../universal/sandboxBootstrap';
 import {createRuntimeDiagnosticsStore} from '../../graphicsDiagnostics';
 import { test, type TestContext } from 'node:test';
 import { AppBase, AppOptions, Asset, ContainerHandler, NullGraphicsDevice, RenderComponentSystem, TextureHandler, PIXELFORMAT_SRGBA8, PIXELFORMAT_RGBA8 } from 'playcanvas';
@@ -447,6 +448,8 @@ export function renderIndependent(ctx){void ctx;}`,
   ];
 
   for (const doc of docs) {
+    assert.equal(acceptsAssetBytes(doc),false);
+    assert.doesNotMatch(doc,/__dispatchTx|__inlineAssetStore/);
     assert.equal(doc.includes("Object.defineProperty(window, 'StudyVerseAssets'"), true);
     assert.equal(doc.includes('models/huge.glb'), true);
     assert.equal(doc.includes('10000000'), true);
@@ -1322,6 +1325,78 @@ test('A GLB above the per-entry cache budget remains transient across quality ch
   assert.equal(counts.reads,2);
   assert.equal(api.getStats().encodedCachedBytes,0);
   unload(low);unload(high);
+});
+
+test('Basic readers omit URL and lease stores and preserve transport and cache guarantees',async()=>{
+  const manifest=[{path:'data.json',mimeType:'application/json',byteLength:2}];
+  for(const methods of [['readJson'],['readText'],['readBytes'],['readBytes','acquireLease'],['getObjectUrl']]){
+    const script=buildGuestAssetRuntimeScript({tokenExpr:'"t"',methods,manifest});
+    if(!methods.includes('getObjectUrl')) assert.doesNotMatch(script,/__cachedAssetUrls|__pendingUrlPromises|__joinEngineLoad|__cacheUrl/);
+    if(!methods.includes('acquireLease')) assert.doesNotMatch(script,/__leasesByToken|__pinnedPaths/);
+    if(methods[0]==='readText'||methods[0]==='readJson') assert.doesNotMatch(script,/__cachedEncodedEntries|__idleBytes|__requestRangeFromHost/);
+    const sent:any[]=[];
+    const w={parent:{postMessage(m:unknown){sent.push(m);}},addEventListener(){},removeEventListener(){}};
+    const {api,receive}=new Function('window',script+';return {api:window.StudyVerseAssets,receive:__onAssetBrokerMessage};')(w);
+    const path=manifest[0].path;
+    const lease=api.acquireLease?.(path);
+    const read=()=>api[methods[0]](path);
+    const first=read(),second=read();
+    assert.equal(sent.length,1);
+    receive({source:w.parent,data:{...sent[0],type:'STUDYVERSE_ASSET_RESPONSE',byteLength:2,text:'{}',buffer:Uint8Array.of(123,125).buffer}});
+    const [a,b]=await Promise.all([first,second]);
+    assert.deepEqual(a,b);
+    if(methods[0]==='readBytes'){
+      assert.notEqual(a,b);
+      a.fill(0);
+      assert.deepEqual(await read(),Uint8Array.of(123,125));
+      assert.equal(sent.length,1);
+      if(lease){
+        assert.equal(api.getStats().pinnedBytes,2);
+        assert.equal(api.release(path),false);
+        assert.equal(lease.release(),true);
+      }
+      assert.equal(api.release(path),true);
+    }else if(methods[0]==='getObjectUrl') {
+      assert.match(a,/^blob:/);assert.equal(api.getStats().cachedUrlCount,1);
+      assert.equal(api.release(path),true);
+    }else assert.deepEqual(a,methods[0]==='readJson'?{}:'{}');
+    api.dispose();
+    assert.equal(api.getStats().cachedResourceCount,0);
+    assert.equal(api.getStats().pendingRequests,0);
+  }
+});
+
+test('Streamed LOD without an SDK import follows the device tier and memory pressure',async()=>{
+  const manifest=['near','far'].map(path=>({path,mimeType:'application/octet-stream',byteLength:1}));
+  const script=buildGuestAssetRuntimeScript({tokenExpr:'"t"',methods:['createStreamedLod'],manifest});
+  assert.doesNotMatch(script,/__textureLimit|__loadContexts|__cachedEncodedEntries/);
+  const host={parent:{postMessage(){}},addEventListener(){},removeEventListener(){}};
+  const api=new Function('window','navigator',script+';return window.StudyVerseAssets;')(
+    host,{deviceMemory:8,hardwareConcurrency:8});
+  const lod=api.createStreamedLod([{path:'near',distance:0},{path:'far',distance:10}],
+    {load:(path:string)=>path,show(){},unload(){}});
+  assert.equal(await lod.update(8),'near');
+  api.setMemoryPressure(true);
+  assert.equal(await lod.update(8),'far');
+  api.setMemoryPressure(false);
+  assert.equal(await lod.update(8),'near');
+  api.dispose();
+});
+
+test('Metadata and procedural LOD skip inline delivery, while dynamic readers keep it',()=>{
+  const file={path:'image.png',mimeType:'image/png',byteLength:128*1024} as const;
+  const dataBase64=Buffer.alloc(file.byteLength,5).toString('base64');
+  for (const [call,needed] of [
+    ['StudyVerseAssets.getStats()',false],['StudyVerseAssets.createLod(levels,{app})',false],
+    ['StudyVerseAssets.readBytes("image.png")',true],['StudyVerseAssets[method]()',true],
+  ] as const) {
+    const html=buildMultiFileSandboxSrcDoc({framework:'vanilla',entryFile:'main.js',token:'test',publicItemPayload:{},
+      sourceCode:'export function renderGame(ctx){return '+call+';}',assetManifest:[file],
+      inlineAssets:[{path:file.path,mediaType:file.mimeType,byteLength:file.byteLength,sha256:'0'.repeat(64),dataBase64}]});
+    assert.equal(acceptsAssetBytes(html),needed);
+    assert.equal(html.includes(dataBase64),needed);
+    assert.ok(html.includes(file.path));
+  }
 });
 
 test('Inline delivery delays decoding until a consumer reads that asset and keeps one private copy',async t=>{

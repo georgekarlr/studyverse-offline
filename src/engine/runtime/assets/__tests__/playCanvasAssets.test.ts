@@ -950,6 +950,21 @@ test('Streamed LOD reuses the selected result across frames, cancellation, retry
   await assert.rejects(group.update(0),/Invalid LOD/);
 });
 
+test('Disposal inside show releases the previous and incoming LOD exactly once',async()=>{
+  const {api}=makeGuest();
+  const freed:string[]=[],shown:string[]=[];
+  const group=api.createStreamedLod([{distance:0,path:'model.glb'},{distance:10,path:'tile.png'}],{
+    load:(path:string)=>path,
+    show(path:string){shown.push(path);if(path==='tile.png') group.dispose();},
+    unload(path:string){freed.push(path);}
+  });
+  await group.update(0);
+  await group.update(20);
+  group.dispose();api.dispose();
+  assert.deepEqual(shown,['model.glb','tile.png']);
+  assert.deepEqual(freed,shown);
+});
+
 test('An outgoing LOD cleanup error does not poison the visible replacement',async()=>{
   const {api}=makeGuest();
   const group=api.createStreamedLod([{distance:0,path:'model.glb'},{distance:10,path:'tile.png'}],{
@@ -975,7 +990,7 @@ test('Resident PlayCanvas LOD switches in place, resists threshold jitter and re
   assert.ok(!near.visible && far.enabled);
   assert.equal(group.update(9.8,'high'),far);
   assert.equal(group.update(9,'high'),near);
-  assert.equal(group.update(6,'low'),far);
+  assert.equal(group.update(8,'low'),far);
   group.update(0);
   app.fire('destroy');
   assert.ok(!near.visible && far.enabled);

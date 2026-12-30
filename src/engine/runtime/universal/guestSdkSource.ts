@@ -545,7 +545,7 @@ const services: Record<UniversalSdkExportName, ServiceSource> = {
           if (!current()) return;
           await stage(app,controller.signal);
           if (!current()) return;
-          const warmed=await prewarmShaders(app,app.scene,opts);
+          const warmed=await prewarmShaders(app,app.scene,opts,controller.signal);
           if (current() && release()) resolve(warmed);
         }
         cancelPreparation=interrupt;

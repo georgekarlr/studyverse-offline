@@ -2624,6 +2624,32 @@ test('Interruption releases preparation immediately even if the loader ignores i
   }
 });
 
+test('Resident and streamed LOD share live thresholds independently of texture settings',async()=>{
+  const manifest=['near','far'].map(path=>({path,mimeType:'application/octet-stream',byteLength:5}));
+  const assetSource=buildGuestAssetRuntimeScript({tokenExpr:'"t"',manifest,
+    methods:['createLod','createStreamedLod','setTextureQuality','getTextureLimit']});
+  const {create,pc,mockWindow,applyGraphics,runCleanups}=nativeAppTest(assetSource);
+  mockWindow.parent={postMessage(){}};
+  const app=create({unlit:true}),api=mockWindow.StudyVerseAssets as any;
+  const near=new pc.Entity('near',app),far=new pc.Entity('far',app);
+  app.root.addChild(near);app.root.addChild(far);
+  const resident=api.createLod([{entity:near,distance:0},{entity:far,distance:10}],{app});
+  const streamed=api.createStreamedLod([{path:'near',distance:0},{path:'far',distance:10}],
+    {load:(p:string)=>p,show(){},unload(){}});
+  async function both(distance:number,expected:string,tier?:string){
+    assert.equal(resident.update(distance,tier).name,expected);
+    assert.equal(await streamed.update(distance,tier),expected);
+  }
+  applyGraphics('balanced');await both(8,'near');
+  applyGraphics('performance');await both(8,'far');
+  applyGraphics('high',{texture:'low'});await both(7,'near');
+  assert.equal(api.getTextureLimit(),1024);
+  applyGraphics('high',{texture:'high'});await both(7,'near');
+  assert.equal(api.getTextureLimit(),4096);
+  await both(8,'far','low');await both(8,'near','high');
+  resident.dispose();streamed.dispose();api.dispose();app.destroy();runCleanups();
+});
+
 test('Late native warmup cannot release a replacement stage or block restart',async t=>{
   const {app,sdk,applyGraphics,runCleanups}=performanceApp();
   t.after(runCleanups);

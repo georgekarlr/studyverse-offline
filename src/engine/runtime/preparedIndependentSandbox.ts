@@ -1,3 +1,4 @@
+import { acceptsAssetBytes } from './universal/sandboxBootstrap';
 import {gameFrameName} from '../../runtime/gameMode';
 import {
   createCoalescedGameSaveCoordinator,
@@ -98,7 +99,7 @@ export function mountPreparedIndependentSandbox(
       '*'
     );
 
-  const assetBroker = options.assetSource
+  const assetBroker = options.assetSource && acceptsAssetBytes(srcdoc)
     ? attachScopedAssetBroker({
         getExpectedWindow: () => frame.contentWindow,
         token,

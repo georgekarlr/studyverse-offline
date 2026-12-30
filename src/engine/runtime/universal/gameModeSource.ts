@@ -32,18 +32,41 @@ export const GAME_MODE_SOURCE = String.raw`
 `;
 
 export const PREWARM_SOURCE = String.raw`
-  // PlayCanvas owns shader and pipeline compilation, including concurrent
-  // requests and teardown. An app driven only by manual draws has no engine
-  // tick to complete the promise, so leave it on the ordinary first-draw path.
-  async function prewarmShaders(app,scene,options) {
+  // PlayCanvas shares one native promise until precompile:end, even after
+  // scanning the scene. A later stage must include its own new materials.
+  let warmups;
+  async function prewarmShaders(app,scene,options,signal) {
     if (launchHints?.[2]!=='warm' || !scene || app?.scene!==scene || !app.graphicsDevice ||
         typeof app.precompile!=='function' || app.frameRequestId==null || app.xr?.active ||
         app.graphicsDevice.contextLost || pageHidden || memoryPressure || memoryStopped) return false;
     try {
+      const frustumCulling=options?.frustumCulling===true;
+      warmups ??= new WeakMap();
+      let job=warmups.get(app);
+      // Requests made before the same scan share the native work. Only a
+      // pending scan of an earlier scene or a different scope needs a wait.
+      while (job && (job.scanned || job.frustumCulling!==frustumCulling)) {
+        await job.promise;
+        if (signal?.aborted || !app.graphicsDevice || app.graphicsDevice.contextLost ||
+            app.scene!==scene || app.frameRequestId==null || app.xr?.active || pageHidden || memoryPressure || memoryStopped)
+          return false;
+        job=warmups.get(app);
+      }
       const cameras=bindingFor(app)?.directCameras;
       if (cameras) for (const sync of cameras) sync();
-      await app.precompile({frustumCulling:options?.frustumCulling===true});
-      return !!app.graphicsDevice && !app.graphicsDevice.contextLost && !memoryPressure && !memoryStopped;
+      if (!job) {
+        job={frustumCulling,scanned:false};
+        const started=app.once?.('precompile:start',()=>{job.scanned=true;});
+        try {
+          job.promise=app.precompile({frustumCulling});
+          warmups.set(app,job);
+          await job.promise;
+        } finally {
+          started?.off();
+          warmups.delete(app);
+        }
+      } else await job.promise;
+      return !signal?.aborted && !!app.graphicsDevice && !app.graphicsDevice.contextLost && !memoryPressure && !memoryStopped;
     } catch (_e) {return false;}
   }
 `;

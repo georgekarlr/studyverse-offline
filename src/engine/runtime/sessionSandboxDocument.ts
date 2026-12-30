@@ -32,6 +32,7 @@ export function buildSessionSandboxDocument(source:SessionSourceOptions,token:st
   const json=safeJsonForInlineScript;
   const playCanvas = compiled.resolvedGraph.requiredBundleIds.includes('playcanvas');
   const html = composeSandboxHtmlDocument({
+    assetBytes:compiled.assetBytes,
     playCanvas,
     cssTags:compiled.cssTags,
     cspOptions:{allowWasm:compiled.requiresWasm || hasWasmAsset(source.assetManifest),allowWorkerBlob:compiled.requiresWorkerBlob},

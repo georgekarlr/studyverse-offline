@@ -103,7 +103,7 @@ export function buildModelRuntime(needsMeasurement: boolean) {
   function __rememberModelBytes(group,revision,contents){
     const path=group.path, byteLength=contents.byteLength;
     if (group.edge<=1 || !byteLength || __underPressure || __inlineAssetStore.has(path) ||
-        __cachedEncodedEntries.has(path) || __pendingUrlPromises.has(path) ||
+        __cachedEncodedEntries.has(path) || (typeof __pendingUrlPromises!=='undefined' && __pendingUrlPromises.has(path)) ||
         byteLength>__maxEncodedCacheBytes/2 || __cacheBytes+byteLength>__maxEncodedCacheBytes) return;
     __changeCache(__cachedEncodedEntries,path,{path,revision,byteLength,bytes:new Uint8Array(contents),model:group});
     __evictUnprotectedEncodedCache(path);

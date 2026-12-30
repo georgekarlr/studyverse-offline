@@ -15,10 +15,15 @@ function block(entries:readonly AssetBackupEntry[]):string {
   return START+PREFIX+safeJsonForInlineScript(entries)+SUFFIX+END;
 }
 
-function assertTextureDocument(html:string):string {
+function checkTextureBudget(html:string) {
   const playCanvas=html.includes(PLAYCANVAS_FACTORY);
   if (!fitsGuestDocumentBudget(html,playCanvas))
     throw Error(playCanvas ? 'Packaged runtime document exceeds the 12 MiB limit.' : 'Standard texture runtime exceeds the 2 MiB limit.');
+  return playCanvas;
+}
+
+function assertTextureDocument(html:string):string {
+  const playCanvas=checkTextureBudget(html);
   // A single, inert data block follows the compiler's CSP. Recompute the
   // permitted header without evaluating any part of an imported document.
   for (const allowWorkerBlob of [false,true]) {
@@ -39,8 +44,9 @@ export async function buildAssetRunnableAppHtml(opts:BuildRunnableAppOptions,ass
   if(!/\.js$/i.test(project.entryFile))throw Error('Runnable textures require a JavaScript entry.');
   const entries=await encodeAssetBackupEntries(assets,project.files.map(f=>f.path),DRAFT_TEXTURE_LIMITS.assets);
   const manifest=await validateNativePngEntries(entries,DRAFT_TEXTURE_LIMITS,decoder);
-  const html=buildRunnableAppHtml(source,{block:block(entries),manifest});
-  assertTextureDocument(html);
+  const html=buildRunnableAppHtml(source,{block:()=>block(entries),manifest});
+  if (hasRunnableTextureBlock(html)) assertTextureDocument(html);
+  else checkTextureBudget(html);
   const parsed=parseRunnableAppHtml(html);
   if(!parsed.ok)throw Error(parsed.error);
   return html;

@@ -4,7 +4,7 @@ export const APP_ASSET_REGISTRY = String.raw`
   // Exactly one asset teardown per app. Remove it before callbacks can
   // re-enter the broker. A sandbox shutdown can also precede app.destroy().
   const __playCanvasApps = new Map();
-  function __registerPlayCanvasApp(app, pc, profile, observe) {
+  function __registerPlayCanvasApp(app, pc, observe) {
     if (__assetDisposed || __playCanvasApps.has(app)) return;
     const disposers=new Set();
     let loading;
@@ -18,7 +18,7 @@ export const APP_ASSET_REGISTRY = String.raw`
       for (const dispose of disposers) {try {dispose();} catch {}}
       disposers.clear();
     }
-    __playCanvasApps.set(app,{pc,profile,observe,disposers,close,get loading(){return loading??=new Map();}});
+    __playCanvasApps.set(app,{pc,observe,disposers,close,get loading(){return loading??=new Map();}});
     app.once('destroy',close);
   }
   function __engineFor(app) {
@@ -28,19 +28,7 @@ export const APP_ASSET_REGISTRY = String.raw`
   }
 `;
 
-export const SHARED_REQUESTS=String.raw`
-  function __awaitEngineLoad(promise,signal,onAbort) {
-    if (!signal) return promise;
-    return new Promise((resolve,reject) => {
-      const abort = () => {
-        reject(Error('Asset request aborted.'));
-        onAbort?.();
-      };
-      signal.addEventListener('abort',abort,{once:true});
-      if (signal.aborted) abort();
-      promise.then(resolve,reject).finally(() => signal.removeEventListener('abort',abort));
-    });
-  }
+export const ASSET_PRIORITY=String.raw`
   // The request signal follows a load through the byte, image and
   // registry stages. Promote only the shared job, never a caller's signal.
   const __loadContexts=new WeakMap();
@@ -71,6 +59,21 @@ export const SHARED_REQUESTS=String.raw`
       work.joined.clear();
     }
     work.pump?.();
+  }
+`;
+
+export const SHARED_REQUESTS=String.raw`
+  function __awaitEngineLoad(promise,signal,onAbort) {
+    if (!signal) return promise;
+    return new Promise((resolve,reject) => {
+      const abort = () => {
+        reject(Error('Asset request aborted.'));
+        onAbort?.();
+      };
+      signal.addEventListener('abort',abort,{once:true});
+      if (signal.aborted) abort();
+      promise.then(resolve,reject).finally(() => signal.removeEventListener('abort',abort));
+    });
   }
   // Keep only in-flight jobs here. Completed assets belong to the
   // native registry or the object URL cache.

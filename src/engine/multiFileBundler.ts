@@ -18,13 +18,14 @@ import {
 } from './runtime/universal/guestSdkSource';
 import { UNIVERSAL_SDK_BUILTIN_ID } from './runtime/universal/universalSdkContract';
 import {
+  METADATA_ONLY_HEADER,
   buildGuestCleanupHostScript,
   buildGuestPolicyAndDiagnosticsScript,
   safeJsonForInlineScript,
 } from './runtime/universal/sandboxBootstrap';
 import { buildAdvisoryRuntimePolicy, type AdvisoryRuntimePolicy } from './runtime/universal/resourceBudget';
 import type { AssetBackupEntry } from './runtime/assetBackupEntries';
-import { buildGuestAssetRuntimeScript, hasWasmAsset } from './runtime/assets/guestAssetRuntime';
+import { buildGuestAssetRuntimeScript, hasWasmAsset, needsAssetBytes } from './runtime/assets/guestAssetRuntime';
 import type { AssetDescriptorEntry } from './runtime/assets/scopedAssetBroker';
 import {
   resolvePackageSpecifier,
@@ -517,6 +518,7 @@ export function normalizeProjectFiles(
 }
 
 export interface CompiledMultiFileRuntime {
+  assetBytes:boolean;
   entryModuleId: string;
   htmlEntry: boolean;
   beforeEntry: string;
@@ -694,6 +696,8 @@ export function compileMultiFileRuntime(opts: {
     moduleFactories,
     mountCode,
     resolvedGraph,
+    assetBytes: needsAssetBytes({methods:resolvedGraph.assetMethods,manifest:opts.assetManifest,
+      basis:resolvedGraph.requiredBundleIds.includes('basis')}),
     dependencyLock: resolvedGraph.lock,
     requiresWasm: resolvedGraph.requiresWasm,
     // Keep worker-src closed unless the engine requires it or a project with
@@ -755,7 +759,7 @@ function buildMultiFileSandboxHtmlFromCompiled(
 
   return `<!doctype html>
 <html>
-<head>
+<head>${compiled.assetBytes ? '' : METADATA_ONLY_HEADER}
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 ${htmlEntry?'':`<style>
@@ -785,7 +789,7 @@ ${cssTags.join('\n')}
     tokenExpr: '__token',
     manifest: opts.assetManifest,
   })}
-  ${opts.inlineAssets?.length ? `__installInlineAssets(${safeJsonForInlineScript(opts.inlineAssets)});` : ''}
+  ${compiled.assetBytes && opts.inlineAssets?.length ? `__installInlineAssets(${safeJsonForInlineScript(opts.inlineAssets)});` : ''}
 
   function __reportError(err) {
     var msg = err && err.message ? err.message : String(err);

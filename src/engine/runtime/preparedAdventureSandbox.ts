@@ -1,3 +1,4 @@
+import { acceptsAssetBytes } from './universal/sandboxBootstrap';
 import {gameFrameName} from '../../runtime/gameMode';
 import {hasAppliedAdventureReceipt} from './adventureReceiptCheckpoint';
 import type { ActivityCompletionReceipt, StudyItemType } from '../../types/study';
@@ -112,7 +113,7 @@ export function mountPreparedAdventureSandbox(
       '*'
     );
 
-  const assetBroker = options.assetSource
+  const assetBroker = options.assetSource && acceptsAssetBytes(srcdoc)
     ? attachScopedAssetBroker({
         getExpectedWindow: () => frame.contentWindow,
         token,

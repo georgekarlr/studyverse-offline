@@ -1,3 +1,4 @@
+import { acceptsAssetBytes } from '../../engine/runtime/universal/sandboxBootstrap';
 import { usePlayerDiagnostics } from './usePlayerDiagnostics';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -265,11 +266,12 @@ export function useSandboxedGameRuntime({
       initialPhase: 'mounted',
     });
     sessionRef.current = session;
-    diagnosticsStore.setLaunchPhase(assetSource ? 'loading_resources' : 'starting');
+    const delivery=assetSource && acceptsAssetBytes(prepared.srcDoc);
+    diagnosticsStore.setLaunchPhase(delivery ? 'loading_resources' : 'starting');
     setRuntimeError(null);
     setPhase('mounted');
 
-    const assetBroker = assetSource
+    const assetBroker = delivery
       ? attachScopedAssetBroker({
           getExpectedWindow: () => iframeRef.current?.contentWindow ?? null,
           token: prepared.context.token,

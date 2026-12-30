@@ -1,7 +1,7 @@
 import { ktxLayout } from './ktxLayout';
 import { assetLayout, isGlbAsset } from './assetLayout';
-import { IDLE_LIST_SOURCE } from '../universal/idleListSource';
-import { APP_ASSET_REGISTRY, NATIVE_SOURCE, SHARED_REQUESTS, PLAYCANVAS_ASSET_RUNTIME } from './playCanvasAssetRuntime';
+import { cacheRuntime, URL_API, PROTECTION_API, RELEASE_URLS } from './assetCacheRuntime';
+import { APP_ASSET_REGISTRY, NATIVE_SOURCE, ASSET_PRIORITY, SHARED_REQUESTS, PLAYCANVAS_ASSET_RUNTIME } from './playCanvasAssetRuntime';
 import { PROJECT_WASM_RUNTIME } from './physicsWorkerRuntime';
 import { buildModelRuntime } from './modelRuntime';
 import { IMAGE_RUNTIME, KTX_RUNTIME, RASTER_RUNTIME, RASTER_TYPES, TEXTURE_POLICY, TEXTURE_REGISTRY, TEXTURE_RUNTIME } from './textureRuntime';
@@ -17,6 +17,15 @@ export function hasWasmAsset(entries?:readonly Pick<AssetDescriptorEntry,'path'|
 
 const wasmMethods=new Set(['compileWasm','instantiateWasm','runWasm','createPhysicsWorker','createPhysicsPool']);
 const discoveryMethods=new Set(['list','listManifest','resolvePath','has','getMetadata','getMediaType','getStats','supportsTextureQuality','createLod','dispose']);
+
+// A proven metadata-only graph needs neither byte delivery nor a host broker.
+// Computed access and SDK texture decoding retain transport.
+function usesBasis({basis,manifest}:Omit<GuestAssetRuntimeOptions,'tokenExpr'>) {
+  return basis===true && !!manifest?.some(e=>/\.ktx2$/i.test(e.path));
+}
+export function needsAssetBytes(options:Omit<GuestAssetRuntimeOptions,'tokenExpr'>) {
+  return !options.methods || options.methods.some(method=>!discoveryMethods.has(method)) || usesBasis(options);
+}
 
 export interface GuestAssetRuntimeOptions {
   /** JavaScript variable expression holding the sandbox token inside the guest script. */
@@ -37,7 +46,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   if (!options.manifest?.length) return discoveryRuntime(lod);
   const withWasm = hasWasmAsset(options.manifest) && (!options.methods ||
     options.methods.some(method=>wasmMethods.has(method)));
-  const entries = (options.manifest ?? []).map((entry) => ({
+  const entries = options.manifest.map((entry) => ({
     path: entry.path,
     mimeType: entry.mimeType,
     byteLength: entry.byteLength,
@@ -49,15 +58,22 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   const variantModels = uses('loadModel') && models.some(entry => entry.modelGpu?.images.length !== 0);
   const dds = uses('loadTexture') && entries.some(entry => /\.dds$/i.test(entry.path));
   const raster = uses('loadTexture') && entries.some(entry => RASTER_TYPES.some(type => type === (entry.mimeType || entry.mediaType)));
-  const basis = options.basis===true && entries.some(e=>/\.ktx2$/i.test(e.path));
+  const basis=usesBasis(options);
   const textures = dds || raster || basis;
-  const stream=dds || uses('readRanges') || uses('streamBytes') || entries.some(e=>e.byteLength>1024*1024);
   const streamedLod=uses('createStreamedLod'), progressive=uses('loadProgressive');
   const bitmaps=raster || variantModels;
   const native=uses('loadModel') || uses('loadSound');
   const registry=native || textures || lod;
+  const urls=uses('getObjectUrl');
+  const protectedPaths=['pin','unpin','acquireLease','releaseLease'].some(uses);
+  const binary=native || textures || urls || withWasm || uses('readBytes') || uses('readArrayBuffer');
+  const stream=dds || uses('readRanges') || uses('streamBytes') || (binary && entries.some(e=>e.byteLength>1024*1024));
+  const ranges=stream || uses('readRange');
+  const cache=binary || ranges || protectedPaths;
   const turns=stream || progressive;
-  const policy=textures || variantModels || streamedLod || progressive || uses('setTextureQuality') || uses('getTextureLimit');
+  const shared=native || textures || urls;
+  const priority=shared || turns;
+  const policy=textures || variantModels || progressive || uses('setTextureQuality') || uses('getTextureLimit');
   const manifestJson = safeJsonForInlineScript(entries);
   const metadata=String.raw`
   const __assetManifest = new Map();
@@ -124,7 +140,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       throw Error('Unknown local asset.');
     },
 `;
-  if (!basis && !withWasm && options.methods?.every(method=>discoveryMethods.has(method))) {
+  if (!needsAssetBytes(options)) {
     return discoveryRuntime(lod,metadata,discovery);
   }
 
@@ -150,7 +166,8 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   ${dds ? DDS_RUNTIME : ''}
   ${variantModels ? buildModelRuntime(models.some(entry => !entry.modelGpu)) : ''}
   ${withWasm ? PROJECT_WASM_RUNTIME : ''}
-  ${SHARED_REQUESTS}
+  ${priority ? ASSET_PRIORITY : ''}
+  ${shared ? SHARED_REQUESTS : ''}
   ${registry ? APP_ASSET_REGISTRY : ''}
   ${native || textures ? NATIVE_SOURCE : ''}
   ${native ? PLAYCANVAS_ASSET_RUNTIME : ''}
@@ -158,119 +175,32 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   const __policy = typeof window !== 'undefined' && window.__STUDYVERSE_POLICY__ && typeof window.__STUDYVERSE_POLICY__ === 'object'
     ? window.__STUDYVERSE_POLICY__
     : null;
-  const __maxEncodedCacheBytes = __policy && typeof __policy.encodedCacheBudgetBytes === 'number' && __policy.encodedCacheBudgetBytes > 0
+  ${cache ? `const __maxEncodedCacheBytes = __policy && typeof __policy.encodedCacheBudgetBytes === 'number' && __policy.encodedCacheBudgetBytes > 0
     ? __policy.encodedCacheBudgetBytes
-    : 48 * 1024 * 1024;
+    : 48 * 1024 * 1024;` : ''}
   const __v2RangeSupported = __policy && typeof __policy.v2RangeSupported === 'boolean'
     ? __policy.v2RangeSupported
     : true;
   const __maxQueuedGuestRequests = 32;
   const __inlineAssetStore = new Map();
-  ${IDLE_LIST_SOURCE}
-  const __idleBytes=idleList(), __idleUrls=idleList();
-  const __cachedAssetUrls = new Map();
   let __cacheBytes=0, __urlBytes=0, __urlCount=0, __pinnedBytes=0;
-  const __cachedEncodedEntries = new Map();
-  const __pinnedPaths = new Set();
-  const __leasesByToken = new Map();
-  const __leasesByPath = new Map();
+  ${cache ? cacheRuntime(urls,protectedPaths) : ''}
   const __pendingAssetRequests = new Map();
   const __queuedAssetRequests = [];
   const __inflightByKey = new Map();
-  const __pendingUrlPromises = new Map();
   let __knownHostRevision = null;
   let __assetDisposed = false;
   let __underPressure = false, __trimmedCacheBytes = 0;
+  ${streamedLod ? '__refreshStreamedTier();' : ''}
   let __streamedBytes=0, __rangeReads=0;
   let __assetReqSeq = 1;
-  let __leaseSeq = 1;
-  function __isPathProtected(path) {
-    return __pinnedPaths.has(path) || __leasesByPath.has(path);
-  }
-  // Account for both resident copies, but count a protected path only once.
-  function __pathBytes(path) {
-    const bytes=__cachedEncodedEntries.get(path), urls=__cachedAssetUrls.get(path);
-    return (urls?.byteLength ?? 0)+(bytes && !__urlFor(urls,bytes.revision) ? bytes.byteLength : 0);
-  }
-  // Only idle entries participate in eviction. URL construction temporarily
-  // holds both copies outside the queues, independently of pins and leases.
-  function __holdCache(path) {
-    const bytes=__cachedEncodedEntries.get(path),url=__cachedAssetUrls.get(path);
-    bytes?.queue?.remove(bytes);
-    url?.queue?.remove(url);
-  }
-  function __resumeCache(path) {
-    if (__pendingUrlPromises.has(path) || __isPathProtected(path)) return;
-    const bytes=__cachedEncodedEntries.get(path),url=__cachedAssetUrls.get(path);
-    if (bytes) __idleBytes.touch(bytes);
-    if (url) __idleUrls.touch(url);
-  }
-  function __changeCache(store,path,entry) {
-    const old=store.get(path);
-    if (!entry && !old) return;
-    const protectedPath=__isPathProtected(path);
-    const before=protectedPath ? __pathBytes(path) : 0;
-    const delta=(entry?.byteLength ?? 0)-(old?.byteLength ?? 0);
-    old?.queue?.remove(old);
-    if (entry) {
-      store.set(path,entry);
-      if (!protectedPath && !__pendingUrlPromises.has(path))
-        (store===__cachedAssetUrls ? __idleUrls : __idleBytes).touch(entry);
-    } else store.delete(path);
-    __cacheBytes+=delta;
-    if (store===__cachedAssetUrls) {
-      __urlBytes+=delta;
-      if (old && !entry) __releaseUrls(old);
-    }
-    if (protectedPath) __pinnedBytes+=__pathBytes(path)-before;
-  }
-  function __protectPath(path) {
-    if (__isPathProtected(path)) return;
-    __pinnedBytes+=__pathBytes(path);
-    __holdCache(path);
-  }
-  function __unprotectPath(path) {
-    if (!__isPathProtected(path)) {
-      __pinnedBytes-=__pathBytes(path);
-      __resumeCache(path);
-      __evictUnprotectedEncodedCache();
-    }
-  }
-  function __urlFor(entry,revision) {
-    return entry && (entry.revision===revision ? entry.url : entry.other?.get(revision));
-  }
-  function __releaseUrls(entry) {
-    __revokeBlobUrl(entry.url);
-    if (entry.other) for (const url of entry.other.values()) __revokeBlobUrl(url);
-    __urlCount-=1+(entry.other?.size ?? 0);
-  }
-  function __cacheUrl(path,url,size,revision='') {
-    const current=__cachedAssetUrls.get(path);
-    const byteLength=(current?.byteLength ?? 0)+size;
-    // Normally a launch sees a single revision. Keep older URLs usable
-    // until release without allocating a second index for that common case.
-    let other;
-    if (current) {
-      if (byteLength>__maxEncodedCacheBytes) {
-        __revokeBlobUrl(url);
-        throw Error('Release unused asset URLs before loading another revision.');
-      }
-      other=current.other ?? new Map();
-      other.set(current.revision,current.url);
-    }
-    __changeCache(__cachedAssetUrls,path,{path,url,revision,other,byteLength});
-    __urlCount++;
-    // A pending URL is budgeted once its last creator releases the bytes.
-    if (!__pendingUrlPromises.has(path)) __evictUnprotectedEncodedCache(null,path);
-    return url;
-  }
   function __computeAssetMetricSnapshot() {
     return {
       encodedCachedBytes: __cacheBytes,
       trimmedCacheBytes: __trimmedCacheBytes,
       streamedBytes: __streamedBytes, rangeReads: __rangeReads,
       pinnedBytes: __pinnedBytes,
-      cachedResourceCount: __cachedEncodedEntries.size + __urlCount,
+      cachedResourceCount: ${cache ? '__cachedEncodedEntries.size + __urlCount' : '0'},
       ${policy ? 'optimizedTextures:__optimizedTextures, avoidedTextureBytes:__avoidedTextureBytes,' : ''}
       activeRequests: __pendingAssetRequests.size,
       queuedRequests: __queuedAssetRequests.length,
@@ -302,50 +232,28 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       });
     } catch {}
   }
-  function __revokeBlobUrl(url) {
-    if (typeof url === 'string' && url.startsWith('blob:') && typeof URL === 'function' && typeof URL.revokeObjectURL === 'function') {
-      try { URL.revokeObjectURL(url); } catch {}
-    }
-  }
-  // Reclaim only private byte copies under soft pressure. Object URLs
-  // may still be in use by image/audio consumers outside the broker.
-  function __trimCache(goal,keepPath,soft) {
-    // The soft pass exhausts eligible private copies before the hard
-    // budget can require a URL revocation. Skip only the just-added key.
-    const queue=soft ? __idleBytes : __idleUrls;
-    const store=soft ? __cachedEncodedEntries : __cachedAssetUrls;
-    while (__cacheBytes>goal) {
-      let entry=queue.first;
-      if (entry && entry.path===keepPath) entry=entry.next;
-      if (!entry) break;
-      __changeCache(store,entry.path);
-      if (soft) __trimmedCacheBytes+=entry.byteLength;
-    }
-  }
   function __setMemoryPressure(active) {
     if (__assetDisposed) return;
     __underPressure=active===true;
+    ${streamedLod ? '__refreshStreamedTier();' : ''}
     if (__underPressure) {
-      __evictUnprotectedEncodedCache();
+      ${cache ? '__evictUnprotectedEncodedCache();' : ''}
       ${turns ? '__syncAssetTurns();' : ''}
     }
   }
+  ${cache || turns ? String.raw`
   function __onAssetVisibility() {
     if (__assetDisposed) return;
     ${turns ? '__syncAssetTurns();' : ''}
-    if (document.hidden) {
+    ${cache ? `if (document.hidden) {
       const before=__cacheBytes;
       __trimCache(0,null,true);
       if (__cacheBytes<before) __emitAssetDiagnostic('unknown_error','decode','info');
-    }
+    }` : ''}
   }
   if (typeof document!=='undefined' && document.addEventListener)
     document.addEventListener('visibilitychange',__onAssetVisibility);
-  function __evictUnprotectedEncodedCache(keepPath,keepUrl=keepPath) {
-    if (__underPressure || __cacheBytes>=__maxEncodedCacheBytes*0.9)
-      __trimCache(__maxEncodedCacheBytes*(__underPressure ? 0.5 : 0.75),keepPath,true);
-    if (__cacheBytes>__maxEncodedCacheBytes) __trimCache(__maxEncodedCacheBytes,keepUrl,false);
-  }
+  ` : ''}
   function __classifyBrokerErrorCode(brokerCode) {
     if (brokerCode === 'integrity_failed' || brokerCode === 'revision_mismatch') return 'asset_integrity';
     if (brokerCode === 'not_found') return 'asset_missing';
@@ -404,13 +312,13 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     // response or assembled from ranges. A live decoder takes ownership
     // unless a pin or lease requires retaining the original bytes.
     const bytes=value instanceof Uint8Array;
-    const cache=bytes && tx.kind!=='range' && value.byteLength<=__maxEncodedCacheBytes/2 &&
+    ${cache ? `const cache=bytes && tx.kind!=='range' && value.byteLength<=__maxEncodedCacheBytes/2 &&
       pendingCallers.some(c=>c.cache) && (__isPathProtected(tx.path) || !pendingCallers.some(c=>c.consume));
     if (cache) {
       __changeCache(__cachedEncodedEntries,tx.path,{bytes:value,byteLength:value.byteLength,
         path:tx.path,revision:tx.revision});
       __evictUnprotectedEncodedCache(tx.path);
-    }
+    }` : 'const cache=false;'}
     // A decoder can extract its levels synchronously, before a public reader
     // can mutate or transfer the full buffer. Only one full consumer owns it.
     let available=!cache;
@@ -560,10 +468,10 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
         caller.abortCleanup = () => signal.removeEventListener('abort', onAbort);
       }
       // A foreground reader promotes an already queued prefetch.
-      const background=__isBackground(opts);
+      const background=${priority ? '__isBackground(opts)' : "opts?.priority==='background'"};
       if (!tx.callers.length || !background) tx.background=background;
-      const work=background && __loadContexts.get(signal);
-      if (work) work.tx=tx;
+      ${priority ? `const work=background && __loadContexts.get(signal);
+      if (work) work.tx=tx;` : ''}
       tx.callers.push(caller);
       if (signal?.aborted) return cancel(Error('Asset request aborted.'));
       if (tx.controller) {
@@ -615,6 +523,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       catch (error) {return Promise.reject(error);}
     }
     const revision=__assetRevision(opts);
+  ${cache ? String.raw`
     const hit=mode==='bytes' && (consume || opts?.cache!==false) && __cachedEncodedEntries.get(path);
     if (hit && hit.revision===revision) {
       // Public byte reads always return isolated arrays. Only an internal
@@ -626,6 +535,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       hit.queue?.touch(hit);
       return Promise.resolve(Uint8Array.from(hit.bytes));
     }
+  ` : ''}
     if (!__assetManifest.has(path)) {
       return Promise.reject(Error('Unknown project asset: ' + path));
     }
@@ -659,12 +569,15 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     return __attachCallerToTx(tx, opts, consume);
   }
 
+  ${native || textures || uses('readArrayBuffer') ? String.raw`
   async function __readAssetBuffer(path,opts,consume=false) {
     const bytes=await __requestFromHost(path,'bytes',opts,consume);
     return bytes.byteOffset===0 && bytes.byteLength===bytes.buffer.byteLength
       ? bytes.buffer : bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength);
   }
 
+  ` : ''}
+  ${ranges ? String.raw`
   function __requestRangeFromHost(rawPath, offset, length, opts, pace) {
     if (__assetDisposed) return Promise.reject(Error('Asset runtime disposed.'));
     const path = __normAssetPath(rawPath);
@@ -726,6 +639,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     return __attachCallerToTx(tx, opts);
   }
 
+  ` : ''}
   // Keep just one representation of each inline asset. Replacing the getter
   // drops its encoded string, including for DDS and object URL consumers.
   function __inlineSource(encoded) {
@@ -752,41 +666,11 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     }
   }
 
-  function __releaseLeaseInternal(leaseOrPath) {
-    if (!leaseOrPath) return false;
-    if (typeof leaseOrPath === 'object' && typeof leaseOrPath.token === 'string') {
-      return __releaseLeaseInternal(leaseOrPath.token);
-    }
-    const tokenOrPath = String(leaseOrPath);
-    if (__leasesByToken.has(tokenOrPath)) {
-      const path = __leasesByToken.get(tokenOrPath);
-      __leasesByToken.delete(tokenOrPath);
-      const set = __leasesByPath.get(path);
-      if (set) {
-        set.delete(tokenOrPath);
-        if (set.size === 0) __leasesByPath.delete(path);
-      }
-      __unprotectPath(path);
-      return true;
-    }
-    // A released token must never fall through to a different path lease.
-    if (/^lease_[0-9]+$/.test(tokenOrPath)) return false;
-    try {
-      const clean = __normAssetPath(tokenOrPath);
-      const set = __leasesByPath.get(clean);
-      if (!set || set.size === 0) return false;
-      return __releaseLeaseInternal(set.values().next().value);
-    } catch {
-      return false;
-    }
-  }
-
   function __disposeUniversalAssets() {
     if (__assetDisposed) return;
     __assetDisposed = true;
     ${registry ? CLOSE_APPS : ''}
-    if (typeof document!=='undefined' && document.removeEventListener)
-      document.removeEventListener('visibilitychange',__onAssetVisibility);
+    ${cache || turns ? `if (typeof document!=='undefined') document.removeEventListener?.('visibilitychange',__onAssetVisibility);` : ''}
     for (const tx of __inflightByKey.values()) {
       if (!tx.controller) continue;
       tx.controller.abort();
@@ -811,17 +695,8 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     __pendingAssetRequests.clear();
     __queuedAssetRequests.length = 0;
     __inflightByKey.clear();
-    __pendingUrlPromises.clear();
-    for (const entry of __cachedAssetUrls.values()) __releaseUrls(entry);
-    __cachedAssetUrls.clear();
-    __cacheBytes=__urlBytes=__urlCount=__pinnedBytes=0;
-    __cachedEncodedEntries.clear();
-    __idleBytes.clear();
-    __idleUrls.clear();
+    ${cache ? '__disposeCache();' : ''}
     ${withWasm ? '__stopProjectWasm();' : ''}
-    __pinnedPaths.clear();
-    __leasesByToken.clear();
-    __leasesByPath.clear();
     __inlineAssetStore.clear();
   }
 
@@ -849,9 +724,10 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       return {module, instance};
     },
     ` : ''}
-    readBytes: (path, opts) => __requestFromHost(path, 'bytes', opts),
-    readArrayBuffer: (path,opts) => __readAssetBuffer(path,opts),
-    readRange: (path, offset, length, opts) => __requestRangeFromHost(path, offset, length, opts),
+    ${uses('readBytes') ? `readBytes: (path, opts) => __requestFromHost(path, 'bytes', opts),` : ''}
+    ${uses('readArrayBuffer') ? `readArrayBuffer: (path,opts) => __readAssetBuffer(path,opts),` : ''}
+    ${uses('readRange') ? `readRange: (path, offset, length, opts) => __requestRangeFromHost(path, offset, length, opts),` : ''}
+  ${uses('readText') || uses('readJson') ? String.raw`
     readText: (path, opts) => {
       if (__assetDisposed || opts?.signal?.aborted) return Promise.reject(Error('Asset request aborted.'));
       const clean = __normAssetPath(path);
@@ -862,92 +738,15 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       return __requestFromHost(clean, 'text', opts);
     },
     readJson: async (path, opts) => JSON.parse(await __studyVerseAssetsApi.readText(path, opts)),
-    getObjectUrl: async (path, opts) => {
-      const clean=__normAssetPath(path), revision=__assetRevision(opts);
-      if (__assetDisposed) throw Error('Asset runtime disposed.');
-      if (opts?.signal?.aborted) throw Error('Asset request aborted.');
-      const hit=__cachedAssetUrls.get(clean);
-      const ready=__urlFor(hit,revision);
-      if (ready) {hit.queue?.touch(hit);return ready;}
-      // Join before asking for bytes. One producer builds the immutable Blob,
-      // while callers can independently cancel their wait for its URL.
-      let jobs=__pendingUrlPromises.get(clean);
-      if (!jobs) {
-        jobs=new Map();
-        __pendingUrlPromises.set(clean,jobs);
-        __holdCache(clean);
-      }
-      try {
-        return await __joinEngineLoad(jobs,revision,opts,async controller=>{
-          const cached=__cachedEncodedEntries.get(clean);
-          const local=__inlineAssetStore.get(clean) || (cached?.revision===revision && cached);
-          const bytes=local ? await local.bytes : await __requestFromHost(clean,'bytes',{
-            ...opts,signal:controller.signal,cache:false
-          });
-          if (__assetDisposed || controller.signal.aborted || __pendingUrlPromises.get(clean)!==jobs)
-            throw Error('Asset URL request released.');
-          const existing=__urlFor(__cachedAssetUrls.get(clean),revision);
-          if (existing) return existing;
-          const meta=__assetManifest.get(clean);
-          const type=meta?.mimeType || meta?.mediaType || 'application/octet-stream';
-          const url=URL.createObjectURL(new Blob([bytes],{type}));
-          return __cacheUrl(clean,url,bytes.byteLength,revision);
-        });
-      } finally {
-        if (!jobs.size && __pendingUrlPromises.get(clean)===jobs) {
-          __pendingUrlPromises.delete(clean);
-          __resumeCache(clean);
-          __evictUnprotectedEncodedCache(null,clean);
-        }
-      }
-    },
-    acquireLease: path => {
-      if (__assetDisposed) throw Error('Asset runtime disposed.');
-      const clean = __normAssetPath(path);
-      if (!__assetManifest.has(clean)) {
-        throw Error('Unknown project asset: ' + clean);
-      }
-      const token = 'lease_' + (__leaseSeq++);
-      __protectPath(clean);
-      __leasesByToken.set(token, clean);
-      let set = __leasesByPath.get(clean);
-      if (!set) {
-        set = new Set();
-        __leasesByPath.set(clean, set);
-      }
-      set.add(token);
-      return Object.freeze({
-        token,
-        path: clean,
-        release: () => __releaseLeaseInternal(token),
-      });
-    },
-    releaseLease: __releaseLeaseInternal,
-    pin: path => {
-      const clean = __normAssetPath(path);
-      __protectPath(clean);
-      __pinnedPaths.add(clean);
-      return clean;
-    },
-    unpin: path => {
-      const clean = __normAssetPath(path);
-      const removed = __pinnedPaths.delete(clean);
-      if (removed) __unprotectPath(clean);
-      return removed;
-    },
+  ` : ''}
+    ${urls ? URL_API : ''}
+    ${protectedPaths ? PROTECTION_API : ''}
     release: path => {
       const clean = __normAssetPath(path);
-      if (__isPathProtected(clean)) {
-        return false;
-      }
-      const jobs=__pendingUrlPromises.get(clean);
-      if (jobs) {
-        __pendingUrlPromises.delete(clean);
-        for (const job of jobs.values()) job.controller.abort();
-      }
+      ${protectedPaths ? 'if (__isPathProtected(clean)) return false;' : ''}
+      ${urls ? RELEASE_URLS : ''}
       ${withWasm ? '__wasmCompiling.delete(clean); __wasmModules.delete(clean);' : ''}
-      __changeCache(__cachedEncodedEntries,clean);
-      __changeCache(__cachedAssetUrls,clean);
+      ${cache ? '__changeCache(__cachedEncodedEntries,clean);' : ''}
       window.parent.postMessage({ version: 1, token: ${options.tokenExpr}, type: 'STUDYVERSE_ASSET_RELEASE', path: clean }, '*');
       return true;
     },
@@ -963,9 +762,9 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
         cachedUrlBytes: __urlBytes,
         encodedCachedBytes: __cacheBytes,
         trimmedCacheBytes: __trimmedCacheBytes,
-        cachedResourceCount: __cachedEncodedEntries.size + __urlCount,
+        cachedResourceCount: ${cache ? '__cachedEncodedEntries.size + __urlCount' : '0'},
         pinnedBytes: __pinnedBytes,
-        leasedCount: __leasesByToken.size,
+        leasedCount: ${protectedPaths ? '__leasesByToken.size' : '0'},
         ${basis ? 'activeTranscodes:__queueBasis.active(),queuedTranscodes:__queueBasis.queued(),' : ''}
         pendingRequests: __pendingAssetRequests.size,
         queuedRequests: __queuedAssetRequests.length,

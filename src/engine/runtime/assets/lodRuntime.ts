@@ -1,6 +1,12 @@
+import {DEVICE_TIER,LOD_SCALE} from '../universal/profileSource';
+
 // Link the distance selector with either resident PlayCanvas levels or
 // asynchronous project assets. Only streamed levels depend on the broker.
 export const LOD_SELECTION=String.raw`
+  // The SDK publishes scale once per profile change, independent of texture size.
+  const __lodScales=Object.freeze(${JSON.stringify(LOD_SCALE)});
+  let __lodScale, __defaultLodScale=__lodScales.high;
+  function __setLodScale(scale){__lodScale=scale;}
   function __lodLevels(levels,make) {
     if (__assetDisposed || !Array.isArray(levels) || !levels.length || levels.length>16)
       throw Error('Provide one to sixteen LOD levels.');
@@ -10,8 +16,8 @@ export const LOD_SELECTION=String.raw`
       return make(level);
     });
   }
-  function __lodIndex(entries,previous,distance,tier,profile) {
-    const d=distance*(profile ? profile.lodScale : tier==='low' ? 2 : tier==='medium' ? 1.4 : 1);
+  function __lodIndex(entries,previous,distance,tier) {
+    const d=distance*(tier==='auto' ? __lodScale ?? __defaultLodScale : __lodScales[tier]);
     let next=Math.max(0,previous);
     const margin=previous>=0 ? 0.08 : 0;
     while (next+1<entries.length && d>=entries[next+1].distance*(1+margin)) next++;
@@ -70,7 +76,7 @@ export const RESIDENT_LOD=String.raw`
     }
     function update(distance,tier='auto') {
       if (disposed || !Number.isFinite(distance) || distance<0) throw Error('Invalid LOD update.');
-      const next=__lodIndex(entries,active,distance,tier,tier==='auto' && engine.profile?.());
+      const next=__lodIndex(entries,active,distance,tier);
       if (active!==next) {
         const previous=active;
         active=next;
@@ -99,6 +105,11 @@ export const RESIDENT_LOD=String.raw`
 `;
 
 export const STREAMED_LOD=String.raw`
+  ${DEVICE_TIER}
+  function __refreshStreamedTier(){
+    if (__lodScale===undefined)
+      __defaultLodScale=__lodScales[__deviceTier(__assetThreads,__assetRam,__smallWorkingSet())];
+  }
   // Keep the current model until its replacement is ready.
   function __createStreamedLod(levels,options) {
     if (typeof options?.load!=='function' || typeof options?.unload!=='function' || typeof options?.show!=='function')
@@ -126,10 +137,6 @@ export const STREAMED_LOD=String.raw`
     __assetJobs.add(dispose);
     function update(distance, tier = 'auto') {
       if (disposed || !Number.isFinite(distance) || distance < 0) return Promise.reject(Error('Invalid LOD update.'));
-      if (tier==='auto') {
-        const cap=__textureLimit();
-        tier=__smallWorkingSet() || cap<=1024 ? 'low' : cap<=2048 ? 'medium' : 'high';
-      }
       const next=__lodIndex(entries,pending?.index ?? active,distance,tier);
       if (pending) {
         if (pending.index === next) return pending.promise;
@@ -145,6 +152,9 @@ export const STREAMED_LOD=String.raw`
         const value = await options.load(entries[next].path, job.controller.signal);
         if (disposed || job !== pending) { drop(next,value); return; }
         try { options.show(value); } catch (err) { drop(next,value); throw err; }
+        // The callback can dispose the group or select a different level.
+        // Until publication the job still owns this value, even on reentry.
+        if (disposed || job !== pending) { drop(next,value); return; }
         const previous = active, old = current;
         active = next;
         current = value;

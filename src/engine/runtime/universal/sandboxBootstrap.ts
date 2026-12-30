@@ -9,6 +9,15 @@ const MAX_PLAIN_DOCUMENT_BYTES = 2 * 1024 * 1024;
 export const PLAYCANVAS_FACTORY = engineFactoryPrefix(PLAYCANVAS_BUILTIN_ID);
 export const PLAYCANVAS_HEADER = '\n<meta name="studyverse-engine" content="playcanvas">';
 
+// Fixed compiler opt-out in the prologue, before all project markup. A
+// document can decline delivery, never enable a source or grant permissions.
+export const METADATA_ONLY_HEADER='\n<meta name="studyverse-assets" content="metadata">';
+export function acceptsAssetBytes(html:string):boolean {
+  const head=html.slice(0,2048);
+  const charset=head.indexOf('<meta charset=');
+  return charset<0 || !head.endsWith(METADATA_ONLY_HEADER+'\n',charset);
+}
+
 export function fitsGuestDocumentBudget(html: string, packaged: boolean): boolean {
   const limit = packaged ? MAX_PACKAGED_RUNTIME_DOCUMENT_BYTES : MAX_PLAIN_DOCUMENT_BYTES;
   return html.length <= limit && new TextEncoder().encode(html).byteLength <= limit;
@@ -208,6 +217,7 @@ export function buildGuestPolicyAndDiagnosticsScript(options: {
 }
 
 export interface ComposeSandboxHtmlOptions {
+  assetBytes?:boolean;
   playCanvas?: boolean;
   cssTags: readonly string[];
   bodyMarkup?: string;
@@ -222,7 +232,7 @@ export function composeSandboxHtmlDocument(opts: ComposeSandboxHtmlOptions): str
   const styleTag = opts.baseStyle ?? DEFAULT_SANDBOX_BASE_STYLE;
   const body = opts.bodyMarkup ?? '<div id="game-root"></div>';
   const headExtra = opts.headExtra ? `\n${opts.headExtra}` : '';
-  return `${prefix}${opts.playCanvas ? PLAYCANVAS_HEADER : ''}
+  return `${prefix}${opts.playCanvas ? PLAYCANVAS_HEADER : ''}${opts.assetBytes===false ? METADATA_ONLY_HEADER : ''}
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 ${styleTag}
 ${opts.cssTags.join('\n')}${headExtra}

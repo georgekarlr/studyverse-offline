@@ -29,6 +29,7 @@ import {
   type SessionStandaloneConfig,
 } from './sessionRunnableContract';
 
+import {acceptsAssetBytes} from './universal/sandboxBootstrap';
 import {SESSION_HOST_ASSET_PATH, SESSION_PROTOCOL_VERSION} from './sessionProtocol.js';
 
 const hostCapability=createLocalEngineCapability({version:String(SESSION_PROTOCOL_VERSION),path:'/'+SESSION_HOST_ASSET_PATH,globalName:'StudyVerseSessionStandalone',moduleId:'__host:session',label:'session host'});
@@ -65,10 +66,11 @@ export async function buildPreparedSessionRunnableApp(input:BuildSessionRunnable
     const inspected=await inspectSessionAssetEntries(encoded,snapshot.decoder??decodeStaticPng);
     inline=prepareInlineSessionAssets(inspected);
   }
-  const {assets:assetEntries,assetManifest}=inline??{};
+  const assetManifest=inline?.assetManifest;
   const source={framework:snapshot.framework,files:project.files,entryFile:project.entryFile,sourceCode};
   const bundles=await prepareLocalEngineSource(source);
   const guestDocument=buildSessionSandboxDocument({...source,...bundles,codeOptimizer,assetManifest},SESSION_GUEST_TOKEN_SLOT);
+  const assetEntries=acceptsAssetBytes(guestDocument) ? inline?.assets : undefined;
   const manifest:SessionRunnableManifest={
     format:SESSION_RUNNABLE_FORMAT,
     version:assetEntries?.length?SESSION_RUNNABLE_V3_VERSION:requirements?SESSION_RUNNABLE_V2_VERSION:SESSION_RUNNABLE_VERSION,
