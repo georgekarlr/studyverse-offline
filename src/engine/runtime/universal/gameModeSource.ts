@@ -18,7 +18,9 @@ export const GAME_MODE_SOURCE = String.raw`
     return device;
   }
   function effectiveEffect(key) {
-    return graphicsOverrides[key] || (gameRelief ? (key==='shadows' ? 'low' : 'off') : null);
+    if (graphicsOverrides[key]) return graphicsOverrides[key];
+    if (gameRelief) return key==='shadows' ? 'low' : 'off';
+    return automaticGraphics && graphicsModes[graphicsMode].tier==='low' ? 'low' : null;
   }
 `;
 

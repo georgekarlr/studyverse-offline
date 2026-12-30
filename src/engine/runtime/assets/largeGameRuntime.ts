@@ -372,7 +372,9 @@ export const LARGE_GAME_RUNTIME = String.raw`
     // at a smaller authored level while another caller still needs the top.
     if (!__fixedTextureSize(opts)) limit=Math.min(limit,__textureLimit());
     const first=__ddsFirstLevel(device,mips,limit,opts.maxSize!=null && !opts.original);
-    return {mips,first,format,whole,reuse,native:native && !first && !opts.onPreview && opts.mipmaps!==false,edge:Math.max(mips[first].w,mips[first].h)};
+    if (opts.mipmaps===false && opts.shared!==false) layout.singleLevels=true;
+    return {mips,first,format,whole,reuse,singleLevels:layout.singleLevels,
+      native:native && !first && !opts.onPreview && opts.mipmaps!==false,edge:Math.max(mips[first].w,mips[first].h)};
   }
   function __ddsIndex(mips,limit,hardLimit) {
     let first=mips.findIndex(m=>Math.max(m.w,m.h)<=limit);
@@ -394,17 +396,21 @@ export const LARGE_GAME_RUNTIME = String.raw`
   // The registry key includes the application, revision and sharing policy.
   // Copy only the retained levels. A small texture must neither pin the full
   // donor buffer nor expose mutable source bytes through another handle.
+  function __ddsDonor(app,base,mip,format,count) {
+    const asset=app.assets.getByUrl(base+'/'+Math.max(mip.w,mip.h));
+    const texture=asset?.resource;
+    if (asset?.loaded && __textureOwners.has(asset) && texture?.device===app.graphicsDevice &&
+        texture.format===format && texture.width===mip.w && texture.height===mip.h &&
+        texture.numLevels===count && typeof texture.getSource==='function') return texture;
+  }
   function __copyDdsLevels(app,base,mips,first,format,length,allowUpgrade,single=false) {
     // Prefer the largest overlap. An upgrade needs a range source for
     // missing levels, while a downgrade already has everything it needs.
     const end=single ? first+1 : allowUpgrade ? mips.length : first;
     for (let i=0;i<end;i++) {
       if (i===first && !single) continue;
-      const asset=app.assets.getByUrl(base+'/'+Math.max(mips[i].w,mips[i].h));
-      const texture=asset?.resource;
-      if (!texture || !asset.loaded || !__textureOwners.has(asset) || texture.device!==app.graphicsDevice ||
-          texture.format!==format || texture.width!==mips[i].w || texture.height!==mips[i].h ||
-          texture.numLevels!==mips.length-i || typeof texture.getSource!=='function') continue;
+      const texture=__ddsDonor(app,base,mips[i],format,mips.length-i);
+      if (!texture) continue;
       if (single) {
         const source=texture.getSource(first-i);
         if (source instanceof Uint8Array && source.byteLength===mips[first].length)
@@ -473,10 +479,22 @@ export const LARGE_GAME_RUNTIME = String.raw`
     let first=selection.first;
     let whole=selection.whole || (first && __residentDds(clean,opts));
     const preferWhole=!whole && __preferWholeDds(clean,opts);
-    const donor=!whole && selection.reuse &&
-      __copyDdsLevels(app,base,mips,first,format,length,!preferWhole && !__inlineAssetStore.has(clean));
-    let bytes=donor?.bytes;
-    if (!whole && !bytes && (selection.native || (!first && length<=__chunkBytes) || preferWhole)) {
+    const canStream=!preferWhole && !__inlineAssetStore.has(clean);
+    const donor=!whole && selection.reuse && __copyDdsLevels(app,base,mips,first,format,length,canStream);
+    let bytes=donor?.bytes, levels;
+    // An upgrade from a single level already has the most expensive pixels.
+    // Snapshot matching levels before any await. The original handles
+    // may be edited or released while we read the missing part of the chain.
+    if (!whole && selection.reuse && selection.singleLevels && canStream && donor?.tail!==first) {
+      const single=__textureBase(clean,__assetRevision(opts),true,{mipmaps:false});
+      const end=donor?.tail ?? mips.length;
+      for (let i=first;i<end;i++) {
+        const source=__ddsDonor(app,single,mips[i],format,1)?.getSource(0);
+        if (source instanceof Uint8Array && source.byteLength===mips[i].length)
+          (levels ??= new Array(mips.length-first))[i-first]=source.slice();
+      }
+    }
+    if (!whole && !bytes && !levels && (selection.native || (!first && length<=__chunkBytes) || preferWhole)) {
       // Probe without moving the registry key while the full read is shared.
       // Skip only if the new first level lies beyond the received bytes.
       whole=await __readWholeDds(clean,opts,first && (()=>mips[first]),selection.native && (through=>
@@ -502,12 +520,8 @@ export const LARGE_GAME_RUNTIME = String.raw`
       const skip=mips[first].offset-whole.offset;
       bytes=!skip ? source : first ? source.slice(skip) : source.subarray(128);
     }
-    // Pack small levels in one read. A donor may already supply part or
-    // all of the chain. Stream only the missing higher-resolution levels.
     const resident=donor?.tail ?? (bytes ? first : mips.length);
-    let tail=resident;
-    while (tail>first && length-mips[tail-1].offset<=__chunkBytes) tail--;
-    const levels=new Array(mips.length-first);
+    levels ??= new Array(mips.length-first);
     function unpack(source,from,end){
       const start=mips[from].offset;
       if (source.byteLength!==(mips[end]?.offset ?? length)-start) throw Error('Incomplete texture.');
@@ -530,28 +544,34 @@ export const LARGE_GAME_RUNTIME = String.raw`
     if (previews) opts.signal.addEventListener('abort',dispose,{once:true});
     try {
       if (bytes) unpack(bytes,resident,mips.length);
-      if (tail<resident) {
-        const start=mips[tail].offset, count=(mips[resident]?.offset ?? length)-start;
-        await __paceStream(count,opts.signal);
-        unpack(await __requestRangeFromHost(clean,start,count,opts),tail,resident);
-      }
       let selected=first;
-      for (let i=(previews ? mips.length : tail)-1;i>=selected;i--) {
+      for (let i=(previews ? mips.length : resident)-1;i>=selected;i--) {
         const mip=mips[i];
-        if (i<tail) {
-          // A lower quality limit can skip the remaining large levels.
+        if (!levels[i-first]) {
           selected=selectLevel(mips,selected);
           if (selected<0) return;
           if (i<selected) break;
-          const data=await __collectStream(clean,{...mip,signal:opts.signal,priority:opts.priority,
-            revision:opts.revision,readAhead:true},()=>{
-            if (released || device.contextLost) throw Error('Texture upload stopped.');
-            selected=selectLevel(mips,selected);
-            return selected<0 || i<selected;
-          });
-          if (selected<0) return;
-          if (i<selected) break;
-          levels[i-first]=data;
+          if (mip.length<=__chunkBytes) {
+            // Pack adjacent small levels in one range without reading
+            // across a level supplied by an existing PlayCanvas texture.
+            const end=mip.offset+mip.length;
+            let from=i;
+            while (from>selected && !levels[from-first-1] && end-mips[from-1].offset<=__chunkBytes) from--;
+            const start=mips[from].offset, count=end-start;
+            await __paceStream(count,opts.signal);
+            unpack(await __requestRangeFromHost(clean,start,count,opts),from,i+1);
+            if (!previews) i=from;
+          } else {
+            const data=await __collectStream(clean,{...mip,signal:opts.signal,priority:opts.priority,
+              revision:opts.revision,readAhead:true},()=>{
+              if (released || device.contextLost) throw Error('Texture upload stopped.');
+              selected=selectLevel(mips,selected);
+              return selected<0 || i<selected;
+            });
+            if (selected<0) return;
+            if (i<selected) break;
+            levels[i-first]=data;
+          }
         }
         if (released || device.contextLost || opts.signal.aborted) throw Error('Texture upload stopped.');
         if (previews && i>first && !preview &&

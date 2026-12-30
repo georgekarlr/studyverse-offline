@@ -13,14 +13,17 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
   };
   var graphicsMode = 'auto', graphicsScale = 1, graphicsInitialized = false;
   var adaptiveLoops=0, hostPaused=false;
+  // Live Test has a diagnostic sink and no player preset. Players specify
+  // whether the overlay is visible or a session menu needs a snapshot.
+  let frameReports=hostTelemetry, menuHistory=false;
   var slowTime=0, fastTime=0, lastScaleAt=0, windowMs=0, windowFrames=0;
   // Presets and automatic load relief share the same commit. Callbacks may
   // install a camera, so choose the sizing target after notifying effects.
-  function publishGraphics({previous=graphicsOverrides,relief=gameRelief,resize,texture,modeChanged}) {
+  function publishGraphics({relief=gameRelief,resize,texture,modeChanged}) {
     const reliefChanged=relief!==gameRelief;
     gameRelief=relief;
     batchGraphics(function(){
-      if (previous!==graphicsOverrides || reliefChanged) publishEffects(previous,reliefChanged);
+      publishEffects();
       if (modeChanged || reliefChanged) refreshProfile();
       if (texture || reliefChanged) {
         try {window.StudyVerseAssets?.setTextureQuality?.(textureQuality());} catch (_e) {}
@@ -31,10 +34,12 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
   // Device creation can outlive iframe load. Keep only the most recent
   // request until native sizing and scene effects can report real support.
   let pendingGraphicsPort=null;
-  function reportGraphics(port) {
+  function reportGraphics(port,menuStats) {
     const support=graphicsCapabilities(), controls=advancedCapabilities(support);
-    if (!Object.values(controls).some(Boolean)) port.postMessage({status:'unsupported'});
-    else port.postMessage({status:'applied',fps:support.fps,resolution:support.resolution,advanced:controls});
+    const reply=Object.values(controls).some(Boolean) ?
+      {status:'applied',fps:support.fps,resolution:support.resolution,advanced:controls} : {status:'unsupported'};
+    if (menuStats) reply.menuStats=menuStats;
+    port.postMessage(reply);
     port.close();
   }
   function reportAttachedGraphics() {
@@ -54,6 +59,17 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     }
     var previous=graphicsOverrides, next=parseOverrides(event.data.advanced);
     const pauseChanged=hostPaused!==(event.data.suspended===true);
+    const menu=hostTelemetry && event.data.menuStats===true;
+    let menuStats;
+    if (menu && pauseChanged && !hostPaused) {
+      // Read the last presentation before pause resets timing. Use the
+      // one-use settings reply, independent of the diagnostic rate limit.
+      let latest;
+      for (const binding of engineBindings) {
+        if (binding.lastDraw!=null && (!latest || binding.lastDraw>latest.lastDraw)) latest=binding;
+      }
+      if (latest) menuStats=latest.metrics();
+    }
     hostPaused=event.data.suspended===true;
     if (pauseChanged) syncBackground();
     var modeChanged=graphicsMode!==mode;
@@ -62,8 +78,11 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     gameModeEnabled=event.data.gameMode===true;
     const profiling=event.data.profileGpu===true;
     const profileChanged=profiling!==showGpuTimings;
+    const reports=hostTelemetry && profiling;
+    const demandChanged=profileChanged || frameReports!==reports || menuHistory!==menu;
+    frameReports=reports;
+    menuHistory=menu;
     showGpuTimings=profiling;
-    if (profileChanged) engineBindings.forEach(binding=>binding.syncSampling());
     graphicsMode=mode;
     graphicsOverrides=next;
     if (resize) {
@@ -74,17 +93,21 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     if (resize || retime || pauseChanged) {
       resetAdaptation();
       engineBindings.forEach(function(binding){binding.reset();});
+    } else if (demandChanged) {
+      engineBindings.forEach(function(binding){
+        binding.syncSampling();
+        if (profileChanged) binding.native?.sync(performance.now());
+      });
     }
-    if(profileChanged && !(resize || retime || pauseChanged)) engineBindings.forEach(function(binding){binding.native?.sync(performance.now());});
     // A late renderer will read the latest settings when it attaches.
-    publishGraphics({previous,modeChanged,resize,
+    publishGraphics({modeChanged,resize,
       texture:!graphicsInitialized || modeChanged || previous.texture!==next.texture,
       relief:gameRelief && gameModeEnabled && mode==='auto' && dynamicResolution()});
     graphicsInitialized=true;
     pendingGraphicsPort?.close();
     pendingGraphicsPort=null;
     if (!engineBindings.size && automaticGraphics) pendingGraphicsPort=port;
-    else reportGraphics(port);
+    else reportGraphics(port,menuStats);
   }
   if (typeof window!=='undefined' && typeof window.addEventListener==='function') {
     window.addEventListener('message',receiveGraphics);

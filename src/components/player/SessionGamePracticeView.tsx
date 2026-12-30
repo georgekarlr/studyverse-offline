@@ -257,8 +257,13 @@ function SessionGameRound(
   const immersive = recoveryGate === 'active' && !error && !completion;
   const { root, nativeFullscreen, fullscreenSupported, fullscreenNotice, toggleFullscreen } =
     useImmersivePresentation(immersive);
-  const gamePerformance=useGamePerformance(root,immersive && active,{store:diagnosticsStore},launch.module.id,undefined,Boolean(menuDiagnostics || currentConfirm));
   const menu = useRef<HTMLDialogElement>(null);
+  const onMenuStats = useCallback((snapshot: RuntimeDiagnosticsSnapshot) => {
+    if (menu.current?.open) setMenuDiagnostics(snapshot);
+  }, []);
+  const gamePerformance=useGamePerformance(root,immersive && active,
+    {store:diagnosticsStore,onMenuStats:currentConfirm ? undefined : onMenuStats},
+    launch.module.id,undefined,Boolean(menuDiagnostics || currentConfirm));
   const errorPanelRef = useRef<HTMLDivElement>(null);
   const previousState = useRef<PublicSessionState | null>(null);
   const openMenu = () => {

@@ -125,7 +125,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
   }
   function engineBinding(engine) {
     var stopped = false, previous = null, lastReport = 0;
-    let history=null, profile=false, sampleLoops=false, reportLoops=false, gateLoops=false;
+    let history=null, pausedSample=null, profile=false, sampleLoops=false, reportLoops=false, gateLoops=false;
     var teardown = [];
     const loops=new Set();
     // Only consumers of displayed statistics need the interval ring. A
@@ -133,8 +133,9 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     let reporting=false;
     function syncSampling() {
       const active=!hostPaused && !binding.idle;
-      reporting=active && hostTelemetry && (showGpuTimings || reportLoops || (!loops.size && automaticGraphics));
-      const collect=active && (reporting || sampleLoops || showGpuTimings);
+      const eligible=reportLoops || (!loops.size && automaticGraphics);
+      reporting=active && frameReports && (showGpuTimings || eligible);
+      const collect=active && (reporting || sampleLoops || showGpuTimings || (menuHistory && eligible));
       binding.profilePreparation(active && (profile || showGpuTimings));
       if (binding.collect!==collect) {
         binding.collect=collect;
@@ -165,6 +166,10 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       binding.onDemand=awake>0 && requests===awake;
       const idle=loops.size>0 && !awake;
       if (binding.idle!==idle) {
+        // A game's own pause can arrive just before the player preset.
+        // Keep the existing ring until resume, without sorting or sending it.
+        pausedSample=idle && menuHistory && !hostPaused && binding.frames ?
+          {at:previous,missed:binding.missed,long:binding.longFrames,draws:binding.drawCalls} : null;
         binding.idle=idle;
         syncBackground();
         binding.reset();
@@ -173,18 +178,23 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     }
     // One report per application. Include custom profiling marks from active
     // clocks without sorting the same presentation history for each of them.
+    function metrics() {
+      const values={...frameResources(engine),droppedFrames:pausedSample?.missed ?? binding.missed,
+        longFrameCount:pausedSample?.long ?? binding.longFrames,cpuSubmissionMs:binding.native.prep,
+        gpuElapsedMs:gpuFrameTime(engine),...history.read()};
+      if (pausedSample) values.drawCalls=pausedSample.draws;
+      for (const item of loops) if (item.active && item.telemetry) item.contribute(values);
+      return values;
+    }
     function report(now) {
       if (now-lastReport<1000) return;
       lastReport=now;
-      const metrics={...frameResources(engine),droppedFrames:binding.missed,
-        longFrameCount:binding.longFrames,cpuSubmissionMs:binding.native.prep,
-        gpuElapsedMs:gpuFrameTime(engine),...binding.frames.read()};
-      for (const item of loops) if (item.active && item.telemetry) item.contribute(metrics);
       emitSdkDiagnostic({stage:'render',severity:'info',code:'unknown_error',
-        rendererKind:binding.renderer,rendererSupport:'supported',metrics});
+        rendererKind:binding.renderer,rendererSupport:'supported',metrics:metrics()});
     }
     var binding = {
-      app:engine, renderer:engine.graphicsDevice.deviceType,
+      app:engine, renderer:engine.graphicsDevice.deviceType, metrics,
+      get lastDraw(){return pausedSample?.at ?? (binding.frames ? previous : null);},
       collect:false, adapting:false, syncLoop, syncSampling, idle:false, onDemand:false, time:0, due:true, missed:0, longFrames:0, frames:null,
       reset:function(){
         syncSampling();

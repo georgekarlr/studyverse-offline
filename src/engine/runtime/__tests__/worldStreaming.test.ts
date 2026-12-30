@@ -1205,6 +1205,9 @@ for (const format of [PIXELFORMAT_DXT1,PIXELFORMAT_DXT3,PIXELFORMAT_DXT5]) test(
     assert.equal(source.buffer.byteLength,size);
     assert.deepEqual(source,bytes.subarray(offset,offset+size));
     const chain=await load({maxSize:512});
+    assert.deepEqual(calls,[128,size,bytes.length-offset-size]);
+    assert.notEqual(first.texture.getSource(0).buffer,chain.texture.getSource(0).buffer);
+    assert.deepEqual(chain.texture.getSource(0),source);
     assert.notEqual(first.texture,chain.texture);
     assert.equal(chain.texture.numLevels,10);
     first.dispose();alias.dispose();
@@ -1218,6 +1221,84 @@ for (const format of [PIXELFORMAT_DXT1,PIXELFORMAT_DXT3,PIXELFORMAT_DXT5]) test(
     assert.deepEqual(chain.texture.getSource(0),bytes.subarray(offset,offset+size));
     chain.dispose();copy.dispose();smaller.dispose();
     assert.equal(app.assets.list().length,0);
+  });
+
+test('Upgrading a 4K DDS reads only the remaining levels even if its original handle closes',async t=>{
+  const {load,bytes,app,bus,calls,allocations}=streamedDds(t,4096);
+  const first=await load({mipmaps:false});
+  const original=first.texture.getSource(0);
+  const start=calls.length;
+  bus.afterRead=n=>{
+    if (n===start+1) {
+      original.fill(0);
+      first.dispose();
+    }
+  };
+  const [chain,alias]=await Promise.all([load(),load({original:true})]);
+  assert.equal(chain.texture,alias.texture);
+  assert.equal(chain.texture.numLevels,13);
+  assert.deepEqual(calls.slice(start),[699064,MiB,MiB]);
+  assert.ok(!allocations.includes(bytes.length));
+  let offset=128;
+  for(let i=0;i<13;i++){
+    const level=chain.texture.getSource(i);
+    assert.deepEqual(level,bytes.subarray(offset,offset+level.length));
+    offset+=level.length;
+  }
+  assert.equal(offset,bytes.length);
+  chain.dispose();alias.dispose();
+  assert.equal(app.assets.list().length,0);
+});
+
+test('A higher DDS quality fills gaps around isolated levels without requesting those bytes again',async t=>{
+  const {load,calls,bytes,app}=streamedDds(t,2048);
+  const a=await load({mipmaps:false,maxSize:1024});
+  const b=await load({mipmaps:false,maxSize:256});
+  const start=calls.length;
+  const full=await load();
+  const extra=calls.slice(start);
+  assert.equal(extra.reduce((sum,n)=>sum+n,0),bytes.length-128-a.gpuBytes-b.gpuBytes);
+  assert.deepEqual(extra,[bytes.length-128-2*MiB-MiB/2-MiB/8-MiB/32,MiB/8,MiB,MiB]);
+  let offset=128;
+  for(let i=0;i<full.texture.numLevels;i++) {
+    const level=full.texture.getSource(i);
+    assert.deepEqual(level,bytes.subarray(offset,offset+level.length));
+    offset+=level.length;
+  }
+  assert.equal(offset,bytes.length);
+  full.dispose();a.dispose();b.dispose();
+  assert.equal(app.assets.list().length,0);
+});
+
+test('Live DDS levels and a lower resolution chain supply a complete upgrade without a transfer',async t=>{
+  const {load,calls,bytes,app}=streamedDds(t,2048);
+  const a=await load({mipmaps:false});
+  const b=await load({mipmaps:false,maxSize:1024});
+  const tail=await load({maxSize:512});
+  const start=calls.length;
+  const full=await load();
+  assert.equal(calls.length,start);
+  assert.equal(full.gpuBytes,bytes.length-128);
+  for(const [i,donor] of [a,b,tail].entries()){
+    const source=donor.texture.getSource(0);
+    assert.deepEqual(full.texture.getSource(i),source);
+    assert.notEqual(full.texture.getSource(i).buffer,source.buffer);
+    donor.dispose();
+  }
+  full.dispose();
+  assert.equal(app.assets.list().length,0);
+});
+
+for (const variant of [{shared:false},{revision:'new'},{onPreview(){}}]) test(
+  'A DDS upgrade isolates a single level from '+Object.keys(variant)[0],async t=>{
+    const {load,bytes,calls}=streamedDds(t,2048);
+    const first=await load({mipmaps:false});
+    first.texture.getSource(0).fill(0);
+    const start=calls.length;
+    const chain=await load(variant);
+    assert.ok(calls.slice(start).reduce((a,b)=>a+b,0)>=bytes.length-128);
+    assert.deepEqual(chain.texture.getSource(0),bytes.subarray(128,128+2*MiB));
+    first.dispose();chain.dispose();
   });
 
 test('Single-level DDS cancels a superseded range before allocating its entire level',async t=>{

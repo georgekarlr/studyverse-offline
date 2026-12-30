@@ -2,7 +2,7 @@ import {GameWorkload} from './GameWorkload';
 import {useGameMode} from './useGameMode';
 import React, {useEffect, useState, type RefObject} from 'react';
 import {Activity} from 'lucide-react';
-import type {RuntimeDiagnosticsSnapshot, RuntimeDiagnosticsStore} from '../../engine/runtime/graphicsDiagnostics';
+import {validateGuestDiagnosticPayload, type RuntimeDiagnosticsSnapshot, type RuntimeDiagnosticsStore} from '../../engine/runtime/graphicsDiagnostics';
 
 import { readGraphicsSupport, type GraphicsSupport } from '../../engine/advancedGraphics';
 import { DeviceAdvice, GameProfileControls } from './GameProfileControls';
@@ -34,7 +34,8 @@ function describeMode(mode:Mode,support:Support) {
   }
   return modes.find(m=>m[0]===mode)?.[2];
 }
-type Source = {store:RuntimeDiagnosticsStore} | {snapshot:RuntimeDiagnosticsSnapshot|null};
+type Source = {store:RuntimeDiagnosticsStore; onMenuStats?:(snapshot:RuntimeDiagnosticsSnapshot)=>void}
+  | {snapshot:RuntimeDiagnosticsSnapshot|null};
 
 // A preference can never update study or game state. Only the current frame
 // receives a preset, with a one-use reply port for feature detection.
@@ -51,6 +52,8 @@ export function useGamePerformance(root:RefObject<HTMLElement|null>, enabled:boo
     ? session.settings.games?.find(game => game.id === id)?.preferences ?? gamePreferences(session.settings)
     : local;
   const { graphics: mode, overlay: visible } = settings;
+  const onMenuStats='store' in source ? source.onMenuStats : undefined;
+  const menuStore=onMenuStats && 'store' in source ? source.store : undefined;
   const change = (next: GamePreferences) => session ? session.update(id, next) : setLocal(next);
   const update = (patch: Partial<GamePreferences>) => change({...settings, ...patch});
   const setMode = (graphics: Mode) => update({graphics});
@@ -83,6 +86,16 @@ export function useGamePerformance(root:RefObject<HTMLElement|null>, enabled:boo
         stop();
         if (!frame.isConnected) return;
         const reply=event.data;
+        if (suspended && menuStore && onMenuStats && reply?.menuStats) {
+          // Only bounded metrics may cross the settings channel. Never
+          // accept a guest error or a launch-state change on this port.
+          const result=validateGuestDiagnosticPayload({stage:'render',severity:'info',
+            code:'unknown_error',metrics:reply.menuStats});
+          if (result.ok && result.payload.metrics?.fps!=null) {
+            menuStore.recordGuestDiagnostic(result.payload);
+            onMenuStats(menuStore.getSnapshot());
+          }
+        }
         if (reply?.status!=='applied') {unavailable();return;}
         const controls=readGraphicsSupport(reply.advanced);
         const fps=reply.fps===true, resolution=reply.resolution===true;
@@ -92,7 +105,7 @@ export function useGamePerformance(root:RefObject<HTMLElement|null>, enabled:boo
       };
       const preset = {
         type:'STUDYVERSE_GRAPHICS_PRESET',
-        mode, autoScale, advanced, gameMode:options.enabled, profileGpu:visible, suspended,
+        mode, autoScale, advanced, gameMode:options.enabled, profileGpu:visible, menuStats:!!onMenuStats, suspended,
       };
       try{frame.contentWindow.postMessage(preset,'*',[channel.port2]);}
       catch{stop();unavailable();}
@@ -101,7 +114,7 @@ export function useGamePerformance(root:RefObject<HTMLElement|null>, enabled:boo
     container.addEventListener('load',load,true);
     sync();
     return ()=>{stop();container.removeEventListener('load',load,true);};
-  },[root,enabled,mode,overrides,options.enabled,visible,suspended]);
+  },[root,enabled,mode,overrides,options.enabled,visible,suspended,menuStore,onMenuStats]);
   // Collapse duplicate presets when the game exposes only one control.
   const selection=support==='fps'&&mode==='high'?'balanced':
     support==='resolution'&&mode==='ultra'?'high':mode;

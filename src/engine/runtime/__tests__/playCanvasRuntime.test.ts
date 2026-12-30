@@ -174,6 +174,7 @@ test('Idle sampling detaches from the native clock and preserves unrelated subsc
     applyGraphics('high');
     assert.deepEqual(hooks(),[false,false,false]);
     loop.start(app);
+    loop.getStats();
     assert.deepEqual(hooks(),[true,true,false]);
     loop.pause();
     assert.deepEqual(hooks(),[false,false,false]);
@@ -724,6 +725,7 @@ test('Native requests cap a 120 Hz PlayCanvas clock without toggling automatic r
   const loop=sdk.createLoop(()=>callbacks++);
   loop.start(app);
   applyGraphics('performance');
+  loop.getStats();
   for (let i=0;i<240;i++) app.step(1000/120);
   assert.deepEqual([updates,callbacks,app.draws,writes,auto],[240,60,60,1,false]);
   assert.equal(loop.getStats().fps,30);
@@ -909,6 +911,81 @@ test('Host pause unbinds SDK update and input handles without touching native li
   app.fire('destroy');
 });
 
+test('Only Live Test and an open player overlay submit periodic frame reports',t=>{
+  let sorts=0,reports=0;
+  class Counter extends Float64Array {
+    sort(){sorts++;return super.sort();}
+  }
+  const {app,sdk,applyGraphics,profiler,runCleanups,mockWindow}=performanceApp(
+    loadGuestSdkInMockEnv({floatType:Counter}));
+  t.after(runCleanups);
+  mockWindow.__STUDYVERSE_REPORT_DIAGNOSTIC__=(payload:{stage:string})=>{
+    if(payload.stage==='render') reports++;
+  };
+  const run=()=>{for(let i=0;i<130;i++) app.step(16);};
+  const loop=sdk.createLoop(()=>{});
+  loop.start(app);
+  run();
+  assert.deepEqual([reports,sorts],[2,2]);
+  applyGraphics('high',{fps:'unlimited'});
+  assert.equal(app.hasEvent('frameend'),false);
+  run();
+  assert.deepEqual([reports,sorts],[2,2]);
+  applyGraphics('high',{fps:'unlimited'},true);
+  assert.equal(profiler.enabled,true);
+  run();
+  assert.deepEqual([reports,sorts],[4,4]);
+  applyGraphics('high',{fps:'unlimited'});
+  assert.equal(profiler.enabled,false);
+  assert.equal(app.hasEvent('frameend'),false);
+  run();
+  assert.equal(loop.getStats().fps,0);
+  run();
+  assert.equal(loop.getStats().fps,62.5);
+  assert.deepEqual([reports,sorts],[4,4]);
+  assert.equal(loop.getStats({percentiles:true}).frameIntervalP95Ms,16);
+  assert.equal(sorts,5);
+  loop.dispose();
+  run();
+  assert.equal(app.hasEvent('frameend'),false);
+  assert.equal(reports,4);
+  app.fire('destroy');
+});
+
+for(const selfPause of [false,true]) test('A session menu receives one bounded, pre-pause frame snapshot, game paused '+selfPause,t=>{
+  let sorts=0,reports=0;
+  class Counter extends Float64Array {
+    sort(){sorts++;return super.sort();}
+  }
+  const {app,sdk,applyGraphics,profiler,runCleanups,mockWindow}=performanceApp(
+    loadGuestSdkInMockEnv({floatType:Counter}));
+  t.after(runCleanups);
+  mockWindow.__STUDYVERSE_REPORT_DIAGNOSTIC__=()=>reports++;
+  const preset=(paused:boolean)=>applyGraphics('performance',{},false,paused,true,true).reply as
+    {menuStats?:{fps:number,frameIntervalP95Ms:number,engineFps?:number}};
+  Object.assign(app.stats,{fps:60,drawCallCount:9});
+  const loop=sdk.createLoop(()=>{});
+  loop.start(app);
+  preset(false);
+  for(let i=0;i<240;i++) app.step(1000/60);
+  assert.deepEqual([app.draws,reports,sorts,profiler.enabled],[120,0,0,false]);
+  if(selfPause) loop.pause();
+  const stats=preset(true).menuStats!;
+  assert.equal(stats.fps,30);
+  assert.equal(stats.frameIntervalP95Ms,33.33);
+  if(!selfPause) assert.equal(stats.engineFps,60);
+  assert.equal(app.hasEvent('frameend'),false);
+  assert.equal(preset(true).menuStats,undefined);
+  assert.deepEqual([reports,sorts],[0,1]);
+  app.step(6000);
+  preset(false);
+  if(selfPause) loop.resume();
+  for(let i=0;i<12;i++) app.step(40);
+  assert.equal(preset(true).menuStats?.fps,25);
+  assert.deepEqual([reports,sorts],[0,2]);
+  loop.dispose();app.fire('destroy');
+});
+
 test('Manual graphics without telemetry keep only the native postrender memory sample',t=>{
   const {app,sdk,applyGraphics,runCleanups}=performanceApp();
   t.after(runCleanups);
@@ -928,10 +1005,14 @@ test('Manual graphics without telemetry keep only the native postrender memory s
   assert.deepEqual(hooks(),[false,false,false,true]);
   const loop=sdk.createLoop(()=>{});
   loop.start(app);
+  assert.deepEqual(hooks(),[false,false,false,true]);
+  loop.getStats();
   assert.deepEqual(hooks(),[true,true,true,true]);
   loop.dispose();
   assert.deepEqual(hooks(),[false,false,false,true]);
   sdk.setAutomaticGraphics(true);
+  assert.deepEqual(hooks(),[true,false,false,true]);
+  applyGraphics('auto',{},true);
   assert.deepEqual(hooks(),[true,true,true,true]);
   app.fire('destroy');
   assert.ok(!hooks().some(Boolean));
@@ -944,6 +1025,7 @@ test('Suspension releases presentation events and leaves native one-shot UI draw
   const hooks=()=>events.map(event=>app.hasEvent(event));
   const loop=sdk.createLoop(()=>{});
   loop.start(app);
+  loop.getStats();
   for (const host of [true,false,true]) {
     const pause=(on:boolean)=>host ? applyGraphics('auto',{},false,on) : on ? loop.pause() : loop.resume();
     const before=app.draws;
@@ -1029,6 +1111,65 @@ test('A delayed PlayCanvas device answers only the latest preset after scene set
   const pending=env.applyGraphics('auto');
   env.runCleanups();
   assert.deepEqual(pending,{closed:true,reply:undefined});
+});
+
+test('Performance presets apply Low only to registered effects and restore each authored value',t=>{
+  const {app,sdk,applyGraphics,runCleanups}=performanceApp();
+  t.after(runCleanups);
+  const lighting={shadowAtlasResolution:4096};
+  Object.assign(app.scene,{clusteredLightingEnabled:true,lighting});
+  const sun={system:{app},type:'directional',castShadows:true,shadowResolution:2048};
+  const small={...sun,castShadows:false,shadowResolution:256};
+  const spot={...sun,type:'spot'};
+  const other={...sun};
+  const frame={app,rendering:{samples:4,renderTargetScale:1},update(){}};
+  const changes:(string|null)[]=[];
+  const observer=sdk.registerGraphicsEffects({shadows:(level:string|null)=>changes.push(level)});
+  const release=sdk.registerGraphicsEffects({cameraFrame:frame,shadowLights:[sun,small,spot]});
+  const values=()=>[frame.rendering.samples,sun.shadowResolution,lighting.shadowAtlasResolution];
+  const authored=[4,2048,4096],low=[1,512,512];
+  applyGraphics('performance');
+  assert.deepEqual(values(),low);
+  assert.equal(other.shadowResolution,2048);
+  assert.equal(spot.shadowResolution,2048);
+  assert.deepEqual([small.castShadows,small.shadowResolution],[false,256]);
+  applyGraphics('battery');
+  assert.deepEqual(values(),low);
+  assert.deepEqual(changes,['low'],'switching presets does not reapply identical effects');
+  applyGraphics('battery',{antiAliasing:'high'});
+  assert.deepEqual(values(),[4,512,512]);
+  applyGraphics('performance',{shadows:'high'});
+  assert.deepEqual(values(),[1,2048,2048]);
+  applyGraphics('performance',{shadows:'off'});
+  assert.equal(sun.castShadows,false);
+  applyGraphics('performance');
+  assert.equal(sun.castShadows,true);
+  assert.deepEqual(values(),low);
+  sdk.setAutomaticGraphics(false);
+  assert.deepEqual(values(),authored);
+  sdk.setAutomaticGraphics(true);
+  assert.deepEqual(values(),low);
+  applyGraphics('balanced');
+  assert.deepEqual(values(),authored);
+  applyGraphics('battery');
+  release();observer();
+  assert.deepEqual(values(),authored);
+  app.fire('destroy');
+});
+
+for(const mode of ['battery','performance']) test('Late camera registration preserves existing SMAA on '+mode,t=>{
+  const {app,sdk,applyGraphics,runCleanups}=performanceApp();
+  t.after(runCleanups);
+  applyGraphics(mode);
+  const taa={enabled:true},smaa={enabled:true};
+  const frame={app,rendering:{samples:4},taa,getEffect:()=>smaa,update(){}};
+  const off=sdk.registerGraphicsEffects({cameraFrame:frame});
+  assert.deepEqual([frame.rendering.samples,taa.enabled,smaa.enabled],[1,false,true]);
+  applyGraphics(mode,{antiAliasing:'off'});
+  assert.equal(smaa.enabled,false);
+  applyGraphics('high');
+  assert.deepEqual([frame.rendering.samples,taa.enabled,smaa.enabled],[4,true,true]);
+  off();app.fire('destroy');
 });
 
 test('Graphics presets return structured capabilities and apply Battery Saver directly',t=>{
@@ -1138,6 +1279,7 @@ test('Sustained slow draws adapt on either side of 250 ms while measured CPU pre
     app.stats.cpuRenderTime=cpu;
     const loop=sdk.createLoop(()=>{});
     loop.start(app);
+    loop.getStats();
     app.step(16);
     app.step(ms);
     assert.equal(device.maxPixelRatio,1);
@@ -1150,7 +1292,7 @@ test('Sustained slow draws adapt on either side of 250 ms while measured CPU pre
 test('Long active presentations keep their full timing and diagnostics across one-second boundaries',t=>{
   const {app,sdk,device,mockWindow,applyGraphics,runCleanups}=performanceApp();
   t.after(runCleanups);
-  applyGraphics('auto',{},false,false,true);
+  applyGraphics('auto',{},true,false,true);
   let reports=0;
   mockWindow.__STUDYVERSE_REPORT_DIAGNOSTIC__=(m:{stage:string,metrics?:{fps?:number}})=>{
     if (m.stage==='render' && m.metrics?.fps!=null) reports++;
@@ -1432,7 +1574,7 @@ test('Standalone hosts skip periodic reports while retaining game mode, adaptati
     // Detect attempts to emit even if the real host has no message receiver.
     mockWindow.__STUDYVERSE_REPORT_DIAGNOSTIC__=()=>{reports++;};
     assert.ok(await sdk.prewarmShaders(app,app.scene));
-    applyGraphics('high',{fps:'unlimited'});
+    applyGraphics('high',{fps:'unlimited'},monitored);
     for(let i=0;i<130;i++) app.step(16);
     assert.equal(app.hasEvent('frameend'),monitored);
     assert.equal(reports,monitored?2:0);
@@ -1441,7 +1583,7 @@ test('Standalone hosts skip periodic reports while retaining game mode, adaptati
     for(let i=0;i<130;i++) app.step(16);
     assert.equal(reports,monitored?4:0);
     assert.equal(app.hasEvent('frameend'),monitored);
-    applyGraphics('auto');
+    applyGraphics('auto',{},monitored);
     app.stats.gpuFrameTime=29;
     for(let i=0;i<200;i++) app.step(1000/30);
     assert.ok(device.maxPixelRatio<1);

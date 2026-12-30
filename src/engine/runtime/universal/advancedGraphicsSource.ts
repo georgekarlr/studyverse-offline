@@ -73,9 +73,14 @@ export const ADVANCED_GRAPHICS_SOURCE = String.raw`
     try {handler(effectiveEffect(key));}
     catch (_e) {effectHandlers[key].delete(handler);}
   }
-  function publishEffects(previous,reliefChanged) {
+  // Compare resolved levels so a preset change can restore authored
+  // settings, and identical defaults never rebuild a camera or shadow map.
+  const appliedEffects={shadows:null,antiAliasing:null};
+  function publishEffects() {
     Object.keys(effectHandlers).forEach(function(key){
-      if (previous[key]===graphicsOverrides[key] && (!reliefChanged || graphicsOverrides[key])) return;
+      const next=effectiveEffect(key);
+      if (appliedEffects[key]===next) return;
+      appliedEffects[key]=next;
       for (var handler of Array.from(effectHandlers[key])) {
         if (effectHandlers[key].has(handler)) effectChange(key,handler);
       }

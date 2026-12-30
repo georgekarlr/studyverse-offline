@@ -148,9 +148,9 @@ export function loadGuestSdkInMockEnv(overrides: {
     mockWindow,
     get time(){return now;},
     probes: () => probes,
-    applyGraphics(mode: string, advanced = {}, profileGpu=false, suspended=false, gameMode=false) {
+    applyGraphics(mode: string, advanced = {}, profileGpu=false, suspended=false, gameMode=false, menuStats=false) {
       const response={closed:false,reply:undefined as unknown};
-      const event = {source:mockWindow.parent, data:{type:'STUDYVERSE_GRAPHICS_PRESET', mode, advanced, profileGpu, suspended, gameMode},
+      const event = {source:mockWindow.parent, data:{type:'STUDYVERSE_GRAPHICS_PRESET', mode, advanced, profileGpu, suspended, gameMode, menuStats},
         ports:[{postMessage(value:unknown) {response.reply=value;}, close() {response.closed=true;}}]};
       winListeners.get('message')?.forEach(fn => fn(event));
       return response;

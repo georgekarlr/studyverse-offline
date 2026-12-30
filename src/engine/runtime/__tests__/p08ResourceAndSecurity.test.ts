@@ -714,6 +714,7 @@ test('Only explicitly bound PlayCanvas loops run and share the presentation cap'
   loop.start(app);
   assert.equal(env.pendingFrames(),0);
   env.applyGraphics('performance');
+  loop.getStats(); // Request local history while the overlay is hidden.
   let draws=Number(app.tick());
   env.stepRaf(10);
   const late=sdk.createLoop(()=>other++);
@@ -815,7 +816,7 @@ test('Fixed presets read native timings on report only and dynamic resolution re
   mockWindow.__STUDYVERSE_REPORT_DIAGNOSTIC__=(p:{metrics?:Record<string,number>})=>{
     if (p.metrics?.fps) reports.push(p.metrics);
   };
-  applyGraphics('high');
+  applyGraphics('high',{},true);
   for (let i=0;i<120;i++) app.step(1000/60);
   assert.equal(app.draws,120);
   assert.equal(reports.length,1);
@@ -861,6 +862,9 @@ test('Manual rendering retains memory checks and enables statistics only for act
   app.step(20);
   assert.equal(reads.draw,stopped);
   sdk.setAutomaticGraphics(true);
+  app.step(20);app.step(20);
+  assert.equal(reads.draw,stopped,'automatic resolution has no need for draw counters');
+  applyGraphics('high',{},true);
   app.step(20);app.step(20);
   assert.ok(reads.draw>stopped);
   app.fire('destroy');
@@ -1046,6 +1050,7 @@ test('A 45 FPS cap accepts uneven display intervals and restoration resets the s
   let steps=0;
   const loop=sdk.createLoop(()=>{}, {simulate:()=>steps++});
   loop.start(app);
+  loop.getStats();
   for(let i=0;i<180;i++) app.step(1000/60);
   const stats=loop.getStats();
   assert.ok(Math.abs(stats.fps-45)<1);
@@ -1325,6 +1330,7 @@ test('A deliberate 10 Hz scene on a 60 Hz clock has no false misses or downscali
     let ticks=0;
     const loop=sdk.createLoop(()=>++ticks%6===0,{requestRender:true});
     loop.start(app);
+    loop.getStats();
     for(let i=0;i<381;i++) app.step(1000/60);
     assert.equal(app.draws,63);
     assert.equal(loop.getStats().fps,10);
@@ -1534,10 +1540,10 @@ test('PlayCanvas evaluates rigid tracks and gameplay pause preserves authored an
   app.destroy();runCleanups();
 });
 
-test('SDK 4.35 profiles install only their selected PlayCanvas systems and loaders',()=>{
+test('SDK 4.36 profiles install only their selected PlayCanvas systems and loaders',()=>{
   for (const profile of ['lightweight-2d',undefined]) {
     const {sdk,create,runCleanups}=nativeAppTest();
-    assert.equal(sdk.SDK_VERSION,'4.35.0');
+    assert.equal(sdk.SDK_VERSION,'4.36.0');
     const app=create({profile});
     assert.ok(app instanceof PlayCanvas.AppBase);
     const world=profile!=='lightweight-2d';

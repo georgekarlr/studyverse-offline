@@ -466,7 +466,7 @@ const services: Record<UniversalSdkExportName, string> = {
     let running=false, paused=false, disposed=false;
     let prevTime=null, elapsed=0, consecutiveSlowFrames=0;
     var adaptive = opts.adaptive !== false;
-    const needsTiming=emitTelemetry || !!sections || !!onSlowFrame;
+    const needsTiming=!!sections || !!onSlowFrame;
     var clock = {
       requestRender:opts.requestRender===true, telemetry:emitTelemetry, profile:!!sections, active:false,
       adaptive,sample:needsTiming,
