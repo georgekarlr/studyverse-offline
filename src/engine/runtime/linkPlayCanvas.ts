@@ -42,7 +42,11 @@ function requiredExports(graph: ResolvedModuleGraph, entries: EngineIndex['entri
   const uses = (name: string) => !graph.sdkImports || graph.sdkImports.includes(name);
   if (uses('registerPlayCanvasApp')) {
     for (const name of managed) names.add(name);
-    const features=playCanvasFeatures(graph.sdkImports,graph.playCanvasImports);
+    const features=playCanvasFeatures(graph.sdkImports,graph.playCanvasImports,graph.assetMethods);
+    if (features.lod) {
+      names.add('Entity');
+      names.add('MeshInstance');
+    }
     if (features.camera) {
       names.add('GAMMA_SRGB');
       names.add('TONEMAP_LINEAR');
@@ -60,7 +64,6 @@ function requiredExports(graph: ResolvedModuleGraph, entries: EngineIndex['entri
       const asset=(method:string)=>!graph.assetMethods || graph.assetMethods.includes(method);
       const models=asset('loadModel') && manifest.some(isGlbAsset);
       if (models) names.add('ContainerHandler');
-      if (asset('createLod')) {names.add('Entity');names.add('MeshInstance');}
       if (asset('loadSound') || models || asset('loadTexture')) names.add('Asset');
       if (asset('loadTexture') || models) {
         for (const name of ['Texture','TextureUtils','PIXELFORMAT_RGBA8','PIXELFORMAT_DXT1','PIXELFORMAT_DXT3',

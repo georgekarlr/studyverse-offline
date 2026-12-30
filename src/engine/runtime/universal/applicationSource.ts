@@ -1,6 +1,6 @@
 // The managed route attaches an initialized application explicitly. No
 // interception of AppBase construction, start, init or the native update loop.
-export const APPLICATION_SOURCE = String.raw`
+export const applicationSource = (lod:boolean) => String.raw`
   function registerPlayCanvasApp(app) {
     const AppBase=nativeLibrary?.AppBase;
     if (graphicsClosed) throw Error('The session has ended.');
@@ -13,7 +13,8 @@ export const APPLICATION_SOURCE = String.raw`
     trackDevice(device);
     try {
       attachPlayCanvas(app,nativeLibrary);
-      if (typeof __registerPlayCanvasApp==='function') __registerPlayCanvasApp(app,nativeLibrary,getPerformanceProfile);
+      if (typeof __registerPlayCanvasApp==='function')
+        __registerPlayCanvasApp(app,nativeLibrary,getPerformanceProfile${lod ? ',(entity,changed)=>observeHierarchy(bindingFor(app),entity,changed)' : ''});
       pendingDevices.delete(device);
       return app;
     } catch (error) {

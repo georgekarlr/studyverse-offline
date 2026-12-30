@@ -2593,6 +2593,67 @@ test('Concurrent staging respects other loops, cancellation, errors and manual r
   await assert.rejects(pending,/interrupted/);
 });
 
+test('Interruption releases preparation immediately even if the loader ignores its signal',async t=>{
+  for (const reason of ['abort','stop','dispose','destroy','devicelost']) {
+    const {app,device,sdk,applyGraphics,runCleanups}=performanceApp();
+    t.after(runCleanups);
+    applyGraphics('high',{fps:'unlimited'});
+    const loop=sdk.createLoop(()=>{});
+    const external=new AbortController(),gate=stageGate();
+    let staged!:AbortSignal;
+    const pending=loop.prepare(app,(_:unknown,signal:AbortSignal)=>{staged=signal;return gate.promise;},external.signal);
+    const rejected=assert.rejects(pending,/interrupted/);
+    assert.equal(app.autoRender,false);
+    if (reason==='abort') external.abort();
+    else if (reason==='destroy') app.fire('destroy');
+    else if (reason==='devicelost') device.fire('devicelost');
+    else loop[reason]();
+    assert.ok(staged.aborted,reason);
+    assert.equal(external.signal.aborted,reason==='abort');
+    if (reason!=='destroy') assert.equal(app.autoRender,true);
+    if (reason!=='destroy' && reason!=='dispose') {
+      loop.start(app);
+      loop.stop();
+    }
+    await rejected;
+    gate.resolve();
+    await turn();
+    assert.equal(app.compiled,0);
+    loop.dispose();
+    if (reason!=='destroy') app.fire('destroy');
+  }
+});
+
+test('Late native warmup cannot release a replacement stage or block restart',async t=>{
+  const {app,sdk,applyGraphics,runCleanups}=performanceApp();
+  t.after(runCleanups);
+  applyGraphics('high',{fps:'unlimited'});
+  const loop=sdk.createLoop(()=>{});
+  const warm=stageGate(),replacement=stageGate();
+  const compile=t.mock.method(app,'precompile',()=>warm.promise);
+  const caller=new AbortController();
+  let signal!:AbortSignal;
+  const first=loop.prepare(app,(_:unknown,s:AbortSignal)=>{signal=s;},caller.signal);
+  await turn();
+  assert.equal(compile.mock.callCount(),1);
+  caller.abort();
+  assert.ok(signal.aborted);
+  assert.equal(app.autoRender,true);
+  const second=loop.prepare(app,()=>replacement.promise);
+  await assert.rejects(first,/interrupted/);
+  warm.resolve();
+  await turn();
+  assert.equal(app.autoRender,false);
+  assert.throws(()=>loop.start(app),/Wait for scene preparation/);
+  replacement.resolve();
+  assert.equal(await second,true);
+  assert.equal(compile.mock.callCount(),2);
+  assert.equal(app.autoRender,true);
+  loop.start(app);
+  loop.dispose();
+  app.fire('destroy');
+});
+
 test('A local statistics reader expires independently of other readers and host snapshots',t=>{
   t.mock.timers.enable({apis:['setTimeout']});
   const {app,sdk,applyGraphics,runCleanups}=performanceApp();

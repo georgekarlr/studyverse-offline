@@ -917,7 +917,7 @@ test('Streamed LOD reuses the selected result across frames, cancellation, retry
   const {api}=makeGuest();
   const loaded:string[]=[],shown:string[]=[],unloaded:string[]=[];
   let fail=false;
-  const group=api.createLod([{distance:0,path:'model.glb'},{distance:10,path:'tile.png'}],{
+  const group=api.createStreamedLod([{distance:0,path:'model.glb'},{distance:10,path:'tile.png'}],{
     async load(path:string){
       loaded.push(path);
       if (fail) throw Error('failed');
@@ -952,7 +952,7 @@ test('Streamed LOD reuses the selected result across frames, cancellation, retry
 
 test('An outgoing LOD cleanup error does not poison the visible replacement',async()=>{
   const {api}=makeGuest();
-  const group=api.createLod([{distance:0,path:'model.glb'},{distance:10,path:'tile.png'}],{
+  const group=api.createStreamedLod([{distance:0,path:'model.glb'},{distance:10,path:'tile.png'}],{
     load:(path:string)=>path,show(){},
     unload(path:string){if (path==='model.glb') throw Error('cleanup');}
   });

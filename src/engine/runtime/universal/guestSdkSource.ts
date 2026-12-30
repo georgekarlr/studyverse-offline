@@ -9,7 +9,7 @@ import { FRAME_TOOLS_SOURCE, FRAME_SECTIONS_SOURCE } from './frameToolsSource';
 import { WORLD_STREAMING_SOURCE } from './worldStreamingSource';
 import { GAME_MODE_SOURCE, PREWARM_SOURCE } from './gameModeSource';
 import { MEMORY_PRESSURE_SOURCE, TRACKED_RESOURCE_SOURCE } from './memoryPressureSource';
-import { APPLICATION_SOURCE } from './applicationSource';
+import { applicationSource } from './applicationSource';
 import { playCanvasFeatures, type PlayCanvasFeatures } from '../playCanvasFeatures';
 import { advancedGraphicsSource, managedEffectsSource } from './advancedGraphicsSource';
 import { gameplayMotionSource, motionSource } from './gameplayMotionSource';
@@ -30,14 +30,14 @@ import {
  * allocated unless game code calls `load('__builtin:studyverse/sdk')` /
  * `import ... from 'studyverse/sdk'`.
  */
-export function buildGuestSdkFactoryCode(imports?: readonly string[],engineImports?:readonly string[]): string {
+export function buildGuestSdkFactoryCode(imports?: readonly string[],engineImports?:readonly string[],assetMethods?:readonly string[]): string {
   const names = imports === undefined ? UNIVERSAL_SDK_EXPORTS :
     UNIVERSAL_SDK_EXPORTS.filter(name => imports.includes(name));
   const needed = new Set<UniversalSdkExportName>(names);
   for (const name of needed) {
     for (const dependency of dependencies[name] ?? []) needed.add(dependency);
   }
-  const features=playCanvasFeatures(imports,engineImports);
+  const features=playCanvasFeatures(imports,engineImports,assetMethods);
   const source = Array.from(needed, name => {
     const service=services[name];
     return typeof service==='function' ? service(features) : service;
@@ -93,7 +93,7 @@ export function buildGuestSdkFactoryCode(imports?: readonly string[],engineImpor
   ${motion}
   ${BACKGROUND_SOURCE}
   ${engineGraphicsSource(!!motion)}
-  ${APPLICATION_SOURCE}
+  ${applicationSource(features.lod)}
   ${FRAME_TOOLS_SOURCE}
   ${MEMORY_PRESSURE_SOURCE}
 
@@ -132,10 +132,10 @@ export function buildGuestSdkFactoryCode(imports?: readonly string[],engineImpor
 // The module loader caches only exports. Share the private return value of
 // the SDK factory with the trusted engine factory, regardless of import order.
 export function createGuestSdkModuleFactoryProperty(
-  imports?: readonly string[], engineFactory?: string, engineImports?:readonly string[],
+  imports?: readonly string[], engineFactory?: string, engineImports?:readonly string[], assetMethods?:readonly string[],
 ): string {
   const key = JSON.stringify(UNIVERSAL_SDK_BUILTIN_ID);
-  const factory = buildGuestSdkFactoryCode(imports,engineImports);
+  const factory = buildGuestSdkFactoryCode(imports,engineImports,assetMethods);
   if (!engineFactory) return `${key}: ${factory}`;
   return `...(()=>{
     let __connectPlayCanvas;
@@ -308,7 +308,7 @@ const services: Record<UniversalSdkExportName, ServiceSource> = {
     var maxDt = Math.max(0.001, Math.min(0.25, Number(opts.maxDt) || 0.05));
     const input=typeof opts.input==='function' ? opts.input : null;
     const nativeLimit=opts.maxDt==null ? Infinity : maxDt;
-    var firstUpdate=true, pendingTime=0, actions=0, preparing=false, generation=0;
+    var firstUpdate=true, pendingTime=0, actions=0;
     function takeActions(){
       const value=actions;
       actions=0;
@@ -327,7 +327,7 @@ const services: Record<UniversalSdkExportName, ServiceSource> = {
     const idleMark=opts.profile===true ? function(){} : undefined;
     let sections=null;
     // Only the registered PlayCanvas app owns time and presentation data.
-    let frameApp=null, binding=null, updateEvent=null, destroyEvent=null, releaseStage=null;
+    let frameApp=null, binding=null, updateEvent=null, destroyEvent=null, cancelPreparation=null;
     let running=false, paused=false, disposed=false;
     let prevTime=null, elapsed=0, consecutiveSlowFrames=0;
     var adaptive = opts.adaptive !== false;
@@ -509,38 +509,53 @@ const services: Record<UniversalSdkExportName, ServiceSource> = {
     if (typeof opts.onVisibilityChange==='function')
       visibilityObservers.add(notifyVisibility);
     async function prepare(app,stage,signal) {
-      const owner=!disposed && !preparing && !running && typeof stage==='function' && bindingFor(app);
+      const owner=!disposed && !cancelPreparation && !running && typeof stage==='function' && bindingFor(app);
       if (!owner)
         throw Error('Prepare a stopped loop with an active PlayCanvas app and a staging callback.');
-      const id=++generation;
-      function check() {
-        if (id!==generation || signal?.aborted || !bindingFor(app) || !app.graphicsDevice || app.graphicsDevice.contextLost)
-          throw Error('Scene preparation interrupted.');
-      }
-      check();
-      preparing=true;
-      const destroyed=app.once('destroy',release);
-      function release(){
-        if (releaseStage!==release) return;
-        releaseStage=null;
-        destroyed.off();
-        signal?.removeEventListener('abort',release);
-        owner.stage(-1);
-      }
-      try {
-        releaseStage=release;
-        owner.stage(1);
-        signal?.addEventListener('abort',release,{once:true});
-        await stage(app,signal);
-        check();
-        const warmed=await prewarmShaders(app,app.scene,opts);
-        check();
-        return warmed;
-      } finally {release();preparing=false;}
+      const device=app.graphicsDevice;
+      if (signal?.aborted || !device || device.contextLost) throw Error('Scene preparation interrupted.');
+      // Each attempt owns its hold and listeners. A cancelled load or native
+      // precompile may finish after the next attempt has already started.
+      return new Promise((resolve,reject)=>{
+        const controller=new AbortController();
+        const destroyed=app.once('destroy',interrupt);
+        const lost=device.once('devicelost',interrupt);
+        function release(){
+          if (cancelPreparation!==interrupt) return false;
+          cancelPreparation=null;
+          destroyed.off();
+          lost.off();
+          signal?.removeEventListener('abort',interrupt);
+          owner.stage(-1);
+          return true;
+        }
+        function interrupt(){
+          if (!release()) return;
+          reject(Error('Scene preparation interrupted.'));
+          controller.abort();
+        }
+        function current(){
+          if (cancelPreparation!==interrupt) return false;
+          if (bindingFor(app)===owner && app.graphicsDevice===device && !device.contextLost) return true;
+          interrupt();
+          return false;
+        }
+        async function load(){
+          owner.stage(1);
+          if (!current()) return;
+          await stage(app,controller.signal);
+          if (!current()) return;
+          const warmed=await prewarmShaders(app,app.scene,opts);
+          if (current() && release()) resolve(warmed);
+        }
+        cancelPreparation=interrupt;
+        signal?.addEventListener('abort',interrupt,{once:true});
+        load().catch(error=>{if (release()) reject(error);});
+      });
     }
     function start(app) {
       if (disposed || running) return;
-      if (preparing) throw Error('Wait for scene preparation before starting.');
+      if (cancelPreparation) throw Error('Wait for scene preparation before starting.');
       const next=bindingFor(app);
       if (!next) throw Error('Call loop.start(app) with an initialized PlayCanvas application.');
       frameApp=app;
@@ -551,8 +566,7 @@ const services: Record<UniversalSdkExportName, ServiceSource> = {
       syncSchedule();
     }
     function stop() {
-      generation++;
-      releaseStage?.();
+      cancelPreparation?.();
       if (running && adaptive) adaptiveLoops--;
       running=false;
       cancel();

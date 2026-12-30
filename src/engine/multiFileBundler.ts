@@ -662,7 +662,8 @@ export function compileMultiFileRuntime(opts: {
   const bridge = includeSdk && needsEngineBridge(resolvedGraph.sdkImports);
   const engineFactory = emitPlayCanvasModuleFactory(mergedBundles, resolvedGraph, bridge, opts.assetManifest);
   if (includeSdk) {
-    moduleFactories.push(createGuestSdkModuleFactoryProperty(resolvedGraph.sdkImports, bridge ? engineFactory : undefined, resolvedGraph.playCanvasImports));
+    moduleFactories.push(createGuestSdkModuleFactoryProperty(resolvedGraph.sdkImports, bridge ? engineFactory : undefined,
+      resolvedGraph.playCanvasImports, resolvedGraph.assetMethods));
   }
   if (engineFactory && !bridge) moduleFactories.push(engineFactory);
 

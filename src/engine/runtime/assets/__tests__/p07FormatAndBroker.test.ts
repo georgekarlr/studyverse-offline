@@ -1324,15 +1324,57 @@ test('A GLB above the per-entry cache budget remains transient across quality ch
   unload(low);unload(high);
 });
 
-test('Guests decode inline assets with native strict Base64 and omit model hooks without GLBs',()=>{
+test('Inline delivery delays decoding until a consumer reads that asset and keeps one private copy',async t=>{
+  const manifest=['one','two','unused'].map(path=>({path,mimeType:'text/plain',byteLength:4}));
+  const methods=['readBytes','readRange','readArrayBuffer','readText','getObjectUrl'];
+  const script=buildGuestAssetRuntimeScript({tokenExpr:'"test"',manifest,methods});
+  const {install,api}=new Function('window',script+';return {install:__installInlineAssets,api:window.StudyVerseAssets};')({
+    addEventListener(){},removeEventListener(){}
+  });
+  t.after(()=>api.dispose());
+  const decoded=t.mock.method(Uint8Array,'fromBase64');
+  install(manifest.map(({path,mimeType})=>({path,mediaType:mimeType,dataBase64:'dGVzdA=='})));
+  assert.equal(api.getStats().inlineCount,3);
+  assert.equal(api.getMetadata('one').byteLength,4);
+  await assert.rejects(api.readRange('one',2,4),/bounds/);
+  await assert.rejects(api.readBytes('unused',{signal:AbortSignal.abort()}),/aborted/);
+  assert.equal(decoded.mock.callCount(),0);
+  const range=await api.readRange('one',1,2);
+  assert.equal(new TextDecoder().decode(range),'es');
+  range.fill(0);
+  const bytes=await api.readBytes('one');
+  assert.equal(new TextDecoder().decode(bytes),'test');
+  bytes.fill(0);
+  const buffer=await api.readArrayBuffer('one');
+  structuredClone(buffer,{transfer:[buffer]});
+  assert.equal(await api.readText('one'),'test');
+  assert.equal(decoded.mock.callCount(),1);
+  const url=await api.getObjectUrl('two');
+  assert.match(url,/^blob:/);
+  assert.equal(await api.readText('two'),'test');
+  assert.equal(decoded.mock.callCount(),2);
+  api.dispose();
+  assert.equal(api.getStats().inlineCount,0);
+  await assert.rejects(api.readBytes('unused'),/disposed/);
+  assert.equal(decoded.mock.callCount(),2);
+});
+
+test('Guests decode inline assets with native strict Base64 and omit model hooks without GLBs',async()=>{
   const script=buildGuestAssetRuntimeScript({tokenExpr:'"test"',manifest:[
     {path:'map.png',mimeType:'image/png',byteLength:1}
   ]});
   assert.doesNotMatch(script,/function __loadModelVariant|__limitModelImages|__jpegDimensions|\batob\(/);
-  const install=new Function('window',script+';return __installInlineAssets;')({addEventListener(){},removeEventListener(){}});
+  const {install,api}=new Function('window',script+';return {install:__installInlineAssets,api:window.StudyVerseAssets};')({
+    addEventListener(){},removeEventListener(){}
+  });
   const image={path:'map.png',mediaType:'image/png',dataBase64:'/w=='};
   install([image]);
-  assert.throws(()=>install([{...image,dataBase64:'/x=='}]),SyntaxError,'reject nonzero padding bits');
+  assert.deepEqual(await api.readBytes(image.path),Uint8Array.of(255));
+  install([{...image,dataBase64:'/x=='}]);
+  await assert.rejects(api.readBytes(image.path),SyntaxError,'reject nonzero padding bits on first read');
+  await assert.rejects(api.readRange(image.path,0,1),SyntaxError);
+  await assert.rejects(api.readText(image.path),SyntaxError);
+  api.dispose();
 });
 
 test('Native image elements work without bitmap creation and still enforce texture limits',async t=>{

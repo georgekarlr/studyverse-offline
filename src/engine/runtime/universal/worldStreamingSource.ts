@@ -198,7 +198,7 @@ export const WORLD_STREAMING_SOURCE = String.raw`
       let native;
       if (/\.glb$/i.test(path)) {
         native=registeredModel(path,selection);
-        if (!native && pendingWorldBytes) {
+        if (!native && pendingWorldBytes && typeof __engineAssetUrl==='function') {
           const base=__engineAssetUrl(path,revision), group=state.modelGroups?.get(base);
           const url=group ? __modelVariantUrl(base,group,cap) : base;
           return pendingAllocation(state.loading.get(url),path,selection);

@@ -4,19 +4,21 @@ export const APP_ASSET_REGISTRY = String.raw`
   // Exactly one asset teardown per app. Remove it before callbacks can
   // re-enter the broker. A sandbox shutdown can also precede app.destroy().
   const __playCanvasApps = new Map();
-  let __privateAssetId=0;
-  function __registerPlayCanvasApp(app, pc, profile) {
+  function __registerPlayCanvasApp(app, pc, profile, observe) {
     if (__assetDisposed || __playCanvasApps.has(app)) return;
-    const loading=new Map(), disposers=new Set();
+    const disposers=new Set();
+    let loading;
     function close(){
       if (!__playCanvasApps.delete(app)) return;
       app.off('destroy',close);
-      for (const job of loading.values()) job.controller.abort();
-      loading.clear();
+      if (loading) {
+        for (const job of loading.values()) job.controller.abort();
+        loading.clear();
+      }
       for (const dispose of disposers) {try {dispose();} catch {}}
       disposers.clear();
     }
-    __playCanvasApps.set(app,{pc,profile,loading,disposers,close});
+    __playCanvasApps.set(app,{pc,profile,observe,disposers,close,get loading(){return loading??=new Map();}});
     app.once('destroy',close);
   }
   function __engineFor(app) {
@@ -142,6 +144,10 @@ export const PLAYCANVAS_ASSET_RUNTIME=String.raw`
       return __loadNativeSource(registry,asset,contents,work,!existing);
     });
   }
+`;
+
+export const NATIVE_SOURCE=String.raw`
+  let __privateAssetId=0;
   // The registered PlayCanvas handler consumes verified local bytes exactly
   // once. Keep them alive through asynchronous parsing, including DDS fetch.
   function __loadNativeSource(registry,asset,contents,work,add=false,finishImages) {
