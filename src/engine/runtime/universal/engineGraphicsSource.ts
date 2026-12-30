@@ -1,7 +1,9 @@
 // Engine bundles are evaluated inside the guest only. Each guest has its own
 // SDK instance. Never replace browser scheduling, canvas or WebGL prototypes.
 
-export const ENGINE_GRAPHICS_SOURCE = String.raw`
+export function engineGraphicsSource(motion:boolean) {
+  const sync=motion ? 'syncMotion(binding);' : '';
+  return String.raw`
   let automaticGraphics=true;
   function setAutomaticGraphics(enabled) {
     if (typeof enabled !== 'boolean') throw Error('Expected a graphics preference.');
@@ -138,7 +140,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
         binding.missed=binding.longFrames=0;
       }
       binding.sampleEvents(active,gateLoops);
-      syncMotion(binding);
+      ${sync}
     }
     // A visibility transition refreshes the full set without adding a clock.
     function syncLoop(clock,remove=false) {
@@ -267,9 +269,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     var device=app.graphicsDevice, canvas=device?.canvas;
     if (!canvas || typeof app.render!=='function' || !['webgpu','webgl2'].includes(device.deviceType)) return;
     const binding=engineBinding(app);
-    binding.nativeMotion=installNativeMotion(app.systems,library.LAYERID_UI,
-      (actor,clone)=>observeLifecycle(binding,'studyversePause',actor,null,clone));
-    syncMotion(binding);
+    ${sync}
     var autoSize=false, resizable=false, presented=false, intentional=false;
     // Take ownership only of automatic drawing. Native requests, including
     // one-off draws from the project, are consumed by PlayCanvas itself.
@@ -478,8 +478,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     if (hostPaused) binding.syncPresentation();
     // Include the caller's synchronous CameraFrame and viewport setup.
     if (pendingGraphicsPort) queueMicrotask(reportAttachedGraphics);
-    binding.cleanup(function(destroying){
-      binding.nativeMotion?.dispose(destroying);
+    binding.cleanup(function(){
       device.off?.('devicerestored',restored);
       resizeEvent?.off();
       binding.collect=binding.staging=false;
@@ -522,3 +521,4 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     nativeLibrary=managedLibrary=null;
   });
 `;
+}

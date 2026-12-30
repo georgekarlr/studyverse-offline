@@ -60,7 +60,16 @@ export function assetLane(capacity:Capacity,maxQueued=16,parallel=false) {
       const signal=opts?.signal;
       capacity.check(signal);
       if (closed) throw Error('Asset runtime disposed.');
-      if (waiting.length>=maxQueued) throw Error('Too many pending loads. Load the scene in stages.');
+      if (waiting.length>=maxQueued) {
+        // Only displace unstarted work. A second caller may have promoted
+        // the original prefetch, so check its current priority.
+        let index=capacity.background(opts) ? -1 : waiting.length-1;
+        while (index>=0 && !capacity.background(waiting[index].opts)) index--;
+        if (index<0) throw Error('Too many pending loads. Load the scene in stages.');
+        const [optional]=waiting.splice(index,1);
+        optional.detach();
+        optional.reject(Error('Background load displaced by a required asset.'));
+      }
       const work=signal && capacity.contexts.get(signal);
       if (work?.background) work.pump=pump;
       const job:Job={opts,run,bytes,resolve,reject,detach(){

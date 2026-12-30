@@ -1,6 +1,7 @@
 import { createLocalEngineCapability, PLAYCANVAS_BUILTIN_ID, type LocalEngineBundle } from './localEngineBundle';
 import { verifyOfflinePackageAssets } from '../../pwa/pwaRegistration';
 
+import type { AssetDescriptorEntry } from './assets/scopedAssetBroker';
 import { linkPlayCanvas, preparePlayCanvas } from './linkPlayCanvas';
 import type { ResolvedModuleGraph } from './universal/moduleGraphResolver';
 import { BASIS_PATH, BASIS_VERSION, AMMO_PATH, AMMO_VERSION, LOCAL_PLAYCANVAS_PATH, LOCAL_PLAYCANVAS_VERSION } from './playCanvasPackage.js';
@@ -74,13 +75,13 @@ export async function loadRequiredPackageBundles(
 }
 
 export function emitPlayCanvasModuleFactory(
-  bundles: ReadonlyMap<PackageBundleId, LocalEngineBundle<string>>, graph: ResolvedModuleGraph, managed: boolean, hasAssets:boolean,
+  bundles: ReadonlyMap<PackageBundleId, LocalEngineBundle<string>>, graph: ResolvedModuleGraph, managed: boolean, manifest?:readonly AssetDescriptorEntry[],
 ): string | undefined {
   const bundle = bundles.get('playcanvas');
   if (!bundle || !graph.requiredBundleIds.includes('playcanvas')) return;
   const physics=graph.requiredBundleIds.includes('ammo') ? bundles.get('ammo') : undefined;
   const backend=physics ? physicsCapability.scriptFor(physics)+'\nconst Ammo=StudyVerseAmmo.default;' : '';
-  return playCanvasCapability.factory(bundle, managed, () => linkPlayCanvas(bundle, graph, backend,hasAssets));
+  return playCanvasCapability.factory(bundle, managed, () => linkPlayCanvas(bundle, graph, backend,manifest));
 }
 
 export function emitBasisFactory(bundles: ReadonlyMap<PackageBundleId, LocalEngineBundle<string>>) {

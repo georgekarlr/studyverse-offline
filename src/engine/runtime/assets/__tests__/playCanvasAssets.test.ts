@@ -63,7 +63,7 @@ function makeGuest(fourCC = 'DXT1', decode?: (input:unknown,options?:ImageBitmap
   };
   const nativeDds:Asset[]=[];
   const loader = {
-    getHandler(type:string) {return type==='texture' ? textures : type==='audio' ? {} : undefined;},
+    getHandler(type:string) {return type==='texture' ? textures : type==='audio' || type==='container' ? {} : undefined;},
     load(url:string, type:string, complete:(error:string|null, resource?:object)=>void,asset:Asset) {
       if (type==='texture') {
         const parser=[...parsers].find(p=>p.canParse({asset}));

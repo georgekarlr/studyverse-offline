@@ -14,7 +14,7 @@ export const PLAYCANVAS_GUIDE_EXPORTS = Object.freeze([
   'ScreenComponentSystem', 'ElementComponentSystem', 'FontHandler', 'AmmoPhysicsWorld',
   'RigidBodyComponentSystem', 'CollisionComponentSystem', 'JointComponentSystem',
   'AppBase', 'AppOptions', 'BatchManager', 'Entity', 'Sprite', 'TextureAtlas', 'SpriteComponent', 'SPRITE_RENDERMODE_SIMPLE',
-  'CameraComponentSystem', 'RenderComponentSystem', 'AnimComponentSystem', 'LightComponentSystem',
+  'Script', 'ScriptComponentSystem', 'CameraComponentSystem', 'RenderComponentSystem', 'AnimComponentSystem', 'LightComponentSystem',
   'ParticleSystemComponentSystem', 'SpriteComponentSystem', 'SoundComponentSystem', 'AudioListenerComponentSystem',
   'RenderHandler', 'MaterialHandler', 'CubemapHandler', 'AnimationHandler', 'AnimClipHandler', 'AnimStateGraphHandler',
   'TextureHandler', 'JsonHandler', 'BinaryHandler', 'ContainerHandler', 'TextureAtlasHandler', 'SpriteHandler', 'AudioHandler',

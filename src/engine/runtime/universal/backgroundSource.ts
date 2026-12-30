@@ -33,7 +33,7 @@ export const BACKGROUND_SOURCE=String.raw`
   let activeBinding=null;
   ${VISIBILITY_SOURCE}
   syncVisibility=()=>{
-    if (pageHidden) sweepMemory(true);
+    if (pageHidden) idleResources?.sweep(true);
     else if (!gameplayPaused) for (const resume of backgroundObservers) resume();
     activeBinding?.visibilityChanged();
   };

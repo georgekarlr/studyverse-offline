@@ -5,14 +5,14 @@ export type SceneType = keyof typeof sceneTypes;
 
 export function sceneFeatures(type:SceneType) {
   const systems=['CameraComponentSystem'];
-  const handlers=['TextureHandler','JsonHandler','BinaryHandler'];
+  const handlers=['TextureHandler'];
   if (type==='sprites') {
     systems.push('SpriteComponentSystem');
     handlers.push('TextureAtlasHandler','SpriteHandler');
   } else {
     systems.push('RenderComponentSystem');
     if (type==='lit') systems.push('LightComponentSystem');
-    handlers.push('RenderHandler','MaterialHandler','CubemapHandler','ContainerHandler');
+    handlers.push('RenderHandler');
   }
   return {systems,handlers};
 }

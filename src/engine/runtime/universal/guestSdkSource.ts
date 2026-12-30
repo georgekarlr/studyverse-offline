@@ -11,8 +11,8 @@ import { GAME_MODE_SOURCE, PREWARM_SOURCE } from './gameModeSource';
 import { MEMORY_PRESSURE_SOURCE, TRACKED_RESOURCE_SOURCE } from './memoryPressureSource';
 import { APPLICATION_SOURCE } from './applicationSource';
 import { MANAGED_EFFECTS_SOURCE } from './advancedGraphicsSource';
-import { GAMEPLAY_MOTION_SOURCE, AUTOMATIC_MOTION_SOURCE } from './gameplayMotionSource';
-import { ENGINE_GRAPHICS_SOURCE } from './engineGraphicsSource';
+import { GAMEPLAY_MOTION_SOURCE, motionSource } from './gameplayMotionSource';
+import { engineGraphicsSource } from './engineGraphicsSource';
 import { PERFORMANCE_SDK_SOURCE, WASM_SIMD_SOURCE } from './performanceSdkSource';
 import {
   UNIVERSAL_SDK_BUILTIN_ID,
@@ -28,7 +28,7 @@ import {
  * allocated unless game code calls `load('__builtin:studyverse/sdk')` /
  * `import ... from 'studyverse/sdk'`.
  */
-export function buildGuestSdkFactoryCode(imports?: readonly string[]): string {
+export function buildGuestSdkFactoryCode(imports?: readonly string[],engineImports?:readonly string[]): string {
   const names = imports === undefined ? UNIVERSAL_SDK_EXPORTS :
     UNIVERSAL_SDK_EXPORTS.filter(name => imports.includes(name));
   const needed = new Set<UniversalSdkExportName>(names);
@@ -75,14 +75,16 @@ export function buildGuestSdkFactoryCode(imports?: readonly string[]): string {
     return library=>library;
   }`;
   }
+  const motion=motionSource(!engineImports || engineImports.includes('RigidBodyComponentSystem'),
+    needed.has('registerGameplayMotion'),needed.has('isGameplayPaused'));
   const core = `${base}
   ${budgetSource}
   ${GAME_MODE_SOURCE}
   ${PERFORMANCE_SDK_SOURCE}
   ${NATIVE_PERFORMANCE_SOURCE}
-  ${AUTOMATIC_MOTION_SOURCE}
+  ${motion}
   ${BACKGROUND_SOURCE}
-  ${ENGINE_GRAPHICS_SOURCE}
+  ${engineGraphicsSource(!!motion)}
   ${APPLICATION_SOURCE}
   ${FRAME_TOOLS_SOURCE}
   ${MEMORY_PRESSURE_SOURCE}
@@ -122,10 +124,10 @@ export function buildGuestSdkFactoryCode(imports?: readonly string[]): string {
 // The module loader caches only exports. Share the private return value of
 // the SDK factory with the trusted engine factory, regardless of import order.
 export function createGuestSdkModuleFactoryProperty(
-  imports?: readonly string[], engineFactory?: string,
+  imports?: readonly string[], engineFactory?: string, engineImports?:readonly string[],
 ): string {
   const key = JSON.stringify(UNIVERSAL_SDK_BUILTIN_ID);
-  const factory = buildGuestSdkFactoryCode(imports);
+  const factory = buildGuestSdkFactoryCode(imports,engineImports);
   if (!engineFactory) return `${key}: ${factory}`;
   return `...(()=>{
     let __connectPlayCanvas;
@@ -281,6 +283,7 @@ const services: Record<UniversalSdkExportName, string> = {
     }
   `,
   registerGraphicsEffects: MANAGED_EFFECTS_SOURCE,
+  isGameplayPaused: 'function isGameplayPaused(){return activeBinding?.paused ?? true;}\n',
   registerGameplayMotion: GAMEPLAY_MOTION_SOURCE,
   prewarmShaders: PREWARM_SOURCE,
   supportsWasmSimd: WASM_SIMD_SOURCE,

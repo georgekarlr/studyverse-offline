@@ -1,3 +1,8 @@
+// The linker and the guest must agree on when to include GLB support.
+export function isGlbAsset(entry:{path:string;mimeType:string;mediaType?:string}) {
+  return /\.glb$/i.test(entry.path) && (entry.mimeType || entry.mediaType)==='model/gltf-binary';
+}
+
 interface ModelImage {
   readonly source: number;
   readonly srgb: boolean;

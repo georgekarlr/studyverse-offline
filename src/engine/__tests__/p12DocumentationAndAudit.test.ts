@@ -170,7 +170,9 @@ test('All game visual profiles use PlayCanvas with accessible HTML controls', ()
     const prompt = buildGameRenderingPrompt({ visuals });
     assert.match(prompt, /AppBase with AppOptions.*registerPlayCanvasApp/);
     assert.doesNotMatch(prompt, /createPlayCanvasApp|standard-3d|lightweight-2d/);
-    assert.match(prompt, /registerGameplayMotion.*sprites:/);
+    assert.match(prompt, /registerGameplayMotion.*animations:.*particles:.*sprites:/);
+    assert.match(prompt, /isGameplayPaused.*update and postUpdate/);
+    assert.doesNotMatch(prompt, /studyverse-ui/);
     assert.match(prompt, /app\.timeScale.*app\.maxDeltaTime/);
     assert.match(prompt, /inputEvents.*keydown.*mouseup.*input\(dt\).*simulate\(step, actions\)/);
     assert.match(prompt, /frustumCulling:true/);

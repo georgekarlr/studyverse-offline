@@ -118,13 +118,17 @@ export const PLAYCANVAS_ASSET_RUNTIME=String.raw`
     }
     const signal = opts.signal;
     if (signal?.aborted) throw Error('Asset request aborted.');
+    // A managed GLB request opts in to the native container parser. Keep
+    // custom project handlers and avoid constructing one for unused models.
+    const registry=app.assets;
+    if (model && !registry.loader.getHandler('container'))
+      registry.loader.addHandler('container',new pc.ContainerHandler(app));
     const revision=__assetRevision(opts);
     const url=model && opts.shared===false ? 'studyverse-private/'+(++__privateAssetId)+'/'+clean :
       __engineAssetUrl(clean,revision);
     // Verified geometry-only containers need no image callbacks or variants.
     if (model && meta.modelGpu?.images.length!==0)
       return __loadModelVariant(app,clean,url,revision,opts,meta.modelGpu?.images);
-    const registry = app.assets;
     const existing = registry.getByUrl(url);
     if (existing?.loaded && existing.resource) return existing;
     if (!model && !registry.loader.getHandler('audio'))

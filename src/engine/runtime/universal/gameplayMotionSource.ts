@@ -1,29 +1,37 @@
-import {guestSource} from './guestSource';
-import { bindNativeMotion,observeLifecycle } from './nativeMotion';
-
-export const AUTOMATIC_MOTION_SOURCE = String.raw`
-  const observeLifecycle=${guestSource(observeLifecycle)};
-  const installNativeMotion=${guestSource(bindNativeMotion)};
-  function motionPaused(binding) {
-    return !!(binding.idle || binding.staging || hostPaused || pageHidden);
-  }
+// One pause flag per application. Only physics needs automatic clock
+// management. Native scripts read the flag without lifecycle transitions.
+export function motionSource(physics:boolean,registered:boolean,guard:boolean) {
+  if (!physics && !registered && !guard) return '';
+  return `
   function syncMotion(binding) {
-    const paused=motionPaused(binding);
-    binding.nativeMotion?.sync(paused);
-    binding.motion?.sync(paused);
+    const paused=!!(binding.idle || binding.staging || hostPaused || pageHidden);
+    if (binding.paused===paused) return;
+    binding.paused=paused;
+    ${physics ? `const bodies=binding.app.systems?.rigidbody;
+    if (bodies) {
+      if (paused) {
+        binding.physicsScale=bodies.timeScale;
+        bodies.timeScale=0;
+      } else if (bodies.timeScale===0 && binding.physicsScale!==undefined) {
+        bodies.timeScale=binding.physicsScale;
+      }
+    }` : ''}
+    ${registered ? 'binding.motion?.sync(paused);' : ''}
   }
-`;
+  `;
+}
 
-// Only sprite clips and individual sound slots require explicit ownership.
+// Registration explicitly separates gameplay effects from menu effects.
+// No per-frame polling, component registry edits or replacement update loop.
 export const GAMEPLAY_MOTION_SOURCE = String.raw`
   function gameplayMotion(binding) {
     const entries=new Map(), systems=new Map(), soundSlots=new Map();
-    let suspended=motionPaused(binding);
+    let suspended=binding.paused;
     // PlayCanvas passes our state as the event scope. These shared callbacks
     // are attached only while suspended, including for late registrations.
     function hold(item){
       if (!this.watching || !item?.isPlaying) return;
-      if (this.sound) {
+      if (this.kind==='sound') {
         if (item.isSuspended) return;
         (this.held ??= new Set()).add(item);
         // pause can synchronously trigger stop or removal.
@@ -39,9 +47,19 @@ export const GAMEPLAY_MOTION_SOURCE = String.raw`
       if (state.watching) return;
       const component=state.component;
       state.watching=true;
+      if (state.kind==='anim') {
+        state.held=component.playing;
+        if (state.held) component.playing=false;
+        return;
+      }
+      if (state.kind==='particlesystem') {
+        state.held=component.isPlaying();
+        if (state.held) component.pause();
+        return;
+      }
       component.on('play',hold,state);
       component.on('resume',hold,state);
-      if (state.sound) {
+      if (state.kind==='sound') {
         component.on('stop',forget,state);
         component.on('end',forget,state);
         for (const instance of component.instances) hold.call(state,instance);
@@ -52,9 +70,17 @@ export const GAMEPLAY_MOTION_SOURCE = String.raw`
       const {component,held}=state;
       state.watching=false;
       state.held=null;
+      if (state.kind==='anim') {
+        if (restore && held) component.playing=true;
+        return;
+      }
+      if (state.kind==='particlesystem') {
+        if (restore && held) component.resume();
+        return;
+      }
       component.off('play',hold,state);
       component.off('resume',hold,state);
-      if (state.sound) {
+      if (state.kind==='sound') {
         component.off('stop',forget,state);
         component.off('end',forget,state);
         if (restore && held) for (const instance of held) {
@@ -88,7 +114,7 @@ export const GAMEPLAY_MOTION_SOURCE = String.raw`
         systems.set(system,group);
       }
       group.count++;
-      if (state.sound) {
+      if (state.kind==='sound') {
         let slots=soundSlots.get(state.owner);
         if (!slots) soundSlots.set(state.owner,slots=new Set());
         slots.add(state);
@@ -102,7 +128,7 @@ export const GAMEPLAY_MOTION_SOURCE = String.raw`
         group.handle.off();
         systems.delete(system);
       }
-      if (state.sound) {
+      if (state.kind==='sound') {
         const slots=soundSlots.get(state.owner);
         slots.delete(state);
         if (!slots.size) soundSlots.delete(state.owner);
@@ -114,7 +140,7 @@ export const GAMEPLAY_MOTION_SOURCE = String.raw`
     function track(component,owner=component){
       let state=entries.get(component);
       if (!state) {
-        state={component,owner,sound:owner!==component,watching:false,held:null,owners:0};
+        state={component,owner,kind:owner.system.id,watching:false,held:null,owners:0};
         entries.set(component,state);
         watch(state);
       }
@@ -132,32 +158,32 @@ export const GAMEPLAY_MOTION_SOURCE = String.raw`
     return {sync,track};
   }
   function registerGameplayMotion(options={}) {
-    if ('animations' in options || 'particles' in options)
-      throw Error('Animations and particles pause automatically. Register only gameplay sprites and sounds.');
-    const {sprites=[],sounds=[]}=options;
-    if (!Array.isArray(sprites) || !Array.isArray(sounds) ||
-        !(sprites.length || sounds.length))
-      throw Error('Provide gameplay sprites or sounds.');
+    const {animations=[],particles=[],sprites=[],sounds=[]}=options;
+    const groups=[animations,particles,sprites,sounds];
+    if (!groups.every(Array.isArray) || !groups.some(group=>group.length))
+      throw Error('Provide gameplay animations, particle systems, sprites or sounds.');
     const releases=[];
     function add(component,kind,names){
       const binding=bindingFor(component?.system?.app);
-      const Type=binding?.library[kind];
-      if (!Type || !(component instanceof Type)) throw Error('Provide an active PlayCanvas gameplay component.');
+      if (!binding || component.system!==binding.app.systems[kind] || component.entity?.[kind]!==component)
+        throw Error('Provide an active PlayCanvas gameplay component.');
       const motion=(binding.motion ??= gameplayMotion(binding));
-      if (kind==='SoundComponent') {
+      if (kind==='sound') {
         const keys=names ?? Object.keys(component.slots);
         if (!Array.isArray(keys) || !keys.length) throw Error('Provide gameplay sound slots.');
         for (const name of keys) {
           const slot=component.slot(name);
-          if (!(slot instanceof binding.library.SoundSlot)) throw Error('Choose an existing PlayCanvas sound slot.');
+          if (!slot || !Object.hasOwn(component.slots,name)) throw Error('Choose an existing PlayCanvas sound slot.');
           releases.push(motion.track(slot,component));
         }
       } else releases.push(motion.track(component));
     }
     function release(){while (releases.length) releases.pop()();}
     try {
-      for (const sprite of sprites) add(sprite,'SpriteComponent');
-      for (const sound of sounds) add(sound?.component ?? sound,'SoundComponent',sound?.component ? sound.slots : undefined);
+      for (const animation of animations) add(animation,'anim');
+      for (const particle of particles) add(particle,'particlesystem');
+      for (const sprite of sprites) add(sprite,'sprite');
+      for (const sound of sounds) add(sound?.component ?? sound,'sound',sound?.component ? sound.slots : undefined);
       return release;
     } catch (error) {release();throw error;}
   }

@@ -1,4 +1,6 @@
 import type { LocalEngineBundle } from './localEngineBundle';
+import { isGlbAsset } from './assets/assetLayout';
+import type { AssetDescriptorEntry } from './assets/scopedAssetBroker';
 import { ENGINE_INDEX } from './playCanvasPackage.js';
 import type { ResolvedModuleGraph } from './universal/moduleGraphResolver';
 
@@ -22,7 +24,7 @@ export function preparePlayCanvas(bundle:{version:string;script:string}) {
 // guest modules, live instances, host identifiers or generated game code.
 const previous = new WeakMap<EngineIndex, {key:string; script:string}>();
 const managed = [
-  'AppBase', 'RESOLUTION_AUTO', 'RESOLUTION_FIXED', 'LAYERID_UI',
+  'AppBase', 'RESOLUTION_AUTO', 'RESOLUTION_FIXED',
 ];
 const services = {
   createWorldStreamer:['TextureUtils','PIXELFORMAT_RGBA8'],
@@ -34,24 +36,25 @@ const services = {
   registerGraphicsEffects: [
     'SHADOWUPDATE_NONE','SHADOWUPDATE_THISFRAME','SHADOWUPDATE_REALTIME','GAMMA_SRGB','TONEMAP_LINEAR',
   ],
-  registerGameplayMotion: ['SpriteComponent','SoundSlot','SoundComponent'],
 };
 
-function requiredExports(graph: ResolvedModuleGraph, entries: EngineIndex['entries'],hasAssets:boolean) {
+function requiredExports(graph: ResolvedModuleGraph, entries: EngineIndex['entries'],manifest?:readonly AssetDescriptorEntry[]) {
   if (!graph.playCanvasImports) return Object.keys(entries);
   const names = new Set(graph.playCanvasImports);
   const uses = (name: string) => !graph.sdkImports || graph.sdkImports.includes(name);
   if (uses('registerPlayCanvasApp')) {
     for (const name of managed) names.add(name);
-    if (names.has('ScriptComponentSystem') || uses('registerGraphicsEffects')) {
+    if (uses('registerGraphicsEffects')) {
       names.add('Component');
       names.add('ComponentSystem');
     }
-    if (hasAssets) {
+    if (manifest?.length) {
       const asset=(method:string)=>!graph.assetMethods || graph.assetMethods.includes(method);
+      const models=asset('loadModel') && manifest.some(isGlbAsset);
+      if (models) names.add('ContainerHandler');
       if (asset('createLod')) {names.add('Entity');names.add('MeshInstance');}
-      if (asset('loadSound') || asset('loadModel') || asset('loadTexture')) names.add('Asset');
-      if (asset('loadTexture') || asset('loadModel')) {
+      if (asset('loadSound') || models || asset('loadTexture')) names.add('Asset');
+      if (asset('loadTexture') || models) {
         for (const name of ['Texture','TextureUtils','PIXELFORMAT_RGBA8','PIXELFORMAT_DXT1','PIXELFORMAT_DXT3',
           'PIXELFORMAT_DXT5','FILTER_LINEAR','FILTER_LINEAR_MIPMAP_LINEAR']) names.add(name);
       }
@@ -66,12 +69,12 @@ function requiredExports(graph: ResolvedModuleGraph, entries: EngineIndex['entri
 // The source comes exclusively from a verified local engine capability.
 // Resolve the graph here, never inside a frame callback or a game's source.
 // Only the sandbox executes these factories. No host eval or remote imports.
-export function linkPlayCanvas(bundle: LocalEngineBundle<string>, graph: ResolvedModuleGraph, physics: string,hasAssets:boolean) {
+export function linkPlayCanvas(bundle: LocalEngineBundle<string>, graph: ResolvedModuleGraph, physics: string,manifest?:readonly AssetDescriptorEntry[]) {
   const index=indices.get(bundle);
   if (!index) throw Error('Prepare the offline PlayCanvas package.');
   const {entries,chunks}=index;
   const selected=new Set<string>();
-  const roots=requiredExports(graph,entries,hasAssets).map(name=>{
+  const roots=requiredExports(graph,entries,manifest).map(name=>{
     if (!Object.hasOwn(entries,name)) throw Error(`Unknown PlayCanvas export "${name}".`);
     return entries[name];
   });

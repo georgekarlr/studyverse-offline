@@ -323,6 +323,39 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
       if (!destroying) atlas.resize(null);
     };
   }
+  // Only managed lights need hierarchy notifications. This component has
+  // no update phase and its registration belongs to the original light.
+  function observeLight(binding,entity,changed){
+    let system=binding.shadowObserver;
+    if (!system) {
+      const {Component,ComponentSystem}=binding.library;
+      class Observer extends Component {
+        onEnable(){this.changed?.();}
+        onDisable(){this.changed?.();}
+      }
+      class LightObserverSystem extends ComponentSystem {
+        id='studyverseShadow';
+        ComponentType=Observer;
+        users=0;
+        cloneComponent(){}
+      }
+      system=new LightObserverSystem(binding.app);
+      binding.app.systems.add(system);
+      binding.shadowObserver=system;
+    }
+    const observer=entity.addComponent(system.id);
+    system.users++;
+    observer.changed=changed;
+    return ()=>{
+      observer.changed=null;
+      if (entity[system.id]===observer) entity.removeComponent(system.id);
+      if (!--system.users) {
+        binding.app.systems.remove(system);
+        system.destroy();
+        binding.shadowObserver=null;
+      }
+    };
+  }
   function installLight(binding,light,interval){
     let release;
     function sync(){
@@ -336,7 +369,7 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
       end?.(destroying);
     }
     const releaseObserver=light.entity && binding &&
-      observeLifecycle(binding,'studyverseShadow',light.entity,sync);
+      observeLight(binding,light.entity,sync);
     const enabled=light.on?.('set_enabled',sync);
     sync();
     return function(destroying){

@@ -289,39 +289,40 @@ test('Native lighting capacity is authored directly and independent of graphics 
 test('Particle suspension covers native additions and removals, preserving UI and paused components',t=>{
   const {sdk,create,pc,setHidden,applyGraphics,runCleanups}=nativeAppTest();
   const app=create({particles:true});
-  function effect(options={},menu=false){
+  function effect(options={}){
     const e=new Entity('effect',app);
-    if (menu) e.tags.add('studyverse-ui');
     e.addComponent('particlesystem',{numParticles:2,loop:true,...options});
     app.root.addChild(e);
     return e.particlesystem!;
   }
-  const world=effect(), ui=effect({layers:[pc.LAYERID_UI]}), menu=effect({},true);
+  const world=effect(), ui=effect({layers:[pc.LAYERID_UI]}), menu=effect();
   const manual=effect(), stopped=effect({autoPlay:false});
   manual.pause();
-  assert.throws(()=>sdk.registerGameplayMotion({particles:[world]}),/pause automatically/);
+  sdk.registerGameplayMotion({particles:[world,manual,stopped]});
   const pause=t.mock.method(world,'pause');
   const check=(active:boolean)=>{
     const effects=[world,ui,menu,manual,stopped];
     const times=effects.map(c=>c.emitter!.simTimeTotal);
     app.update(1/60);
     assert.deepEqual(effects.map((c,i)=>c.emitter!.simTimeTotal>times[i]),[active,true,true,false,false]);
-    assert.ok(world.isPlaying() && ui.isPlaying() && menu.isPlaying());
+    assert.equal(world.isPlaying(),active);
+    assert.ok(ui.isPlaying() && menu.isPlaying());
     assert.ok(!manual.isPlaying() && !stopped.isPlaying());
   };
   check(true);
   applyGraphics('high',{},false,true);
   check(false);
-  const late=effect(), lateMenu=effect({},true), removed=effect();
+  const late=effect(), lateMenu=effect(), removed=effect();
   const resume=t.mock.method(removed,'resume');
-  assert.ok(late.isPlaying() && lateMenu.isPlaying());
+  sdk.registerGameplayMotion({particles:[late,removed]});
+  assert.ok(!late.isPlaying() && lateMenu.isPlaying());
   removed.entity.removeComponent('particlesystem');
-  const removedUi=effect({},true);
+  const removedUi=effect();
   removedUi.entity.removeComponent('particlesystem');
   setHidden(true);
   applyGraphics('auto');
   check(false);
-  assert.equal(pause.mock.callCount(),0);
+  assert.equal(pause.mock.callCount(),1);
   assert.equal(late.emitter!.simTimeTotal,0);
   assert.ok(lateMenu.emitter!.simTimeTotal>0);
   setHidden(false);
@@ -344,20 +345,25 @@ test('Particle play and resume wait for the last hold and preserve manual pause 
   const loop=sdk.createLoop(()=>{});
   loop.start(app);
   const playing=effect(), waiting=effect(false), manual=effect(), stopped=effect();
+  const release=sdk.registerGameplayMotion({particles:[playing,waiting,manual,stopped]});
   loop.pause();
   const added=effect(false);
+  // Re-author the group with the public PlayCanvas controls before the
+  // next update, then capture its new playback intent under the same hold.
+  release();
   waiting.play();
   playing.resume();
   manual.pause();
   stopped.stop();
   added.play();
   const effects=[playing,waiting,manual,stopped,added];
+  sdk.registerGameplayMotion({particles:effects});
   const times=()=>effects.map(c=>c.emitter!.simTimeTotal);
   const before=times();
   for(let i=0;i<30;i++) app.update(1/60);
   applyGraphics('balanced',{},false,true);
   loop.resume();
-  playing.unpause();
+  assert.equal(playing.isPlaying(),false);
   for(let i=0;i<30;i++) app.update(1/60);
   assert.deepEqual(times(),before);
   applyGraphics('auto');
@@ -402,7 +408,7 @@ test('Player status stays stable across frame reports and immediately publishes 
   assert.equal(store.getStatus().launchPhase,'active');
 });
 
-test('128 sprites and 128 particle systems share two native removal subscriptions during pause',t=>{
+test('128 sprites and 128 particle systems share two native removal subscriptions across pauses',t=>{
   const {sdk,create,runCleanups,applyGraphics}=nativeAppTest();
   const app=create({sprites:true,particles:true});
   const spriteOn=t.mock.method(app.systems.sprite!,'on');
@@ -414,9 +420,9 @@ test('128 sprites and 128 particle systems share two native removal subscription
     return e;
   });
   const sprites=entities.map(e=>e.sprite!),particles=entities.map(e=>e.particlesystem!);
-  const release=sdk.registerGameplayMotion({sprites});
+  const release=sdk.registerGameplayMotion({sprites,particles});
   const second=sdk.registerGameplayMotion({sprites:[sprites[0]]});
-  assert.equal(particleOn.mock.callCount(),0,'no particle listeners during gameplay');
+  assert.equal(particleOn.mock.callCount(),1,'one removal subscription for the whole group');
   applyGraphics('high',{},false,true);
   applyGraphics('battery',{},false,true);
   const subscriptions=[...spriteOn.mock.calls,...particleOn.mock.calls].filter(c=>c.arguments[0]==='beforeremove');
@@ -2066,8 +2072,9 @@ test('CameraFrame presets batch native effects and restore the authored configur
   app.fire('destroy');
 });
 
-test('Automatic pressure relief suppresses optional camera effects until recovery',t=>{
-  const {app,sdk,applyGraphics,runCleanups}=performanceApp();
+test('Automatic pressure relief without resource tracking suppresses optional camera effects until recovery',t=>{
+  const env=loadGuestSdkInMockEnv({imports:['registerPlayCanvasApp','registerGraphicsEffects']});
+  const {app,sdk,applyGraphics,runCleanups}=performanceApp(env);
   t.after(runCleanups);
   const frame={app,rendering:{samples:1,renderTargetScale:1},bloom:{enabled:true},
     volumetricFog:{enabled:true,steps:24},update(){}};
@@ -2098,7 +2105,7 @@ test('Paused script clones keep the authored setting and mesh changes still rebi
   class Mover extends Script {
     static scriptName='mover';
     ticks=0;
-    update(){this.ticks++;}
+    update(){if (!sdk.isGameplayPaused()) this.ticks++;}
   }
   pc.registerScript(Mover,'mover',app);
   const actor=new Entity('actor',app);
@@ -2106,6 +2113,7 @@ test('Paused script clones keep the authored setting and mesh changes still rebi
   actor.addComponent('anim',{playing:true});
   actor.addComponent('script');
   actor.script!.create(Mover);
+  sdk.registerGameplayMotion({animations:[actor.anim]});
   const disabled=actor.clone();
   disabled.script!.enabled=false;
   app.root.addChild(disabled);
@@ -2140,7 +2148,13 @@ test('Registration preserves native particle-before-script order and holds gamep
   class Controller extends Script {
     static scriptName='controller';
     ticks=0;posts=0;seen=0;
-    update(){this.ticks++;this.seen=emitter.simTimeTotal;}
+    update(){if (sdk.isGameplayPaused()) return;this.ticks++;this.seen=emitter.simTimeTotal;}
+    postUpdate(){if (!sdk.isGameplayPaused()) this.posts++;}
+  }
+  class Menu extends Script {
+    static scriptName='menu';
+    ticks=0;posts=0;
+    update(){this.ticks++;}
     postUpdate(){this.posts++;}
   }
   function add(e:Entity,enabled=true){
@@ -2149,13 +2163,15 @@ test('Registration preserves native particle-before-script order and holds gamep
   }
   function spawn(ui='',enabled=true){
     const e=new Entity('actor',app);
-    if(ui==='tag') e.tags.add('studyverse-ui');
     if(ui==='layer') e.addComponent('render',{type:'box',layers:[LAYERID_UI]});
     if(ui==='particle') e.addComponent('particlesystem',{numParticles:2,layers:[LAYERID_UI]});
     app.root.addChild(e);
-    return add(e,enabled);
+    if (!ui) return add(e,enabled);
+    e.addComponent('script');
+    return e.script!.create(Menu)!;
   }
-  const game=add(actor),menu=spawn('tag'),hud=spawn('layer'),fx=spawn('particle'),sleeping=spawn('',false);
+  sdk.registerGameplayMotion({particles:[actor.particlesystem]});
+  const game=add(actor),menu=spawn('menu'),hud=spawn('layer'),fx=spawn('particle'),sleeping=spawn('',false);
   const loop=sdk.createLoop(()=>{});
   await loop.prepare(app,()=>{app.update(1/60);assert.equal(game.ticks,0);});
   loop.start(app);
@@ -2180,6 +2196,59 @@ test('Registration preserves native particle-before-script order and holds gamep
   loop.dispose();
 });
 
+test('Repeated holds retain no new script listeners or components and keep the native registries visible',t=>{
+  const {create,sdk,setHidden,applyGraphics,runCleanups}=nativeAppTest();
+  assert.ok(sdk.isGameplayPaused());
+  const app=create({particles:true,animation:true,componentSystems:[ScriptComponentSystem]});
+  t.after(()=>{app.destroy();runCleanups();});
+  let ticks=0,posts=0;
+  class Mover extends Script {
+    static scriptName='mover';
+    update(){if (!sdk.isGameplayPaused()) ticks++;}
+    postUpdate(){if (!sdk.isGameplayPaused()) posts++;}
+  }
+  const actors=Array.from({length:256},()=>{
+    const e=new Entity('actor',app);
+    app.root.addChild(e);
+    e.addComponent('script');
+    return e.script!.create(Mover)!;
+  });
+  const e=actors[0].entity;
+  e.addComponent('anim',{playing:true});
+  e.addComponent('particlesystem',{numParticles:2});
+  sdk.registerGameplayMotion({animations:[e.anim],particles:[e.particlesystem]});
+  app.start();
+  const loop=sdk.createLoop(()=>{});
+  loop.start(app);
+  const before=app.systems.list.slice();
+  const listenerCount=()=>actors.reduce((n,s)=>n+((s as any)._callbacks?.get('preInitialize')?.length ?? 0),0);
+  const baseline=listenerCount();
+  ticks=posts=0;
+  for(let i=0;i<50;i++){
+    loop.pause();
+    setHidden(true);
+    loop.resume();
+    assert.ok(sdk.isGameplayPaused());
+    assert.ok(actors.every(s=>s.enabled && s.entity.script!.enabled));
+    assert.deepEqual(app.systems.list,before);
+    for (const system of [app.systems.anim,app.systems.particlesystem])
+      assert.deepEqual(Object.keys((system as any).store),[e.guid]);
+    app.update(1/60);
+    assert.equal(ticks,i*256);
+    assert.equal(posts,i*256);
+    applyGraphics('auto',{},false,true);
+    setHidden(false);
+    assert.ok(sdk.isGameplayPaused());
+    applyGraphics('auto');
+    assert.ok(!sdk.isGameplayPaused());
+    app.update(1/60);
+    assert.equal(listenerCount(),baseline);
+  }
+  assert.equal(ticks,12800);
+  assert.equal(posts,12800);
+  loop.dispose();
+});
+
 test('Native motion keeps its original position in the update phases across preparation and pauses',async t=>{
   const {create,sdk,setHidden,applyGraphics,runCleanups}=nativeAppTest();
   const app=create({particles:true,animation:true});
@@ -2188,6 +2257,7 @@ test('Native motion keeps its original position in the update phases across prep
   e.addComponent('anim',{playing:true});
   e.addComponent('particlesystem',{numParticles:2,loop:true});
   const emitter=e.particlesystem!.emitter!;
+  sdk.registerGameplayMotion({animations:[e.anim],particles:[e.particlesystem]});
   let observedTime=-1,observedIndex=-1;
   app.systems.on('update',()=>{observedTime=emitter.simTimeTotal;});
   app.systems.on('animationUpdate',()=>{observedIndex=app.systems.anim!.updateIndex;});
@@ -2257,10 +2327,10 @@ test('Staging freezes gameplay systems only while no sibling loop needs them',as
   const app=create({animation:true,particles:true});
   function actor(menu=false){
     const e=new Entity('actor',app);
-    if (menu) e.tags.add('studyverse-ui');
     app.root.addChild(e);
     e.addComponent('anim',{playing:true});
     e.addComponent('particlesystem',{numParticles:2,loop:true});
+    if (!menu) sdk.registerGameplayMotion({animations:[e.anim],particles:[e.particlesystem]});
     return e.particlesystem!.emitter!;
   }
   const game=actor(),ui=actor(true);

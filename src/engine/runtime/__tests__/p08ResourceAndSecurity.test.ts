@@ -1535,7 +1535,7 @@ test('PlayCanvas evaluates rigid tracks and gameplay pause preserves authored an
       0,0,pc.INTERPOLATION_LINEAR)]);
   anim.assignAnimation('Slide',slide);
   anim.playing=true;
-  assert.throws(()=>sdk.registerGameplayMotion({animations:[anim]}),/pause automatically/);
+  sdk.registerGameplayMotion({animations:[anim]});
   assert.equal(anim.offscreenUpdate,pc.OFFSCREENUPDATE_FULL);
   for(let i=0;i<6;i++) app.update(1/30);
   assert.ok(prop.getLocalPosition().x>0);
@@ -1564,10 +1564,10 @@ test('PlayCanvas evaluates rigid tracks and gameplay pause preserves authored an
   app.destroy();runCleanups();
 });
 
-test('SDK 6.0 starters install only their selected PlayCanvas systems and loaders',()=>{
+test('SDK 7.0 starters install only their selected PlayCanvas systems and loaders',()=>{
   for (const scene of ['sprites','lit']) {
     const {sdk,pc,create,runCleanups}=nativeAppTest();
-    assert.equal(sdk.SDK_VERSION,'6.0.0');
+    assert.equal(sdk.SDK_VERSION,'7.0.0');
     assert.equal('Application' in pc,false);
     const app=create({scene});
     assert.ok(app instanceof PlayCanvas.AppBase);
@@ -1578,7 +1578,7 @@ test('SDK 6.0 starters install only their selected PlayCanvas systems and loader
     assert.equal(app.scene.clusteredLightingEnabled,world);
     assert.equal(!!app.systems.sprite,!world);
     assert.equal(!!app.loader.getHandler('textureatlas'),!world);
-    assert.equal(!!app.loader.getHandler('container'),world);
+    assert.ok(!app.loader.getHandler('container') && !app.loader.getHandler('binary') && !app.loader.getHandler('json'));
     assert.equal(!!app.systems.render,world);
     assert.equal(!!app.systems.light,world);
     assert.equal(!!app.systems.particlesystem,false);
@@ -1604,7 +1604,7 @@ test('3D sprites, particles and batching install independently without an applic
     assert.equal(!!app.loader.getHandler('textureatlas'),sprites);
     assert.equal(!!app.systems.particlesystem,particles);
     assert.equal(!!app.batcher,batching);
-    assert.ok(app.systems.render && app.systems.light && app.loader.getHandler('container'));
+    assert.ok(app.systems.render && app.systems.light && app.loader.getHandler('render'));
     const before=[sprite.mock.callCount(),particle.mock.callCount()];
     for(let i=0;i<24;i++) app.update(1/60);
     assert.deepEqual([sprite.mock.callCount()-before[0],particle.mock.callCount()-before[1]],
@@ -1625,7 +1625,7 @@ test('Unlit 3D and stock sprites skip lighting work while WebGPU keeps clusters 
       options.componentSystems=[pc.CameraComponentSystem,pc.SpriteComponentSystem];
       options.devtools=false;
       const app=mode==='native' ? initOptions(sdk,pc,options)
-        : mode==='baked' ? create({unlit:true,batching:true})
+        : mode==='baked' ? create({unlit:true,batching:true,resourceHandlers:[pc.ContainerHandler]})
         : mode==='bakedWithLights' ? create({unlit:true,componentSystems:[pc.LightComponentSystem]})
         : mode==='world' ? create() : create({scene:'sprites',
           componentSystems:mode==='lit' ? [pc.LightComponentSystem] : []});
@@ -1703,9 +1703,9 @@ test('Native gameplay motion waits for the last pause reason and preserves autho
     return entity;
   }
   const player=actor(), menu=actor(), idle=actor();
-  menu.tags.add("studyverse-ui");
   idle.anim!.playing=false;
   idle.particlesystem!.pause();
+  sdk.registerGameplayMotion({animations:[player.anim,idle.anim],particles:[player.particlesystem,idle.particlesystem]});
   const a=sdk.createLoop(()=>{}), b=sdk.createLoop(()=>{});
   a.start(app);b.start(app);
   function check(active:boolean){
@@ -1715,8 +1715,9 @@ test('Native gameplay motion waits for the last pause reason and preserves autho
     assert.equal(app.stats.frame.animEvaluated,active ? 2 : 1);
     assert.equal(game.simTimeTotal>before,active);
     assert.ok(ui.simTimeTotal>menuBefore);
-    assert.ok(player.anim!.enabled && player.anim!.playing && menu.anim!.enabled);
-    assert.equal(player.particlesystem!.isPlaying(),true);
+    assert.ok(player.anim!.enabled && menu.anim!.enabled);
+    assert.equal(player.anim!.playing,active);
+    assert.equal(player.particlesystem!.isPlaying(),active);
     assert.equal(idle.anim!.playing,false);
     assert.equal(idle.particlesystem!.isPlaying(),false);
     assert.ok(menu.anim!.playing && menu.particlesystem!.isPlaying());
@@ -1735,8 +1736,8 @@ test('Native gameplay motion waits for the last pause reason and preserves autho
   a.dispose();b.dispose();app.destroy();runCleanups();
 });
 
-test('Automatic animation suspension uses two system listeners during pauses and none during gameplay',t=>{
-  const {create,applyGraphics,runCleanups}=nativeAppTest();
+test('Animation registration shares one removal listener and uses native playback flags across holds',t=>{
+  const {create,sdk,applyGraphics,runCleanups}=nativeAppTest();
   const app=create({animation:true});
   const system=app.systems.anim!;
   const once=t.mock.method(app,'once'),on=t.mock.method(system,'on');
@@ -1750,20 +1751,26 @@ test('Automatic animation suspension uses two system listeners during pauses and
     return anim;
   });
   assert.equal(on.mock.callCount(),0);
+  const single=sdk.registerGameplayMotion({animations:[actors[0]]});
+  const release=sdk.registerGameplayMotion({animations:actors.slice(1)});
   applyGraphics('performance',{},false,true);
   applyGraphics('high',{},false,true);
   assert.equal(once.mock.calls.filter(c=>c.arguments[0]==='destroy').length,0);
-  assert.deepEqual(on.mock.calls.map(c=>c.arguments[0]),['add','beforeremove']);
-  assert.ok(actors.every(a=>a.enabled && a.playing && !a.hasEvent('beforeremove')));
+  assert.deepEqual(on.mock.calls.map(c=>c.arguments[0]),['beforeremove']);
+  assert.ok(actors.every(a=>a.enabled && !a.playing && !a.hasEvent('beforeremove')));
   app.update(1/60);
   assert.equal(app.stats.frame.animEvaluated,0);
+  single();
   actors[0].playing=false;
   actors[1].entity.removeComponent('anim');
   applyGraphics('high');
-  assert.ok(on.mock.calls.every(c=>c.result?.removed));
+  assert.equal(on.mock.callCount(),1);
   assert.ok(actors[0].enabled && !actors[0].playing);
   assert.equal(actors[1].entity.anim,undefined);
   assert.ok(actors.slice(2).every(a=>a.enabled && a.playing && a.evaluationInterval===3));
+  release();
+  assert.ok(on.mock.calls.every(c=>c.result?.removed));
+  sdk.registerGameplayMotion({animations:actors.slice(2)});
   applyGraphics('auto',{},false,true);
   app.destroy();runCleanups();
   assert.ok(on.mock.calls.every(c=>c.result?.removed));
@@ -1777,9 +1784,10 @@ test('A managed AppBase honors a host pause present before start',()=>{
   const app=initializeNativeApp(sdk,pc,device,{animation:true});
   const add=(menu=false)=>{
     const entity=new pc.Entity('actor',app);
-    if (menu) entity.tags.add('studyverse-ui');
     app.root.addChild(entity);
-    return entity.addComponent('anim',{playing:true});
+    const animation=entity.addComponent('anim',{playing:true});
+    if (!menu) sdk.registerGameplayMotion({animations:[animation]});
+    return animation;
   };
   const early=add();
   applyGraphics('auto',{},false,true);
@@ -1795,7 +1803,7 @@ test('A managed AppBase honors a host pause present before start',()=>{
 });
 
 test('Animations assigned after a pause stay frozen and preserve disabled actors, UI and replacements',()=>{
-  const {create,pc,applyGraphics,setHidden,runCleanups}=nativeAppTest();
+  const {create,sdk,pc,applyGraphics,setHidden,runCleanups}=nativeAppTest();
   const app=create({animation:true});
   const add=(ui=false,enabled=true)=>{
     const entity=new pc.Entity('Actor',app);
@@ -1808,6 +1816,7 @@ test('Animations assigned after a pause stay frozen and preserve disabled actors
   applyGraphics('high',{},false,true);
   const game=add(),menu=add(true),old=add();
   const removed=old.anim;
+  sdk.registerGameplayMotion({animations:[removed]});
   old.removeComponent('anim');
   old.addComponent('anim');
   const slide=new pc.AnimTrack('Slide',10,[new pc.AnimData(1,new Float32Array([0,10]))],
@@ -1815,6 +1824,7 @@ test('Animations assigned after a pause stay frozen and preserve disabled actors
     [new pc.AnimCurve([{entityPath:['Actor'],component:'graph',propertyPath:['localPosition']}],
       0,0,pc.INTERPOLATION_LINEAR)]);
   for (const actor of [game,menu,old,disabled]) actor.anim.assignAnimation('Slide',slide);
+  sdk.registerGameplayMotion({animations:[game.anim,old.anim,disabled.anim]});
   menu.anim.evaluationInterval=3;
   setHidden(true);applyGraphics('auto');
   let evaluations=0, skips=0;
@@ -1836,7 +1846,7 @@ test('Animations assigned after a pause stay frozen and preserve disabled actors
 });
 
 test('Cloning and changing enabled during a pause preserve native animation intent',()=>{
-  const {create,applyGraphics,setHidden,runCleanups}=nativeAppTest();
+  const {create,sdk,applyGraphics,setHidden,runCleanups}=nativeAppTest();
   const app=create({animation:true});
   const source=new PlayCanvas.Entity('Actor',app);
   app.root.addChild(source);
@@ -1844,11 +1854,16 @@ test('Cloning and changing enabled during a pause preserve native animation inte
   const off=source.clone();
   app.root.addChild(off);
   off.anim!.enabled=false;
+  sdk.registerGameplayMotion({animations:[source.anim,off.anim]});
   applyGraphics('auto',{},false,true);
   const copy=source.clone(), disabled=off.clone();
   app.root.addChild(copy);
   app.root.addChild(disabled);
   assert.ok(copy.anim!.enabled && !disabled.anim!.enabled);
+  // Clones are native, independent instances. Set their desired playback
+  // before registering so the source's temporary pause is never inherited.
+  copy.anim!.playing=disabled.anim!.playing=true;
+  sdk.registerGameplayMotion({animations:[copy.anim,disabled.anim]});
   source.anim!.enabled=false;
   off.anim!.enabled=true;
   setHidden(true);
@@ -1863,7 +1878,7 @@ test('Cloning and changing enabled during a pause preserve native animation inte
   app.destroy();runCleanups();
 });
 
-test('Motion registration rolls back partial sprite registration and rejects retired arrays',()=>{
+test('Motion registration rolls back partial registration and rejects mismatched components',()=>{
   const {create,sdk,applyGraphics,runCleanups}=nativeAppTest();
   const app=create({sprites:true});
   const entity=new PlayCanvas.Entity('actor',app);
@@ -1872,8 +1887,8 @@ test('Motion registration rolls back partial sprite registration and rejects ret
   const sprite=entity.sprite!;
   applyGraphics('auto',{},false,true);
   assert.throws(()=>sdk.registerGameplayMotion({sprites:[sprite,{}]}),/component/);
-  for(const retired of [{animations:[]},{particles:[]}])
-    assert.throws(()=>sdk.registerGameplayMotion({sprites:[sprite],...retired}),/pause automatically/);
+  for(const invalid of [{animations:[sprite]},{particles:[sprite]}])
+    assert.throws(()=>sdk.registerGameplayMotion(invalid),/component/);
   assert.ok(!sprite.hasEvent('play') && !sprite.hasEvent('resume'));
   const off=sdk.registerGameplayMotion({sprites:[sprite]});
   const tracked=sdk.registerGameplayMotion({sprites:[sprite]});
@@ -2527,6 +2542,7 @@ test('Gameplay audio holds only registered instances and respects overlapping pa
   const a=start(run),idle=start(run,true),ui=start(menu);
   const loop=sdk.createLoop(()=>false);
   loop.start(app);
+  assert.throws(()=>sdk.registerGameplayMotion({sounds:[{component,slots:['constructor']}]}),/existing/);
   const config={sounds:[{component,slots:['run']}]};
   const off=sdk.registerGameplayMotion(config), duplicate=sdk.registerGameplayMotion(config);
   const watching=(active:boolean)=>{

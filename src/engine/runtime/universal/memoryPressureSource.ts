@@ -3,8 +3,7 @@ import { IDLE_LIST_SOURCE } from './idleListSource';
 // Shared by resource trackers within one isolated game. No browser memory
 // sampling or global cross-game cache. Only the last owner can destroy a handle.
 export const MEMORY_PRESSURE_SOURCE = String.raw`
-  var memoryObservers = new Set();
-  let resident,globalUsage;
+  let memoryObservers,globalUsage,idleResources;
   var memoryBudget = 0, memoryPressure = false;
   // The engine counts submitted GPU resources. Trackers can describe the
   // same allocations, so take the larger GPU estimate, plus non-GPU bytes.
@@ -29,14 +28,6 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
     memory.bytes=bytes;
     return true;
   }
-  function readDeviceMemory(memory){
-    if (memory===deviceMemory && !memory.device.contextLost)
-      recordEngineMemory(memory,memory.app.stats?.vramTotalBytes);
-  }
-  function refreshEngineMemory(){
-    if (deviceMemory) readDeviceMemory(deviceMemory);
-    checkPressure();
-  }
   function sampleEngineMemory(memory,bytes){
     if (recordEngineMemory(memory,bytes)) checkPressure();
   }
@@ -45,15 +36,11 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
     const total=workingBytes();
     if (total>=memoryBudget*.9) {
       setPressure(true);
-      if (!sweeping && (idleGpu.first || idleOther.first)) requestSweep(100);
+      idleResources?.pressure();
     } else if (total<=memoryBudget*.75) setPressure(false);
   }
   var gpuEvictions = 0, gpuEvictedBytes = 0;
-  var sweepTimer = null, sweepDue = Infinity, reportTimer = null, memoryStopped = false;
-  var idleGpuMs = 30000, sweeping = false;
-  function memoryNow() {
-    return typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
-  }
+  var reportTimer = null, memoryStopped = false;
   function memoryMetrics() {
     return memoryBudget ? {
       trackedBytes:globalUsage?.total ?? 0, resourceBudgetBytes:memoryBudget, memoryPressure:memoryPressure,
@@ -70,6 +57,54 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
       reportTimer=null;
       if (frameReports && !memoryStopped) emitSdkDiagnostic({stage:'render',severity:'info',code:'unknown_error',metrics:frameResources()});
     },1100);
+  }
+  function setPressure(next) {
+    if (next===memoryPressure) return;
+    memoryPressure=next;
+    refreshProfile();
+    try {window.StudyVerseAssets?.setMemoryPressure?.(next);} catch (_e) {}
+    memoryObservers?.forEach(function(notify){try {notify(next);} catch (_e) {}});
+    notifyMemory();
+  }
+  if (registerGlobalCleanup) registerGlobalCleanup(function(){
+    memoryStopped=true;
+    cancelMemoryReport();
+    idleResources?.dispose();
+    backgroundObservers.clear();
+    deviceMemory=null;
+  });
+`;
+
+// Only the tracker and managed streamer need ownership and accounting code.
+// Direct PlayCanvas projects retain the native AppStats pressure signal.
+export const TRACKED_RESOURCE_SOURCE = String.raw`
+  let resident, sweepTimer=null, sweepDue=Infinity;
+  memoryObservers=new Set();
+  idleResources={
+    sweep:sweepMemory,
+    pressure(){
+      if (!sweeping && (idleGpu.first || idleOther.first)) requestSweep(100);
+    },
+    dispose(){
+      if (sweepTimer!==null) clearTimeout(sweepTimer);
+      memoryObservers.clear();
+      if (resident) {
+        for (const group of resident.values()) group.queue?.remove(group);
+        resident.clear();
+      }
+    }
+  };
+  var idleGpuMs = 30000, sweeping = false;
+  function memoryNow() {
+    return typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+  }
+  function readDeviceMemory(memory){
+    if (memory===deviceMemory && !memory.device.contextLost)
+      recordEngineMemory(memory,memory.app.stats?.vramTotalBytes);
+  }
+  function refreshEngineMemory(){
+    if (deviceMemory) readDeviceMemory(deviceMemory);
+    checkPressure();
   }
   function requestSweep(delay) {
     if (memoryStopped || !memoryBudget || typeof setTimeout!=='function') return;
@@ -91,14 +126,6 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
   // global cleanup only after every owner has released and unpinned it.
   ${IDLE_LIST_SOURCE}
   const idleGpu=idleList(),idleOther=idleList();
-  function setPressure(next) {
-    if (next===memoryPressure) return;
-    memoryPressure=next;
-    refreshProfile();
-    try {window.StudyVerseAssets?.setMemoryPressure?.(next);} catch (_e) {}
-    memoryObservers.forEach(function(notify){try {notify(next);} catch (_e) {}});
-    notifyMemory();
-  }
   function sweepMemory(hidden) {
     if (memoryStopped || !memoryBudget || sweeping) return;
     sweeping=true;
@@ -132,23 +159,6 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
     if (idleGpu.first && !hidden && idleGpu.first.idleSince+idleGpuMs>now)
       requestSweep(Math.max(1,Math.ceil(idleGpu.first.idleSince+idleGpuMs-memoryNow())));
   }
-  if (registerGlobalCleanup) registerGlobalCleanup(function(){
-    memoryStopped=true;
-    if (sweepTimer!==null) clearTimeout(sweepTimer);
-    cancelMemoryReport();
-    memoryObservers.clear();
-    backgroundObservers.clear();
-    deviceMemory=null;
-    if (resident) {
-      for (const group of resident.values()) group.queue?.remove(group);
-      resident.clear();
-    }
-  });
-`;
-
-// Only the tracker and managed streamer need ownership and accounting code.
-// Direct PlayCanvas projects retain the native AppStats pressure signal.
-export const TRACKED_RESOURCE_SOURCE = String.raw`
   function disposeSingleResource(res, customDisposer) {
     if (typeof customDisposer === 'function') {
       try { customDisposer(res); return; } catch (_e) {}

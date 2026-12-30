@@ -1,10 +1,10 @@
 import { ktxLayout } from './ktxLayout';
-import { assetLayout } from './assetLayout';
+import { assetLayout, isGlbAsset } from './assetLayout';
 import { IDLE_LIST_SOURCE } from '../universal/idleListSource';
 import { APP_ASSET_REGISTRY, SHARED_REQUESTS, PLAYCANVAS_ASSET_RUNTIME } from './playCanvasAssetRuntime';
 import { PROJECT_WASM_RUNTIME } from './physicsWorkerRuntime';
 import { buildModelRuntime } from './modelRuntime';
-import { IMAGE_RUNTIME, RASTER_RUNTIME, RASTER_TYPES, TEXTURE_POLICY, TEXTURE_REGISTRY, TEXTURE_RUNTIME } from './textureRuntime';
+import { IMAGE_RUNTIME, KTX_RUNTIME, RASTER_RUNTIME, RASTER_TYPES, TEXTURE_POLICY, TEXTURE_REGISTRY, TEXTURE_RUNTIME } from './textureRuntime';
 import { ASSET_HINTS, ASSET_LANES, ASSET_TURNS, BITMAP_LANES, PROGRESSIVE_ASSET_RUNTIME } from './progressiveAssetRuntime';
 import { DDS_RUNTIME, LARGE_GAME_RUNTIME, LOD_RUNTIME, DISPOSE_JOBS } from './largeGameRuntime';
 import type { AssetDescriptorEntry } from './scopedAssetBroker';
@@ -43,8 +43,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     ...assetLayout(entry),
   }));
   const uses=(method:string)=>!options.methods || options.methods.includes(method);
-  const models = entries.filter(entry => /\.glb$/i.test(entry.path) &&
-    (entry.mimeType || entry.mediaType) === 'model/gltf-binary');
+  const models = entries.filter(isGlbAsset);
   const variantModels = uses('loadModel') && models.some(entry => entry.modelGpu?.images.length !== 0);
   const dds = uses('loadTexture') && entries.some(entry => /\.dds$/i.test(entry.path));
   const raster = uses('loadTexture') && entries.some(entry => RASTER_TYPES.some(type => type === (entry.mimeType || entry.mediaType)));
@@ -155,7 +154,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   ${textures || variantModels ? TEXTURE_REGISTRY : ''}
   ${raster || variantModels ? IMAGE_RUNTIME : ''}
   ${raster ? RASTER_RUNTIME : ''}
-  ${basis ? `const __queueBasis=__assetLane(32), __ktxLayout=${ktxLayout.toString()};` : ''}
+  ${basis ? `const __queueBasis=__assetLane(32), __ktxLayout=${ktxLayout.toString()};`+KTX_RUNTIME : ''}
   ${textures ? TEXTURE_RUNTIME : ''}
   ${dds ? DDS_RUNTIME : ''}
   ${variantModels ? buildModelRuntime(models.some(entry => !entry.modelGpu)) : ''}
@@ -587,11 +586,20 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       if (!tx.dispatched && !tx.enqueued) {
         if (__pendingAssetRequests.size < __maxConcurrentGuestRequests) {
           __dispatchTx(tx);
-        } else if (__queuedAssetRequests.length < __maxQueuedGuestRequests) {
+        } else {
+          if (!tx.background && __queuedAssetRequests.length>=__maxQueuedGuestRequests) {
+            // Never interrupt a transfer or evict a promoted, shared read.
+            for (let i=__queuedAssetRequests.length-1;i>=0;i--) {
+              const queued=__queuedAssetRequests[i];
+              if (!queued.background) continue;
+              __settleTxFailure(queued,Error('Background load displaced by a required asset.'));
+              break;
+            }
+          }
+          if (__queuedAssetRequests.length>=__maxQueuedGuestRequests)
+            return __settleTxFailure(tx, Error('Too many queued asset requests. Load assets in smaller batches.'), 'backpressure');
           tx.enqueued = true;
           __queuedAssetRequests.push(tx);
-        } else {
-          __settleTxFailure(tx, Error('Too many queued asset requests. Load assets in smaller batches.'), 'backpressure');
         }
       }
     });

@@ -660,9 +660,9 @@ export function compileMultiFileRuntime(opts: {
   const includeSdk = resolvedGraph.builtinIds.includes(UNIVERSAL_SDK_BUILTIN_ID);
   if (resolvedGraph.requiredBundleIds.includes("basis")) moduleFactories.push(emitBasisFactory(mergedBundles));
   const bridge = includeSdk && needsEngineBridge(resolvedGraph.sdkImports);
-  const engineFactory = emitPlayCanvasModuleFactory(mergedBundles, resolvedGraph, bridge, !!opts.assetManifest?.length);
+  const engineFactory = emitPlayCanvasModuleFactory(mergedBundles, resolvedGraph, bridge, opts.assetManifest);
   if (includeSdk) {
-    moduleFactories.push(createGuestSdkModuleFactoryProperty(resolvedGraph.sdkImports, bridge ? engineFactory : undefined));
+    moduleFactories.push(createGuestSdkModuleFactoryProperty(resolvedGraph.sdkImports, bridge ? engineFactory : undefined, resolvedGraph.playCanvasImports));
   }
   if (engineFactory && !bridge) moduleFactories.push(engineFactory);
 

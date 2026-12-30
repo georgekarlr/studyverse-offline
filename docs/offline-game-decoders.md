@@ -20,13 +20,15 @@ The game sandbox supplies one external package, `playcanvas`. The optional `stud
 | Application presets | Copy a native PlayCanvas starter from Details in the JavaScript editor and edit its imports. |
 | A separate browser frame loop | For new projects, start the application once and attach a capped SDK loop with `loop.start(app)`. |
 
-SDK 6.0.0 rejects earlier SDK locks. Rebuild projects with the current SDK and PlayCanvas packages.
+SDK 7.0.0 rejects earlier SDK locks. Rebuild projects with the current SDK and PlayCanvas packages.
+
+The 3D starters include texture and render handlers. For declared GLB models, `StudyVerseAssets.loadModel` installs the native container handler on first use and keeps a handler supplied by the game. For direct registry loads, add `ContainerHandler` to the named imports and `options.resourceHandlers`. Sprite starters include the texture, atlas and sprite handlers. Add JSON, binary, material and cubemap handlers only when required.
 
 Use named imports for the smallest offline build. Namespace, wildcard or dynamic imports can require the full engine. A pure PlayCanvas project needs no SDK hooks. For managed projects call `registerPlayCanvasApp(app)` before installing gameplay listeners. Start one application and destroy it on exit. Call asset helpers directly on `StudyVerseAssets` so the compiler can omit unused streaming, progressive loading and LOD code.
 
 Named imports of `createResourceTracker`, `createWorldStreamer`, `prewarmShaders` and `attachContextLossHandler` can run without registering a renderer. Use `registerPlayCanvasApp` when you need shared graphics controls or native asset loading. An unused manifest keeps discovery and metadata available without starting a byte broker or decoding inline assets. Dynamic asset access retains the full API. Call project worker helpers directly on `StudyVerseAssets` to declare the worker requirement.
 
-KTX2 uses one active read and transcode per guest. Up to 32 requests can wait without allocating a decode buffer. Use `{priority: "background", signal}` for optional scenery. A required request for the same texture promotes the pending work. The last caller can cancel a queued texture before it reads bytes. For larger batches, load in stages. `getStats()` reports `activeTranscodes` and `queuedTranscodes` separately from broker requests.
+KTX2 uses one active read and transcode per guest. Up to 32 requests can wait without allocating a decode buffer. Use `{priority: "background", signal}` for optional scenery. A required request for the same texture promotes the pending work. The last caller can cancel a queued texture before it reads bytes. Before a queued automatic read starts, a lower quality limit can move it to a smaller mip or join an existing texture at that size. A live `maxSize` or `original` request preserves its selection. At capacity, a required read can displace the newest waiting background request. Handle the rejected background promise and retry optional assets later. Active transfers and promoted requests are protected. For larger batches, load in stages. `getStats()` reports `activeTranscodes` and `queuedTranscodes` separately from broker requests.
 
 Use `detectCapabilities(device)` to read `webgl2` and `webgpu` for the active renderer, `webgpuApi` for browser API availability and `recommendedMaxDpr` for the suggested pixel ratio limit. Each PlayCanvas device reports initialization once. The SDK reads current limits and policy without probing adapters. Resolve retired imports, opt into required systems and rebuild with the current packages. Previously exported runnable games retain their own code until rebuilt. Local WebAssembly jobs remain available only when the project declares a WebAssembly asset. No physics or decoder package is downloaded for them.
 
@@ -101,7 +103,7 @@ Use `observeViewport(app, onResize, {maxDpr, maxDimension})` with a CSS-sized ca
 
 For on-demand rendering, leave automatic rendering enabled at setup and pass `requestRender: true` to every active loop. Return `false` on idle ticks. The SDK combines changes to canvas size, scene resolution, registered shadows and CameraFrame anti-aliasing into one PlayCanvas draw. Device restoration also requests a draw. Paused loops defer this draw until resumed. For manual rendering, set `app.autoRender = false` before starting the loop and set `app.renderNextFrame = true` when you need a redraw.
 
-During `await loop.prepare(app, stage, signal)`, PlayCanvas continues to tick and compile shaders. When no other loop is active, automatic draws, gameplay script updates, animation, particle simulation and registered gameplay sprites and sounds pause together. UI effects continue updating. Request a loading screen refresh with `app.renderNextFrame = true`. Completion, cancellation and errors release the hold. A manually rendered app stays manual.
+During `await loop.prepare(app, stage, signal)`, PlayCanvas continues to tick and compile shaders. When no other loop is active, automatic draws, guarded gameplay, rigid-body simulation and registered effects pause together. UI effects continue updating. Request a loading screen refresh with `app.renderNextFrame = true`. Completion, cancellation and errors release the hold. A manually rendered app stays manual.
 
 Loops share a visibility snapshot updated on tab switches and cached page restores. Use `onVisibilityChange(hidden)` for notifications. With `pauseOnHidden: false`, a loop stays attached while hidden. Browser limits on background updates still apply.
 
@@ -126,11 +128,35 @@ export async function prepareCue(app, entity, path, signal) {
 }
 ```
 
-Use `registerGameplayMotion` for gameplay sprite clips and sound slots. Native physics, animation and particle systems follow the pause state of the registered application. A suspended rigid-body system holds its clock at zero and restores the prior speed on resume.
+The registered application holds gameplay during host suspension, while hidden, when every active loop pauses or when preparing without a running loop. Native rigid-body physics resumes at its previous speed once all holds clear. PlayCanvas continues its normal update phases.
 
-Install `ScriptComponentSystem` for native gameplay scripts. StudyVerse holds each gameplay `ScriptComponent` during suspension, so PlayCanvas skips both `update` and `postUpdate`. Scripts added during a hold wait to run. Disabled components stay disabled and clones inherit the intended setting. Tag menu entities with `studyverse-ui` before adding scripts or use only the UI layer. Direct `app.on("update")` listeners keep running. Use a native script or `createLoop` for movement and scoring.
+Use `ScriptComponentSystem` for native scripts. Check the shared pause state at the start of both gameplay methods and any gameplay event handlers. The guard is also true outside the lifetime of the registered app. Enabled, disabled and cloned scripts keep their authored settings. Menu scripts can run without the guard.
 
-Native gameplay animations and particles pause during host suspension, while hidden or when all active SDK loops pause. During suspension, the native animation and particle systems update only UI effects. System callbacks retain their original order across loading, pauses and resume. The SDK leaves component settings and playback flags intact, so clones inherit authored state. Assigning a track, enabling an actor or calling `play()` or `resume()` on a gameplay emitter takes effect in simulation once all holds clear. Components disabled or paused by the project stay that way. Tag the component’s entity with `entity.tags.add("studyverse-ui")` before setup to keep a menu effect running. A visual component on `layers: [pc.LAYERID_UI]` alone is also exempt.
+```js
+import { Script } from 'playcanvas'
+import { isGameplayPaused, registerGameplayMotion } from 'studyverse/sdk'
+
+class Mover extends Script {
+  static scriptName = 'mover'
+  update(dt) {
+    if (isGameplayPaused()) return
+    this.entity.translateLocal(0, 0, -dt)
+  }
+  postUpdate() {
+    if (isGameplayPaused()) return
+    this.entity.fire('movement:complete')
+  }
+}
+
+function trackActor(actor) {
+  return registerGameplayMotion({
+    animations: [actor.anim],
+    particles: [actor.particlesystem]
+  })
+}
+```
+
+Register gameplay effects after configuring each actor or clone. Include only the components that exist. Leave menu effects unregistered. The SDK pauses playing animations with `anim.playing` and running emitters with `pause()`. On resume, it restores only the effects it held. To change playback during a hold, release the registration, set the desired native state and register it again synchronously before the next update. This includes assigning a track that starts automatically. Set the intended playback state on a new clone before registering it. Release the registration on teardown.
 
 Register gameplay sprites with `registerGameplayMotion({ sprites: [actor.sprite] })`. A registered clip started or resumed during suspension stays paused until play resumes. Sprite and sound playback listeners are attached only during suspension.
 

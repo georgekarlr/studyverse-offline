@@ -250,6 +250,33 @@ export const RASTER_RUNTIME = String.raw`
   }
 `;
 
+export const KTX_RUNTIME = String.raw`
+  function __ktxEdge(device,meta,cap,opts,budget) {
+    const layout=__ktxLayout(device,meta,cap,opts.srgb!==false,opts.mipmaps!==false);
+    if (!layout && meta.ktx2 && meta.width && meta.height)
+      throw Error('Provide KTX2 mip levels for this texture size.');
+    if (meta.byteLength+(layout?.gpuBytes ?? 0)>budget)
+      throw Error('Choose a smaller texture level for this device.');
+    return layout?.edge ?? cap;
+  }
+  function __openKtx(app,pc,clean,entry,source,opts,moveTexture) {
+    return __queueBasis(opts,async()=>{
+      // A queued job owns no bytes yet. Follow a lower automatic ceiling
+      // without increasing the planned reservation or moving a fixed size.
+      const device=app.graphicsDevice;
+      const cap=Math.min(__textureLimit(),device.maxTextureSize);
+      if (!entry.fixedUsers && cap<entry.limit) {
+        const edge=__ktxEdge(device,source.meta,cap,opts,source.budget);
+        moveTexture(edge,edge,false);
+        if (entry.redirect) return;
+      }
+      const bytes=await __readAssetBuffer(clean,{...opts,cache:false},true);
+      __checkAssetWork(opts.signal);
+      return source.basis(pc,device,bytes,entry.limit,opts,source.budget);
+    });
+  }
+`;
+
 export const TEXTURE_RUNTIME = String.raw`
   const __textureOwners=new WeakMap();
   function __releaseTextureUser(entry){
@@ -372,11 +399,7 @@ export const TEXTURE_RUNTIME = String.raw`
       return entry.redirect ? -1 : index;
     }
     const source=shared ? __borrowBitmap(pixels,signal,opts) :
-      dds?.basis ? __queueBasis({...opts,signal},async()=>{
-        const bytes=await __readAssetBuffer(clean,{...opts,signal,cache:false},true);
-        __checkAssetWork(signal);
-        return dds.basis(pc,app.graphicsDevice,bytes,limit,{...opts,signal},dds.budget);
-      }) :
+      dds?.basis ? __openKtx(app,pc,clean,entry,dds,{...opts,signal},moveTexture) :
       dds ? __openDds(app,clean,{...opts,signal},dds,base,selectLevel) :
       __loadRasterSource(app,clean,{...opts,signal},entry,selectLimit,sources,edge);
     function published(texture,bytes){
@@ -455,10 +478,8 @@ export const TEXTURE_RUNTIME = String.raw`
         throw Error('Use the named loadKtx2 SDK import for KTX2 textures.');
       const base=__textureBase(clean,__assetRevision(opts),false,opts);
       const budget=__policy?.workingSetBudgetBytes || 96*1024*1024;
-      const layout=__ktxLayout(app.graphicsDevice,meta,cap,opts.srgb!==false,opts.mipmaps!==false);
-      if (meta.byteLength+(layout?.gpuBytes ?? 0)>budget)
-        throw Error('Choose a smaller texture level for this device.');
-      return __acquireTexture(app,clean,{basis:opts.basis,budget},opts,meta,layout?.edge ?? cap,base);
+      const edge=__ktxEdge(app.graphicsDevice,meta,cap,opts,budget);
+      return __acquireTexture(app,clean,{basis:opts.basis,budget,meta},opts,meta,edge,base);
     }
     if (!compressed && (typeof __loadRasterSource!=='function' || !__rasterTypes.has(meta.mimeType || meta.mediaType)))
       throw Error('Choose a PNG, JPEG, WebP or AVIF texture.');

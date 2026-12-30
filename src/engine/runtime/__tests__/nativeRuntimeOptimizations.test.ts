@@ -213,10 +213,10 @@ test('Offline PlayCanvas links exactly the requested APIs and native rigid bodie
     assert.ok([LOCAL_PLAYCANVAS_PATH,AMMO_PATH].includes(path));
     return new Response(path===AMMO_PATH ? ammo : full);
   });
-  async function build(names?:readonly string[], sdk=''){
+  async function build(names?:readonly string[], sdk='',assetManifest?:AssetDescriptorEntry[],body=''){
     const source="import "+(names ? '{'+names.join(',')+'}' : '* as pc')+" from 'playcanvas';"+
-      (sdk ? "import {"+sdk+"} from 'studyverse/sdk';" : '')+"export function main(){}";
-    const project={framework:'vanilla' as const,entryFile:'main.js',sourceCode:source};
+      (sdk ? "import {"+sdk+"} from 'studyverse/sdk';" : '')+"export function main(){"+body+"}";
+    const project={framework:'vanilla' as const,entryFile:'main.js',sourceCode:source,assetManifest};
     const packages=await prepareLocalEngineSource(project);
     const header=packages.packageBundles!.get('playcanvas')!.script;
     assert.ok(header.startsWith('/*') && header.length<4096 && !header.includes('StudyVersePlayCanvasModule'));
@@ -241,6 +241,56 @@ test('Offline PlayCanvas links exactly the requested APIs and native rigid bodie
   assert.deepEqual(Object.keys(small.pc).sort(),['Entity','Vec3']);
   assert.deepEqual(requests,[LOCAL_PLAYCANVAS_PATH]);
   await assert.rejects(build(['UnrecognizedSystem']),/Unknown PlayCanvas export/);
+  const models=[{path:'scene.glb',mimeType:'model/gltf-binary',byteLength:100}];
+  const modelApi='return StudyVerseAssets.loadModel(app,"scene.glb");';
+  const managed='registerPlayCanvasApp';
+  const base=['AppBase','AppOptions','NullGraphicsDevice'];
+  const unusedModel=await build(base,managed,models);
+  assert.equal(unusedModel.pc.ContainerHandler,undefined);
+  const withoutGlb=await build(base,managed,[{path:'raw.bin',mimeType:'application/octet-stream',byteLength:10}],modelApi);
+  assert.equal(withoutGlb.pc.ContainerHandler,undefined);
+  const withGlb=await build(base,managed,models,modelApi);
+  assert.equal(typeof withGlb.pc.ContainerHandler,'function');
+
+  // Test the actual named SDK and engine exports in the linked sandbox.
+  const guarded=await build([...base,'Script','ScriptComponentSystem','Entity','AnimComponentSystem'],
+    'registerPlayCanvasApp,createLoop,isGameplayPaused,registerGameplayMotion');
+  assert.doesNotMatch(guarded.script,/studyversePause|studyverseShadow|function evictIdle|binding.physicsScale/);
+  const game=guarded.load('__builtin:studyverse/sdk'), engine=guarded.pc;
+  const gpuDevice=new engine.NullGraphicsDevice();
+  Object.defineProperty(gpuDevice,'deviceType',{value:'webgl2'});
+  const runtimeApp=new engine.AppBase(gpuDevice.canvas);
+  runtimeApp.init(Object.assign(new engine.AppOptions(),{graphicsDevice:gpuDevice,devtools:false,
+    componentSystems:[engine.AnimComponentSystem,engine.ScriptComponentSystem]}));
+  game.registerPlayCanvasApp(runtimeApp);
+  const actor=new engine.Entity('actor',runtimeApp);
+  runtimeApp.root.addChild(actor);
+  actor.addComponent('anim',{playing:true});
+  actor.addComponent('script');
+  const release=game.registerGameplayMotion({animations:[actor.anim]});
+  let moves=0;
+  class Move extends engine.Script {
+    static scriptName='move';
+    update(){if (!game.isGameplayPaused()) moves++;}
+  }
+  const mover=actor.script.create(Move);
+  runtimeApp.start();
+  const clock=game.createLoop(()=>{});
+  clock.start(runtimeApp);
+  const before=moves;
+  for(let i=0;i<50;i++){
+    clock.pause();
+    runtimeApp.update(1/60);
+    assert.equal(actor.anim.playing,false);
+    assert.equal(moves,before+i);
+    clock.resume();
+    runtimeApp.update(1/60);
+    assert.ok(actor.anim.playing);
+    assert.equal(moves,before+i+1);
+    assert.ok(!mover.hasEvent('preInitialize'));
+  }
+  release();clock.dispose();runtimeApp.destroy();
+  assert.ok(game.isGameplayPaused());
   const rigid=await build(['AmmoPhysicsWorld','RigidBodyComponentSystem','CollisionComponentSystem','AppBase','AppOptions','NullGraphicsDevice','Entity'],'registerPlayCanvasApp,createLoop');
   assert.deepEqual(requests,[LOCAL_PLAYCANVAS_PATH, AMMO_PATH]);
   const physics=rigid.pc;
@@ -329,6 +379,48 @@ test('Offline PlayCanvas links exactly the requested APIs and native rigid bodie
   let calls=0;
   const assets=(host as any).StudyVerseAssets;
   assert.ok(Object.isFrozen(assets.getMetadata('wide.ktx2').ktx2));
+  // Hold the transcode lane busy while a lower preset overtakes an automatic
+  // request. Both handles must own the same native asset and release separately.
+  for (const join of [false,true]) {
+    assets.setTextureQuality('high');
+    const busy=sdk.loadKtx2(textured,'color.ktx2');
+    const old=sdk.loadKtx2(textured,'wide.ktx2',{priority:'background'});
+    assert.equal(assets.getStats().queuedTranscodes,1);
+    assets.setTextureQuality('performance');
+    const current=join && sdk.loadKtx2(textured,'wide.ktx2');
+    (await busy).dispose();
+    const a=await old;
+    const b=await (current || sdk.loadKtx2(textured,'wide.ktx2'));
+    assert.equal(a.width,1024);
+    assert.equal(a.texture,b.texture);
+    a.dispose();
+    assert.equal(b.texture.width,1024);
+    b.dispose();
+  }
+  // Fixed callers can share the original placeholder. A cancelled request
+  // must relinquish that size before the automatic job starts.
+  for (const cancel of [true,false]) {
+    assets.setTextureQuality('high');
+    const busy=sdk.loadKtx2(textured,'color.ktx2');
+    const old=sdk.loadKtx2(textured,'wide.ktx2',{mipmaps:false});
+    const controller=new AbortController();
+    const fixed=sdk.loadKtx2(textured,'wide.ktx2',{mipmaps:false,original:true,signal:controller.signal});
+    assets.setTextureQuality('performance');
+    if (cancel) {
+      controller.abort();
+      await assert.rejects(fixed,/aborted/);
+    }
+    (await busy).dispose();
+    const a=await old;
+    assert.equal(a.width,cancel ? 1024 : 2048);
+    assert.equal(a.texture.numLevels,1);
+    if (!cancel) {
+      const exact=await fixed;
+      assert.equal(exact.texture,a.texture);
+      exact.dispose();
+    }
+    a.dispose();
+  }
   const world=sdk.createWorldStreamer({app:textured,manageGpuAssets:true,maxPrefetch:0,
     loadAsset:(path:string,signal:AbortSignal,priority:string,revision:string)=>{
       calls++;
@@ -387,16 +479,30 @@ test('Offline PlayCanvas links exactly the requested APIs and native rigid bodie
       controllers[11].abort();
       await flush();
       assert.deepEqual(reads,['tex0.ktx2','tex11.ktx2','tex9.ktx2']);
-      for (let i=12;i<files.length;i++) jobs.push(start(i,'background'));
+      const extra=files.slice(12).map((_,i)=>start(i+12,'background'));
+      jobs.push(...extra);
       await flush();
       const stats=w.StudyVerseAssets.getStats();
       assert.deepEqual([stats.activeTranscodes,stats.queuedTranscodes],[1,32]);
       const overflow=await Promise.race([jobs.at(-1),flush()]);
       assert.match(overflow?.message ?? '',/Too many pending loads/);
+      // A new required load takes a slot from the newest prefetch. Promoted
+      // jobs are protected and no queued request has read any bytes yet.
+      jobs.push(start(34,'required'));
+      jobs.push(start(36,'required'));
+      await flush();
+      assert.match((await Promise.race([extra.at(-2),flush()]))?.message ?? '',/displaced/);
+      assert.equal(w.StudyVerseAssets.getStats().queuedTranscodes,32);
+      assert.equal(reads.length,3);
+      controllers[9].abort();
+      await flush();
+      assert.equal(reads.at(-1),'tex34.ktx2');
+      controllers[34].abort();
+      await flush();
+      assert.equal(reads.at(-1),'tex36.ktx2');
       w.StudyVerseAssets.dispose();
       await flush();
       assert.equal(w.StudyVerseAssets.getStats().queuedTranscodes,0);
-      assert.equal(reads.length,3);
     } finally {
       controllers.forEach(c=>c.abort());
       await Promise.all(jobs);
@@ -511,9 +617,39 @@ test('Offline PlayCanvas links exactly the requested APIs and native rigid bodie
     assert.equal(app.scene.clusteredLightingEnabled,scene==='lit');
     assert.equal(app.systems.camera.constructor,pc.CameraComponentSystem);
     assert.equal(app.systems.light?.constructor,pc.LightComponentSystem);
-    assert.equal(!!app.loader.getHandler('container'),scene!=='sprites');
+    for (const name of ['container','material','cubemap','json','binary'])
+      assert.equal(app.loader.getHandler(name),undefined);
+    assert.ok(app.loader.getHandler('texture'));
+    assert.ok(app.loader.getHandler(scene==='sprites' ? 'sprite' : 'render'));
+    assert.doesNotMatch(script,/studyversePause|studyverseShadow|function syncMotion|function gameplayMotion|function evictIdle|function sweepMemory/);
     app.destroy();
   }
+});
+
+test('A saturated byte queue makes room for required reads without displacing shared foreground work',async t=>{
+  const manifest=Array.from({length:38},(_,i)=>({path:i+'.bin',mimeType:'application/octet-stream',byteLength:1}));
+  const sent:string[]=[];
+  const window:any={addEventListener(){},removeEventListener(){},parent:{postMessage(message:any){
+    if (message.type==='STUDYVERSE_ASSET_REQUEST') sent.push(message.path);
+  }}};
+  new Function('window',buildGuestAssetRuntimeScript({tokenExpr:'"token"',manifest,methods:['readBytes']}))(window);
+  const api=window.StudyVerseAssets;
+  t.after(()=>api.dispose());
+  const controllers=manifest.map(()=>new AbortController());
+  const read=(i:number,priority:string)=>api.readBytes(manifest[i].path,{priority,signal:controllers[i].signal})
+    .catch((error:Error)=>error);
+  const jobs=manifest.slice(0,36).map((_,i)=>read(i,'background'));
+  const promoted=read(35,'required');
+  const required=read(36,'required');
+  await new Promise<void>(resolve=>setImmediate(resolve));
+  assert.equal(api.getStats().queuedRequests,32);
+  assert.deepEqual(sent,['0.bin','1.bin','2.bin','3.bin']);
+  assert.match((await Promise.race([jobs[34],new Promise<void>(resolve=>setImmediate(resolve))]))?.message ?? '',/displaced/);
+  controllers[0].abort();
+  controllers[1].abort();
+  assert.deepEqual(sent.slice(4),['35.bin','36.bin']);
+  api.dispose();
+  await Promise.all([...jobs,promoted,required]);
 });
 
 test('Registration preserves native constructors without loading optional systems',async t=>{
