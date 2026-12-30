@@ -1544,10 +1544,10 @@ test('PlayCanvas evaluates rigid tracks and gameplay pause preserves authored an
   app.destroy();runCleanups();
 });
 
-test('SDK 4.38 profiles install only their selected PlayCanvas systems and loaders',()=>{
+test('SDK 4.39 profiles install only their selected PlayCanvas systems and loaders',()=>{
   for (const profile of ['lightweight-2d',undefined]) {
     const {sdk,pc,create,runCleanups}=nativeAppTest();
-    assert.equal(sdk.SDK_VERSION,'4.38.0');
+    assert.equal(sdk.SDK_VERSION,'4.39.0');
     assert.equal('Application' in pc,false);
     const app=create({profile});
     assert.ok(app instanceof PlayCanvas.AppBase);
@@ -1682,10 +1682,11 @@ test('Native gameplay motion waits for the last pause reason and preserves autho
     return entity;
   }
   const player=actor(), menu=actor(), idle=actor();
+  menu.tags.add("studyverse-ui");
   idle.anim!.playing=false;
   idle.particlesystem!.pause();
   const release=sdk.registerGameplayMotion({animations:[player.anim]});
-  const off=sdk.registerGameplayMotion({animations:[idle.anim],particles:[player.particlesystem,idle.particlesystem]});
+  const off=sdk.registerGameplayMotion({animations:[idle.anim]});
   const a=sdk.createLoop(()=>{}), b=sdk.createLoop(()=>{});
   a.start(app);b.start(app);
   function check(active:boolean){
@@ -1707,7 +1708,9 @@ test('Native gameplay motion waits for the last pause reason and preserves autho
   a.pause();check(false);
   release();
   assert.ok(player.anim!.playing);
-  off();off();check(true);
+  off();off();
+  assert.equal(player.particlesystem!.isPlaying(),false,'releasing animations never resumes particles');
+  a.resume();check(true);
   a.dispose();b.dispose();app.destroy();runCleanups();
 });
 
@@ -1755,7 +1758,7 @@ test('Motion registration handles late joins, shared ownership, removal and fail
   const anim=entity.anim!;
   anim.playing=true;
   applyGraphics('auto',{},false,true);
-  assert.throws(()=>sdk.registerGameplayMotion({animations:[anim],particles:[anim]}),/component/);
+  assert.throws(()=>sdk.registerGameplayMotion({animations:[anim],sprites:[anim]}),/component/);
   assert.equal(anim.playing,true);
   const off=sdk.registerGameplayMotion({animations:[anim]});
   const tracked=sdk.registerGameplayMotion({animations:[anim]});

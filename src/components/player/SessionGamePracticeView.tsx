@@ -1,3 +1,4 @@
+import { usePlayerDiagnostics } from '../games/usePlayerDiagnostics';
 import { SessionPictures } from './LocalStudyImage';
 import { useStudyPlatform } from './StudyPlatform';
 import {useGamePerformance} from '../games/GamePerformance';
@@ -29,7 +30,6 @@ import {
 import { createRepositoryAssetByteSource } from '../../services/universalProjectAssetSource';
 import { createLaunchGenerationCoordinator } from '../../engine/runtime/launchGeneration';
 import {
-  createRuntimeDiagnosticsStore,
   getLaunchPhaseLabel,
   presentPlayerRuntimeFailure,
   summarizeAssetInventory,
@@ -213,9 +213,7 @@ function SessionGameRound(
   );
   const launches = useMemo(() => createLaunchGenerationCoordinator(), []);
   const managedTeardown=useManagedPlaybackTeardown(launches);
-  const diagnosticsStore = useMemo(() => createRuntimeDiagnosticsStore(), []);
-  // Live metrics stay in the store; only presentation changes repaint the player.
-  const [diagnostics, setDiagnostics] = useState<Pick<RuntimeDiagnosticsSnapshot,'launchPhase'|'lastError'>>(() => diagnosticsStore.getSnapshot());
+  const [diagnosticsStore, diagnostics] = usePlayerDiagnostics();
   const [menuDiagnostics,setMenuDiagnostics]=useState<RuntimeDiagnosticsSnapshot|null>(null);
   const [retryCounter, setRetryCounter] = useState(0);
   const [clock] = useState(createSessionClock);
@@ -426,13 +424,6 @@ function SessionGameRound(
       return persistCheckpointState(snap, completionRef.current, savedToLedgerRef.current, strict);
     };
     const unsubFlush = registerRecoveryFlushHandler(`session-study:${p.sessionId}`, flushHandler);
-    let lastPresentation=diagnosticsStore.getSnapshot();
-    setDiagnostics(lastPresentation);
-    const unsub = diagnosticsStore.subscribe(next=>{
-      if(next.launchPhase===lastPresentation.launchPhase&&next.lastError===lastPresentation.lastError)return;
-      lastPresentation=next;
-      setDiagnostics({launchPhase:next.launchPhase,lastError:next.lastError});
-    });
     const lifecycle = getAppLifecycleCoordinator();
     const unsubSuspend = lifecycle.onSuspend((reason) => {
       if (reason === 'pagehide_unload') {
@@ -453,10 +444,9 @@ function SessionGameRound(
       unsubFlush();
       unsubSuspend();
       unsubResume();
-      unsub();
       void launches.disposeAll();
     };
-  }, [diagnosticsStore, launches, p.sessionId, persistCheckpointState, recoveryGate]);
+  }, [launches, p.sessionId, persistCheckpointState, recoveryGate]);
 
   useEffect(() => {
     if (recoveryGate !== 'active' || completion) return;

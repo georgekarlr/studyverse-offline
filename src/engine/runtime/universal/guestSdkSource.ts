@@ -6,7 +6,7 @@ import { GAME_MODE_SOURCE, PREWARM_SOURCE } from './gameModeSource';
 import { MEMORY_PRESSURE_SOURCE, TRACKED_RESOURCE_SOURCE } from './memoryPressureSource';
 import { APPLICATION_SOURCE, PROFILE_SOURCE } from './applicationSource';
 import { MANAGED_EFFECTS_SOURCE } from './advancedGraphicsSource';
-import { GAMEPLAY_MOTION_SOURCE } from './gameplayMotionSource';
+import { GAMEPLAY_MOTION_SOURCE, PARTICLE_MOTION_SOURCE } from './gameplayMotionSource';
 import { ENGINE_GRAPHICS_SOURCE } from './engineGraphicsSource';
 import { PERFORMANCE_SDK_SOURCE, WASM_SIMD_SOURCE } from './performanceSdkSource';
 import {
@@ -48,6 +48,7 @@ export function buildGuestSdkFactoryCode(bridgeOnly = false, imports?: readonly 
   ${GAME_MODE_SOURCE}
   ${PERFORMANCE_SDK_SOURCE}
   ${NATIVE_PERFORMANCE_SOURCE}
+  ${PARTICLE_MOTION_SOURCE}
   ${ENGINE_GRAPHICS_SOURCE}
   ${APPLICATION_SOURCE}
   ${FRAME_TOOLS_SOURCE}

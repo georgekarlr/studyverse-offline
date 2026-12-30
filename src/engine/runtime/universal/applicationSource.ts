@@ -37,9 +37,27 @@ export const APPLICATION_SOURCE = String.raw`
 `;
 
 export const PROFILE_SOURCE = String.raw`
+  // Capacity is an author decision. Size PlayCanvas buffers once, before the
+  // first draw. Never count lights in the frame loop or shrink them by preset.
+  function lightingBudget(device,lighting) {
+    if (lighting===undefined) return;
+    if (!lighting || typeof lighting!=='object' || Array.isArray(lighting))
+      throw Error('Provide clustered lighting limits.');
+    const {maxLights,maxLightsPerCell}=lighting;
+    const limit=Math.min(65535,device.maxTextureSize-1);
+    if (maxLights!==undefined && (!Number.isInteger(maxLights) || maxLights<1 || maxLights>limit))
+      throw Error('Choose a positive integer maxLights within the device limit.');
+    const cellLimit=Math.min(255,maxLights ?? 255);
+    if (maxLightsPerCell!==undefined &&
+        (!Number.isInteger(maxLightsPerCell) || maxLightsPerCell<1 || maxLightsPerCell>cellLimit))
+      throw Error('Choose maxLightsPerCell from 1 to the smaller of maxLights or 255.');
+    if (maxLights===undefined && maxLightsPerCell===undefined)
+      throw Error('Specify maxLights or maxLightsPerCell.');
+    return {maxLights,maxLightsPerCell:maxLightsPerCell ?? cellLimit};
+  }
   function profileOptions(pc,options) {
     const {profile='standard-3d',graphicsDevice,audio=false,animation=false,sprites=false,particles=false,
-      batching=false,unlit=false,componentSystems=[],resourceHandlers=[],...extra}=options;
+      batching=false,unlit=false,lighting,componentSystems=[],resourceHandlers=[],...extra}=options;
     const spriteProfile=profile==='lightweight-2d';
     if (!spriteProfile && profile!=='standard-3d') throw Error('Unknown PlayCanvas application profile.');
     const systems=[pc.CameraComponentSystem], handlers=[pc.TextureHandler,pc.JsonHandler,pc.BinaryHandler];
@@ -87,6 +105,7 @@ export const PROFILE_SOURCE = String.raw`
       throw Error('Create a PlayCanvas graphics device for this canvas first.');
     // Native projects can supply exactly their own systems and handlers.
     const native=options instanceof pc.AppOptions;
+    const budget=native ? undefined : lightingBudget(device,options.lighting);
     const settings=native ? options : profileOptions(pc,options);
     const app=new pc.AppBase(canvas);
     try {
@@ -97,6 +116,11 @@ export const PROFILE_SOURCE = String.raw`
           (options.profile==='lightweight-2d' && !options.componentSystems?.length))) {
         if (device.deviceType==='webgl2') app.scene.clusteredLightingEnabled=false;
         else app.scene.lighting.shadowsEnabled=false;
+      }
+      if (budget && app.systems.light && app.scene.clusteredLightingEnabled) {
+        const lighting=app.scene.lighting;
+        if (budget.maxLights!==undefined) lighting.maxLights=budget.maxLights;
+        lighting.maxLightsPerCell=budget.maxLightsPerCell;
       }
       return registerApplication(app,pc);
     } catch (error) {

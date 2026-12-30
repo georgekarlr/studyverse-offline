@@ -1,3 +1,4 @@
+import { usePlayerDiagnostics } from './usePlayerDiagnostics';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   prepareStandardStudyRuntime,
@@ -28,7 +29,6 @@ import { buildAdvisoryRuntimePolicy } from '../../engine/runtime/universal/resou
 import { createLaunchGenerationCoordinator } from '../../engine/runtime/launchGeneration';
 import { createPracticeFrameLoadGuard, PRACTICE_FRAME_INTERRUPTED } from '../../engine/runtime/practiceFrameLoadGuard';
 import {
-  createRuntimeDiagnosticsStore,
   summarizeAssetInventory,
   type RuntimeDiagnosticsSnapshot,
 } from '../../engine/runtime/graphicsDiagnostics';
@@ -94,10 +94,7 @@ export function useSandboxedGameRuntime({
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
   const coordinator = useMemo(() => createLaunchGenerationCoordinator(), []);
   const managedTeardown=useManagedPlaybackTeardown(coordinator);
-  const diagnosticsStore = useMemo(() => createRuntimeDiagnosticsStore(), []);
-  const [diagnosticsSnapshot, setDiagnosticsSnapshot] = useState<RuntimeDiagnosticsSnapshot>(() =>
-    diagnosticsStore.getSnapshot()
-  );
+  const [diagnosticsStore, diagnosticsSnapshot] = usePlayerDiagnostics();
 
   const filesKey = useMemo(
     () => (module.files ? JSON.stringify(module.files) : ''),
@@ -190,11 +187,12 @@ export function useSandboxedGameRuntime({
   };
 
   // Preview visibility changes must never dispose or relaunch the game.
-  const inspectTransfers = purpose === 'preview' && !!onDiagnosticsChange;
-  useEffect(() => diagnosticsStore.subscribe((snap) => {
-    setDiagnosticsSnapshot(snap);
-    callbacksRef.current.onDiagnosticsChange?.(snap);
-  }, { transfers: inspectTransfers }), [diagnosticsStore, inspectTransfers]);
+  const hasInspector = !!onDiagnosticsChange;
+  useEffect(() => {
+    if (!hasInspector) return;
+    return diagnosticsStore.subscribe(snap => callbacksRef.current.onDiagnosticsChange?.(snap),
+      { transfers: purpose === 'preview' });
+  }, [diagnosticsStore, hasInspector, purpose]);
 
   useEffect(() => {
     const unsubLifecycle = getAppLifecycleCoordinator().onSuspend((reason) => {

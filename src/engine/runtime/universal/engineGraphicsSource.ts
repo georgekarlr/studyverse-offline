@@ -213,6 +213,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
         binding.frames?.reset();previous=null;
         binding.syncPresentation();
         binding.missed=binding.longFrames=0;
+        syncParticles(binding);
         binding.motion?.sync();
         binding.native?.reset();
         binding.resetDeadline();
@@ -473,10 +474,12 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     }
     document.addEventListener('visibilitychange',resetSamples);
     device.on?.('devicerestored',restored);
+    syncParticles(binding);
     if (hostPaused) binding.syncPresentation();
     // Include the caller's synchronous CameraFrame and viewport setup.
     if (pendingGraphicsPort) queueMicrotask(reportAttachedGraphics);
-    binding.cleanup(function(){
+    binding.cleanup(function(destroying){
+      binding.releaseParticles?.(destroying);
       document.removeEventListener('visibilitychange',resetSamples);
       device.off?.('devicerestored',restored);
       resizeEvent?.off();

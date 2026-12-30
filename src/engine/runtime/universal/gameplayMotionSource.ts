@@ -1,10 +1,47 @@
+// Available to direct PlayCanvas imports too. Stay off the update loop:
+// inspect only the native particle store on suspension, then handle changes
+// via the system until the final pause reason clears.
+export const PARTICLE_MOTION_SOURCE = String.raw`
+  function motionPaused(binding) {
+    return !!(binding.idle || hostPaused || document.hidden);
+  }
+  function syncParticles(binding) {
+    const system=binding.app.systems?.particlesystem;
+    if (system && motionPaused(binding)) {
+      if (binding.releaseParticles) return;
+      const held=new Set(), ui=binding.library.LAYERID_UI;
+      function hold(entity,component) {
+        const layers=component.layers;
+        if ((layers.length===1 && layers[0]===ui) || entity.tags.has('studyverse-ui')) return;
+        // An autoplay component can be added before its entity is parented.
+        // Native pause also prevents that first emitter from advancing.
+        if (!component.isPlaying() && (component.emitter || !component.autoPlay)) return;
+        component.pause();
+        held.add(component);
+      }
+      const added=system.on('add',hold);
+      const removed=system.on('beforeremove',(_,component)=>held.delete(component));
+      binding.releaseParticles=function(destroying){
+        added.off();
+        removed.off();
+        binding.releaseParticles=null;
+        if (!destroying) for (const component of held) component.resume();
+      };
+      const store=system.store;
+      for (const id in store) {
+        const entity=store[id].entity;
+        hold(entity,entity.particlesystem);
+      }
+    } else binding.releaseParticles?.(false);
+  }
+`;
+
 // Suspend registered PlayCanvas components only on pause transitions. The app
 // can keep ticking for UI, input, shader compilation and explicit draws.
 export const GAMEPLAY_MOTION_SOURCE = String.raw`
   function gameplayMotion(binding) {
     const entries=new Map(), systems=new Map(), soundSlots=new Map();
-    let suspended=shouldPause();
-    function shouldPause(){return !!(binding.idle || hostPaused || document.hidden);}
+    let suspended=motionPaused(binding);
     function holdClip(state,clip){
       if (!clip?.isPlaying || clip.isPaused) return;
       state.held=clip;
@@ -36,25 +73,19 @@ export const GAMEPLAY_MOTION_SOURCE = String.raw`
           holdClip(state,component.currentClip);
           return;
         }
-        if (state.kind==='ParticleSystemComponent') {
-          if (!component.isPlaying()) return;
-          component.pause();
-        } else {
-          if (!component.playing) return;
-          component.playing=false;
-        }
+        if (!component.playing) return;
+        component.playing=false;
         state.held=true;
       } else if (state.held) {
         const held=state.held;
         state.held=false;
         if (state.kind==='SpriteComponent') {
           if (held===component.currentClip && held.isPlaying && held.isPaused) held.resume();
-        } else if (state.kind==='ParticleSystemComponent') component.resume();
-        else component.playing=true;
+        } else component.playing=true;
       }
     }
     function sync(){
-      const next=shouldPause();
+      const next=motionPaused(binding);
       if (suspended===next) return;
       suspended=next;
       for (const [component,state] of entries) setPaused(component,state,next);
@@ -130,10 +161,12 @@ export const GAMEPLAY_MOTION_SOURCE = String.raw`
     });
     return {sync,track};
   }
-  function registerGameplayMotion({animations=[],particles=[],sprites=[],sounds=[]}={}) {
-    if (!Array.isArray(animations) || !Array.isArray(particles) || !Array.isArray(sprites) || !Array.isArray(sounds) ||
-        !(animations.length || particles.length || sprites.length || sounds.length))
-      throw Error('Provide gameplay animations, particle systems, sprites or sounds.');
+  function registerGameplayMotion(options={}) {
+    if ('particles' in options) throw Error('Particle components pause automatically. Remove the particles option.');
+    const {animations=[],sprites=[],sounds=[]}=options;
+    if (!Array.isArray(animations) || !Array.isArray(sprites) || !Array.isArray(sounds) ||
+        !(animations.length || sprites.length || sounds.length))
+      throw Error('Provide gameplay animations, sprites or sounds.');
     const releases=[];
     function add(component,kind,names){
       const binding=bindingFor(component?.system?.app);
@@ -153,7 +186,6 @@ export const GAMEPLAY_MOTION_SOURCE = String.raw`
     function release(){while (releases.length) releases.pop()();}
     try {
       for (const anim of animations) add(anim,'AnimComponent');
-      for (const particlesystem of particles) add(particlesystem,'ParticleSystemComponent');
       for (const sprite of sprites) add(sprite,'SpriteComponent');
       for (const sound of sounds) add(sound?.component ?? sound,'SoundComponent',sound?.component ? sound.slots : undefined);
       return release;

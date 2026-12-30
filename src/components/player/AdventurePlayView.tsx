@@ -1,3 +1,4 @@
+import { usePlayerDiagnostics } from '../games/usePlayerDiagnostics';
 import {useGamePerformance} from '../games/GamePerformance';
 import { ResumeHeading } from '../ui/WorkspaceUi';
 import {useRunRecovery} from './useRunRecovery';
@@ -23,11 +24,9 @@ import {
 import { createRepositoryAssetByteSource } from '../../services/universalProjectAssetSource';
 import { createLaunchGenerationCoordinator } from '../../engine/runtime/launchGeneration';
 import {
-  createRuntimeDiagnosticsStore,
   getLaunchPhaseLabel,
   presentPlayerRuntimeFailure,
   summarizeAssetInventory,
-  type RuntimeDiagnosticsSnapshot,
 } from '../../engine/runtime/graphicsDiagnostics';
 import type {
   ActivityCompletionReceipt,
@@ -89,10 +88,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
   const alive = useRef(false);
   const launches = useMemo(() => createLaunchGenerationCoordinator(), []);
   const managedTeardown=useManagedPlaybackTeardown(launches);
-  const diagnosticsStore = useMemo(() => createRuntimeDiagnosticsStore(), []);
-  const [diagnostics, setDiagnostics] = useState<RuntimeDiagnosticsSnapshot>(() =>
-    diagnosticsStore.getSnapshot()
-  );
+  const [diagnosticsStore, diagnostics] = usePlayerDiagnostics();
   const resetOnce=useRef<ReturnType<StudyRepository['resetGameSave']>|null>(null);
   const launchFence=useRef<string|null>(null);
   const completionBusy=useRef(false);
@@ -156,7 +152,6 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
   },[activityOverlay,immersive,state?.phase,Boolean(committedReceipt)]);
 
   useEffect(() => {
-    const unsub = diagnosticsStore.subscribe(setDiagnostics);
     const unsubLifecycle = getAppLifecycleCoordinator().onSuspend((reason) => {
       if (reason === 'pagehide_unload') {
         void launches.disposeAll();
@@ -164,10 +159,9 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
     });
     return () => {
       unsubLifecycle();
-      unsub();
       void launches.disposeAll();
     };
-  }, [diagnosticsStore, launches]);
+  }, [launches]);
 
   useEffect(() => {
     if (recoveryGate !== 'active') return;

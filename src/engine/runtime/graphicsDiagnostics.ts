@@ -636,7 +636,11 @@ export function validateGuestDiagnosticPayload(
   };
 }
 
+type PlayerStatus = Pick<RuntimeDiagnosticsSnapshot, 'launchPhase' | 'lastError'>;
+
 export interface RuntimeDiagnosticsStore {
+  getStatus(): PlayerStatus;
+  subscribeStatus(listener: () => void): () => void;
   getSnapshot(): RuntimeDiagnosticsSnapshot;
   reset(generation?: number): void;
   setLaunchPhase(phase: LaunchPhaseStatus): void;
@@ -655,6 +659,8 @@ export function createRuntimeDiagnosticsStore(
   let lastMetricNotifyMs = 0;
   let seq = 1;
   const listeners = new Set<(snapshot: RuntimeDiagnosticsSnapshot) => void>();
+  const statusListeners = new Set<() => void>();
+  let status: PlayerStatus = {launchPhase: state.launchPhase, lastError: state.lastError};
 
   let readTransfers: (() => ScopedAssetBrokerStats) | undefined;
   let viewers = 0;
@@ -739,6 +745,16 @@ export function createRuntimeDiagnosticsStore(
   }
 
   function notify() {
+    // Keep a stable snapshot for the player. Detailed frame and transfer
+    // reports belong to the overlay, menu or Live Test alone.
+    const {launchPhase, lastError} = state;
+    if (launchPhase !== status.launchPhase || lastError !== status.lastError) {
+      status = {launchPhase, lastError};
+      for (const listener of Array.from(statusListeners)) {
+        try { listener(); } catch { /* Keep the other observers live. */ }
+      }
+    }
+    if (!listeners.size) return;
     const snap = state;
     for (const listener of Array.from(listeners)) {
       try {
@@ -762,6 +778,11 @@ export function createRuntimeDiagnosticsStore(
   }
 
   return {
+    getStatus: () => status,
+    subscribeStatus(listener) {
+      statusListeners.add(listener);
+      return () => { statusListeners.delete(listener); };
+    },
     getSnapshot: sampleTransfers,
 
     bindAssetStats(read) {

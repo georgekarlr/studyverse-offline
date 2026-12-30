@@ -264,6 +264,14 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     if (brokerCode === 'range_unsupported') return 'capability_unsupported';
     return 'unknown_error';
   }
+  // One listener for the entire burst, including queued replacements. Inline
+  // and cached reads never need a message handler.
+  let __brokerListening=false;
+  function __stopBrokerListener() {
+    if (!__brokerListening) return;
+    window.removeEventListener('message',__onAssetBrokerMessage);
+    __brokerListening=false;
+  }
   function __pumpGuestAssetQueue() {
     if (__assetDisposed) return;
     while (__pendingAssetRequests.size < __maxConcurrentGuestRequests && __queuedAssetRequests.length > 0) {
@@ -272,6 +280,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       if (!tx || tx.settled || tx.callers.length === 0) continue;
       __dispatchTx(tx);
     }
+    if (!__pendingAssetRequests.size) __stopBrokerListener();
   }
   function __settleTxFailure(tx, err, brokerCode) {
     if (tx.settled) return;
@@ -332,6 +341,10 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   }
   function __dispatchTx(tx) {
     if (__assetDisposed || tx.settled || tx.callers.length === 0) return;
+    if (!__brokerListening) {
+      window.addEventListener('message',__onAssetBrokerMessage);
+      __brokerListening=true;
+    }
     __pendingAssetRequests.set(tx.requestId, tx);
     tx.dispatched = true;
     tx.timer = setTimeout(() => {
@@ -418,7 +431,6 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       __settleTxFailure(tx, Error('Invalid asset transfer payload from host.'), 'read_failed');
     }
   }
-  window.addEventListener('message', __onAssetBrokerMessage);
 
   function __attachCallerToTx(tx, opts, consume=false, stop) {
     const signal = opts && opts.signal;
@@ -670,7 +682,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       __settleTxFailure(tx,Error('Asset runtime disposed.'));
     }
     __stopLargeGameWork();` : ''}
-    window.removeEventListener('message', __onAssetBrokerMessage);
+    __stopBrokerListener();
     for (const [requestId, tx] of __pendingAssetRequests) {
       try{window.parent.postMessage({version:tx.protocolVersion,token:${options.tokenExpr},type:'STUDYVERSE_ASSET_CANCEL',requestId},'*');}catch{}
       if (tx.timer) clearTimeout(tx.timer);

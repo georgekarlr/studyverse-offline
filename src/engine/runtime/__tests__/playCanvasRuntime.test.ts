@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Entity, EventHandler } from 'playcanvas';
 import { buildGuestAssetRuntimeScript } from '../assets/guestAssetRuntime';
+import { createRuntimeDiagnosticsStore } from '../graphicsDiagnostics';
 import { gameFrameName } from '../../../runtime/gameMode';
 import { buildGuestPolicyAndDiagnosticsScript } from '../universal/sandboxBootstrap';
 import { buildGuestSdkFactoryCode } from '../universal/guestSdkSource';
@@ -261,8 +262,115 @@ test('Global cleanup rechecks shared aliases, pins, replacements and reentrant d
   runCleanups();
 });
 
-test('128 sprites and 128 particle systems use just two removal subscriptions',t=>{
-  const {sdk,create,runCleanups}=nativeAppTest();
+test('Native lighting capacity is opt-in, validated before init and independent of graphics presets',()=>{
+  for (const backend of ['webgl2','webgpu'] as const) {
+    for (const [config,total,cell] of [
+      [{},255,255],
+      [{lighting:{maxLights:16}},16,16],
+      [{lighting:{maxLights:32,maxLightsPerCell:8}},32,8],
+      [{lighting:{maxLightsPerCell:12}},255,12],
+      [{lighting:{maxLights:512}},512,255],
+      [{unlit:true,lighting:{maxLights:8}},255,255]
+    ] as const) {
+      const {create,applyGraphics,runCleanups}=nativeAppTest('',backend);
+      const app=create(config);
+      const limits=()=>[app.scene.lighting.maxLights,app.scene.lighting.maxLightsPerCell];
+      assert.deepEqual(limits(),[total,cell]);
+      for (const mode of ['battery','high']) {
+        applyGraphics(mode);
+        assert.deepEqual(limits(),[total,cell]);
+      }
+      app.destroy();runCleanups();
+    }
+  }
+  const {pc,device,sdk,create,runCleanups}=nativeAppTest();
+  for (const lighting of [null,[],true,{}, {maxLights:1.5}, {maxLights:0}, {maxLights:device.maxTextureSize},
+      {maxLightsPerCell:256},{maxLightsPerCell:0},{maxLights:8,maxLightsPerCell:9}])
+    assert.throws(()=>create({lighting}),/lighting limits|maxLights/);
+  const options=Object.assign(new pc.AppOptions(),{
+    graphicsDevice:device,componentSystems:[pc.LightComponentSystem],devtools:false
+  });
+  const app=sdk.createPlayCanvasApp(pc,device.canvas,options);
+  assert.equal(app.scene.lighting.maxLights,255);
+  assert.equal(app.scene.lighting.maxLightsPerCell,255);
+  app.destroy();runCleanups();
+});
+
+test('Particle suspension covers native additions and removals, preserving UI and paused components',t=>{
+  const {sdk,create,pc,setHidden,applyGraphics,runCleanups}=nativeAppTest();
+  const app=create({particles:true});
+  function effect(options={},menu=false){
+    const e=new Entity('effect',app);
+    if (menu) e.tags.add('studyverse-ui');
+    e.addComponent('particlesystem',{numParticles:2,loop:true,...options});
+    app.root.addChild(e);
+    return e.particlesystem!;
+  }
+  const world=effect(), ui=effect({layers:[pc.LAYERID_UI]}), menu=effect({},true);
+  const manual=effect(), stopped=effect({autoPlay:false});
+  manual.pause();
+  assert.throws(()=>sdk.registerGameplayMotion({particles:[world]}),/pause automatically/);
+  const pause=t.mock.method(world,'pause');
+  const check=(active:boolean)=>{
+    assert.equal(world.isPlaying(),active);
+    assert.ok(ui.isPlaying() && menu.isPlaying());
+    assert.ok(!manual.isPlaying() && !stopped.isPlaying());
+  };
+  check(true);
+  applyGraphics('high',{},false,true);
+  check(false);
+  const late=effect(), lateMenu=effect({},true), removed=effect();
+  const resume=t.mock.method(removed,'resume');
+  assert.ok(!late.isPlaying() && lateMenu.isPlaying());
+  removed.entity.removeComponent('particlesystem');
+  setHidden(true);
+  applyGraphics('auto');
+  check(false);
+  assert.equal(pause.mock.callCount(),1);
+  setHidden(false);
+  check(true);
+  assert.ok(late.isPlaying());
+  assert.equal(resume.mock.callCount(),0);
+  setHidden(true);
+  app.destroy();runCleanups();
+});
+
+test('Player status stays stable across frame reports and immediately publishes recovery and errors',()=>{
+  let now=10000;
+  const store=createRuntimeDiagnosticsStore(()=>now);
+  store.setLaunchPhase('active');
+  const initial=store.getStatus();
+  let changes=0,frames=0;
+  const off=store.subscribeStatus(()=>changes++);
+  const unsubscribe=store.subscribe(()=>frames++);
+  const report={stage:'render',severity:'info',code:'unknown_error'} as const;
+  for (let i=1;i<=60;i++) {
+    now+=1000;
+    store.recordGuestDiagnostic({...report,metrics:{fps:i}});
+  }
+  assert.equal(frames,61);
+  assert.equal(store.getSnapshot().fps,60);
+  assert.equal(store.getStatus(),initial);
+  assert.equal(changes,0);
+  store.recordGuestDiagnostic({...report,recoveryStatus:'restoring'});
+  assert.equal(store.getStatus().launchPhase,'restoring_graphics');
+  store.recordGuestDiagnostic({...report,recoveryStatus:'restored'});
+  assert.equal(store.getStatus().launchPhase,'active');
+  store.recordGuestDiagnostic({...report,severity:'error'});
+  assert.ok(store.getStatus().lastError);
+  store.recordHostFailure({code:'capability_unsupported'});
+  assert.equal(store.getStatus().launchPhase,'failed');
+  store.reset();
+  assert.equal(store.getStatus().lastError,null);
+  assert.equal(changes,5);
+  off();unsubscribe();
+  store.setLaunchPhase('active');
+  assert.equal(changes,5);
+  assert.equal(store.getStatus().launchPhase,'active');
+});
+
+test('128 sprites and 128 particle systems share two native removal subscriptions during pause',t=>{
+  const {sdk,create,runCleanups,applyGraphics}=nativeAppTest();
   const app=create({sprites:true,particles:true});
   const spriteOn=t.mock.method(app.systems.sprite!,'on');
   const particleOn=t.mock.method(app.systems.particlesystem!,'on');
@@ -273,12 +381,16 @@ test('128 sprites and 128 particle systems use just two removal subscriptions',t
     return e;
   });
   const sprites=entities.map(e=>e.sprite!),particles=entities.map(e=>e.particlesystem!);
-  const release=sdk.registerGameplayMotion({sprites,particles});
-  const second=sdk.registerGameplayMotion({sprites:[sprites[0]],particles:[particles[1]]});
+  const release=sdk.registerGameplayMotion({sprites});
+  const second=sdk.registerGameplayMotion({sprites:[sprites[0]]});
+  assert.equal(particleOn.mock.callCount(),0,'no particle listeners during gameplay');
+  applyGraphics('high',{},false,true);
+  applyGraphics('battery',{},false,true);
   const subscriptions=[...spriteOn.mock.calls,...particleOn.mock.calls].filter(c=>c.arguments[0]==='beforeremove');
   assert.equal(subscriptions.length,2);
   assert.ok([...sprites,...particles].every(c=>!c.hasEvent('beforeremove')));
   for (const e of entities) e.destroy();
+  applyGraphics('high');
   assert.ok(subscriptions.every(c=>c.result?.removed));
   release();second();app.destroy();runCleanups();
 });
@@ -1050,6 +1162,71 @@ test('Suspension releases presentation events and leaves native one-shot UI draw
   loop.dispose();
   app.fire('destroy');
   assert.ok(!hooks().some(Boolean));
+});
+
+test('The guest owns one message listener only while broker transfers are pending',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const manifest=Array.from({length:5},(_,i)=>({
+    path:'data'+i+'.bin',mimeType:'application/octet-stream',byteLength:4
+  }));
+  const script=buildGuestAssetRuntimeScript({tokenExpr:'"test"',manifest});
+  const handlers=new Set<(event:unknown)=>void>();
+  const requests:Record<string,unknown>[]=[];
+  let adds=0,removes=0,fail=false;
+  const win={
+    __STUDYVERSE_POLICY__:{v2RangeSupported:true},
+    addEventListener(name:string,fn:(event:unknown)=>void){
+      if (name==='message') {adds++;handlers.add(fn);}
+    },
+    removeEventListener(name:string,fn:(event:unknown)=>void){
+      if (name==='message') {removes++;handlers.delete(fn);}
+    },
+    parent:{postMessage(msg:Record<string,unknown>){
+      if (fail) throw Error('Disconnected');
+      if (msg.type!=='STUDYVERSE_ASSET_CANCEL') requests.push(msg);
+    }}
+  };
+  const api=new Function('window',script+';return window.StudyVerseAssets;')(win);
+  t.after(()=>api.dispose());
+  const deliver=(i:number,fields={})=>{
+    const data={...requests[i],type:'STUDYVERSE_ASSET_RESPONSE',byteLength:4,buffer:new ArrayBuffer(4),...fields};
+    for (const handle of handlers) handle({source:win.parent,data});
+  };
+  assert.equal(adds,0);
+  const reads=manifest.map(({path})=>api.readBytes(path));
+  const same=api.readBytes(manifest[0].path);
+  assert.deepEqual([requests.length,adds,handlers.size],[4,1,1]);
+  deliver(0,{token:'wrong'});
+  assert.equal(requests.length,4);
+  deliver(0);
+  assert.deepEqual([requests.length,adds,removes],[5,1,0]);
+  for (let i=1;i<5;i++) deliver(i);
+  await Promise.all([...reads,same]);
+  assert.deepEqual([adds,removes,handlers.size],[1,1,0]);
+  const {path}=manifest[0];
+  await api.readBytes(path);
+  await api.readRange(path,0,2);
+  assert.equal(adds,1);
+  const range=api.readRange(path,0,2,{cache:false});
+  deliver(5,{type:'STUDYVERSE_ASSET_RANGE_RESPONSE',totalByteLength:4,buffer:new ArrayBuffer(2)});
+  assert.equal((await range).length,2);
+  assert.equal(handlers.size,0);
+  const controller=new AbortController();
+  const cancelled=api.readBytes(path,{cache:false,signal:controller.signal});
+  controller.abort();
+  await assert.rejects(cancelled,/aborted/);
+  assert.equal(handlers.size,0);
+  const timeout=api.readBytes(path,{cache:false});
+  t.mock.timers.tick(30000);
+  await assert.rejects(timeout,/timed out/);
+  assert.equal(handlers.size,0);
+  fail=true;
+  await assert.rejects(api.readBytes(path,{cache:false}),/Unable to request/);
+  fail=false;
+  const pending=api.readBytes(path,{cache:false});
+  api.dispose();
+  await assert.rejects(pending,/disposed/);
+  assert.deepEqual([adds,removes,handlers.size],[6,6,0]);
 });
 
 test('Streaming defers speculative chunks across host, visibility and loop pauses while serving explicit demand',async t=>{
