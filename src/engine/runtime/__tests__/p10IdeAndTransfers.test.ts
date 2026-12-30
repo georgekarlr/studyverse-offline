@@ -343,8 +343,8 @@ test('A comment ending in punctuation cannot hide an imported HUD function', () 
   assert.equal(code.match(/__imp_0\.setText/g)?.length, 1);
 });
 
-test('SDK 4.36 rejects all previous dependency locks even when their source matches', () => {
-  for (const version of ['1.0.0','2.0.0','3.0.0',...Array.from({length:36},(_,minor)=>'4.'+minor+'.0')]) {
+test('SDK 4.37 rejects all previous dependency locks even when their source matches', () => {
+  for (const version of ['1.0.0','2.0.0','3.0.0',...Array.from({length:37},(_,minor)=>'4.'+minor+'.0')]) {
     for (const engine of ['none','current','previous']) {
       const content = (engine === 'none' ? '' : "import 'playcanvas';\n") +
         "import { createLoop } from 'studyverse/sdk';\nexport function renderGame(){return createLoop(()=>{});}";
@@ -384,4 +384,19 @@ test('Editor explains retired SDK imports, including aliases, without flagging l
   assert.ok(errors.some(e => e.message.includes('pc.createGraphicsDevice')));
   assert.ok(errors.some(e => e.message.includes('app.precompile')));
   assert.deepEqual(inspect('function createGameRenderer() {}'), []);
+});
+
+test('AppBase replaces the full application entry point in imports, re-exports and engine locks',()=>{
+  const project=(content:string)=>({framework:'vanilla' as const,entryFile:'main.js',files:[{path:'main.js',content}]});
+  for (const keyword of ['import','export']) {
+    const source=project(keyword+" {Application as Engine} from 'playcanvas';");
+    assert.ok(resolveModuleGraph(source).diagnostics.some(d=>d.severity==='error' && d.message.includes('AppBase')));
+  }
+  const source=project("import {AppBase as Engine} from 'playcanvas'; export const make = c => new Engine(c);");
+  const graph=resolveModuleGraph(source);
+  assert.deepEqual(graph.diagnostics,[]);
+  const obsolete=createPackageDependencyLock(source.entryFile,graph.reachableFiles,graph.packages.map(p=>({
+    ...p,assetPath:'/assets/studyverse-playcanvas-'+LOCAL_PLAYCANVAS_VERSION+'.js'
+  })),source.files);
+  assert.throws(()=>verifyProjectDependencyLock(obsolete,source),/lock mismatch/i);
 });

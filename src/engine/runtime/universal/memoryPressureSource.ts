@@ -70,11 +70,15 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
       gpuEvictions:gpuEvictions, gpuEvictedBytes:gpuEvictedBytes
     } : {};
   }
+  function cancelMemoryReport(){
+    if (reportTimer!==null) clearTimeout(reportTimer);
+    reportTimer=null;
+  }
   function notifyMemory() {
-    if (!hostTelemetry || memoryStopped || reportTimer!==null || typeof setTimeout!=='function') return;
+    if (!frameReports || memoryStopped || reportTimer!==null || typeof setTimeout!=='function') return;
     reportTimer=setTimeout(function(){
       reportTimer=null;
-      if (!memoryStopped) emitSdkDiagnostic({stage:'render',severity:'info',code:'unknown_error',metrics:frameResources()});
+      if (frameReports && !memoryStopped) emitSdkDiagnostic({stage:'render',severity:'info',code:'unknown_error',metrics:frameResources()});
     },1100);
   }
   function requestSweep(delay) {
@@ -147,7 +151,7 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
   if (registerGlobalCleanup) registerGlobalCleanup(function(){
     memoryStopped=true;
     if (sweepTimer!==null) clearTimeout(sweepTimer);
-    if (reportTimer!==null) clearTimeout(reportTimer);
+    cancelMemoryReport();
     if (typeof document!=='undefined' && document.removeEventListener)
       document.removeEventListener('visibilitychange',onMemoryVisibility);
     memoryObservers.clear();

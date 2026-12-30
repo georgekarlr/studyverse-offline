@@ -130,9 +130,10 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     const loops=new Set();
     // Only consumers of displayed statistics need the interval ring. A
     // scalable scene can adjust quality using just the preceding draw.
-    let reporting=false;
+    let reporting=false, stages=0, awake=0;
     function syncSampling() {
-      const active=!hostPaused && !binding.idle;
+      binding.staging=stages>0 && !awake;
+      const active=!hostPaused && !binding.idle && !binding.staging;
       const eligible=reportLoops || (!loops.size && automaticGraphics);
       reporting=active && frameReports && (showGpuTimings || eligible);
       const collect=active && (reporting || sampleLoops || showGpuTimings || (menuHistory && eligible));
@@ -152,7 +153,8 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       if (stopped) return;
       if (active===null) loops.delete(clock);
       else {clock.active=active;loops.add(clock);}
-      let awake=0,requests=0;
+      let requests=0;
+      awake=0;
       profile=sampleLoops=reportLoops=gateLoops=false;
       for (const item of loops) {
         if (!item.active) continue;
@@ -194,6 +196,16 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     }
     var binding = {
       app:engine, renderer:engine.graphicsDevice.deviceType, metrics,
+      // Multiple stopped loops may prepare together. Keep PlayCanvas ticking
+      // and let an active sibling or an explicit loading draw take priority.
+      staging:false,
+      stage(delta){
+        if (stopped) return;
+        stages+=delta;
+        if (binding.staging===(stages>0 && !awake)) return;
+        syncSampling();
+        binding.syncPresentation();
+      },
       get lastDraw(){return pausedSample?.at ?? (binding.frames ? previous : null);},
       collect:false, adapting:false, syncLoop, syncSampling, idle:false, onDemand:false, time:0, due:true, missed:0, longFrames:0, frames:null,
       reset:function(){
@@ -301,7 +313,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
         binding.interruptPresentation();
       }
       frameEvent=listen(frameEvent,binding.collect || rate>0,'frameupdate',frameUpdate);
-      renderEvent=listen(renderEvent,watchScale || timed || control,'framerender',beforeRender);
+      renderEvent=listen(renderEvent,watchScale || timed || control || binding.staging,'framerender',beforeRender);
       postEvent=listen(postEvent,active,'postrender',rendered);
       endEvent=listen(endEvent,timed,'frameend',endFrame);
     };
@@ -315,7 +327,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     }
     binding.redraw=redraw;
     binding.syncPresentation=function(){
-      const hold=!app.xr?.active && (hostPaused || binding.idle || binding.onDemand ||
+      const hold=!app.xr?.active && (hostPaused || binding.idle || binding.staging || binding.onDemand ||
         capped || (automaticGraphics && document.hidden));
       if (hold && app.autoRender) {
         app.autoRender=false;
@@ -408,7 +420,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
         if (held) binding.syncPresentation();
         return;
       }
-      if (app.autoRender && (capped || binding.onDemand ||
+      if (app.autoRender && (capped || binding.staging || binding.onDemand ||
           (automaticGraphics && document.hidden))) binding.syncPresentation();
       if ((binding.camera && binding.camera.active!==binding.sceneScale()) ||
           (ratio && autoSize!==(app.resolutionMode===library.RESOLUTION_AUTO))) binding.apply();
@@ -468,8 +480,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       document.removeEventListener('visibilitychange',resetSamples);
       device.off?.('devicerestored',restored);
       resizeEvent?.off();
-      app.off('start',applicationStarted);
-      binding.collect=false;
+      binding.collect=binding.staging=false;
       binding.sampleEvents(false);
       binding.profilePreparation(false);
       if (held) app.autoRender=true;
@@ -482,7 +493,8 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
   function bindPlayCanvas(library) {
     const known=boundLibraries.get(library);
     if (known) return known;
-    var descriptors = Object.getOwnPropertyDescriptors(library);
+    const descriptors = Object.getOwnPropertyDescriptors(library);
+    delete descriptors.Application;
     // A native AppBase is initialized by its caller after construction.
     // Register offline access up front, then attach to the initialized
     // application on its start event. Do not replace init, tick or render.
@@ -490,16 +502,6 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       descriptors.AppBase={enumerable:true,value:new Proxy(library.AppBase,{construct(Target,args,Derived){
         return prepareApplication(Reflect.construct(Target,args,Derived),library);
       }})};
-    }
-    if (typeof library.Application==='function') {
-      var wrapped=new Proxy(library.Application,{construct:function(Target,args,Derived){
-        if (!args[1]?.graphicsDevice) {
-          var original=args[1]?.graphicsDeviceOptions, options=graphicsOptions(original);
-          if (options!==original) args[1]=Object.assign({},args[1],{graphicsDeviceOptions:options});
-        }
-        return registerApplication(Reflect.construct(Target,args,Derived),library);
-      }});
-      descriptors.Application={enumerable:true,value:wrapped};
     }
     if (typeof library.createGraphicsDevice==='function') {
       descriptors.createGraphicsDevice={enumerable:true,value:function(canvas,options){

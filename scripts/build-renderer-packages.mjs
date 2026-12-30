@@ -38,6 +38,10 @@ async function rendererBundle(name, version, globalName, contents) {
   return code;
 }
 
-export function buildLocalPlayCanvasBundle() {
-  return rendererBundle('playcanvas', LOCAL_PLAYCANVAS_VERSION, 'StudyVersePlayCanvasModule', "export * from 'playcanvas';");
+export async function buildLocalPlayCanvasBundle() {
+  // Derive the public exports at build time. Avoid a second runtime namespace
+  // or a hard-coded allowlist that would drop native extensions on upgrade.
+  const names = Object.keys(await import('playcanvas')).filter(name => name !== 'Application');
+  return rendererBundle('playcanvas', LOCAL_PLAYCANVAS_VERSION, 'StudyVersePlayCanvasModule',
+    "export { " + names.join(', ') + " } from 'playcanvas';");
 }

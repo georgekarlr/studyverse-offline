@@ -206,9 +206,10 @@ export function performanceApp(env=loadGuestSdkInMockEnv({launch:'sv-game:defaul
       this.fire('frameend');
     }
   }
-  const pc=env.bindPlayCanvas({Application:App, RESOLUTION_AUTO:'auto',
+  const pc=env.bindPlayCanvas({AppBase:App, RESOLUTION_AUTO:'auto',
     SHADOWUPDATE_NONE:0, SHADOWUPDATE_THISFRAME:1, SHADOWUPDATE_REALTIME:2});
-  const app:App=new pc.Application();
+  const app:App=new pc.AppBase();
+  app.fire('start');
   return {...env,app,device,profiler};
 }
 

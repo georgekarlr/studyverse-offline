@@ -31,13 +31,17 @@ export const TEXTURE_RUNTIME = String.raw`
     return {resizeWidth:Math.max(1,Math.round(w*scale)),resizeHeight:Math.max(1,Math.round(h*scale)),resizeQuality:'high'};
   }
   let __textureReportTimer=null;
-  __assetJobs.add(()=>{if (__textureReportTimer!==null) clearTimeout(__textureReportTimer);});
+  function __cancelTextureReport(){
+    if (__textureReportTimer!==null) clearTimeout(__textureReportTimer);
+    __textureReportTimer=null;
+  }
+  __assetJobs.add(__cancelTextureReport);
   function __recordTextureReduction(bytes) {
     if (bytes<=0 || !Number.isFinite(bytes)) return;
     __optimizedTextures++;
     __avoidedTextureBytes+=bytes;
     // Static scenes might never start a telemetry loop.
-    if (__textureReportTimer===null && typeof window.__STUDYVERSE_REPORT_DIAGNOSTIC__==='function') {
+    if (__assetReports && __textureReportTimer===null && typeof window.__STUDYVERSE_REPORT_DIAGNOSTIC__==='function') {
       __textureReportTimer=setTimeout(()=>{
         __textureReportTimer=null;
         if (!__assetDisposed) __emitAssetDiagnostic('unknown_error','decode','info');

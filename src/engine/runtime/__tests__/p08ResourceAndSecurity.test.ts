@@ -527,7 +527,7 @@ test('PlayCanvas devices supply limits and recovery events without an extra cont
   });
   const pc = bindPlayCanvas({
     createGraphicsDevice: async () => device,
-    Application: class extends EventHandler { graphicsDevice = device; },
+    AppBase: class extends EventHandler { graphicsDevice = device; },
   });
   sdk.setAutomaticGraphics(false);
   assert.equal(sdk.detectCapabilities().maxTextureSize, null);
@@ -537,7 +537,8 @@ test('PlayCanvas devices supply limits and recovery events without an extra cont
   assert.equal(caps.webgl2, false);
   assert.equal(caps.recommendedMaxTextureSize, 8192);
   assert.equal(caps.webgpuApi, true);
-  const app = new pc.Application();
+  const app = new pc.AppBase();
+  app.fire('start');
   const second = Object.assign(new EventHandler(), {
     deviceType: 'webgl2', maxTextureSize: 1024, maxRenderBufferSize: 2048,
   });
@@ -573,8 +574,9 @@ test('Engine tick owns precompilation, profiling, pause, resume and disposal', a
     async precompile() { compiled++; }
     render() {}
   }
-  const pc = env.bindPlayCanvas({Application: App});
-  const app: App = new pc.Application();
+  const pc = env.bindPlayCanvas({AppBase: App});
+  const app: App = new pc.AppBase();
+  app.fire('start');
   assert.equal(await env.sdk.prewarmShaders(app, app.scene), false);
   app.frameRequestId = 1;
   assert.equal(await env.sdk.prewarmShaders(app, app.scene), true);
@@ -642,8 +644,9 @@ test('PlayCanvas frame events cap presentation without replacing engine methods'
       return due;
     }
   }
-  const pc = env.bindPlayCanvas({Application:App, RESOLUTION_AUTO:'AUTO'});
-  const app: App = new pc.Application();
+  const pc = env.bindPlayCanvas({AppBase:App, RESOLUTION_AUTO:'AUTO'});
+  const app: App = new pc.AppBase();
+  app.fire('start');
   const light = {castShadows:true, shadowResolution:4096};
   let changes=0;
   const frame = {app, rendering:{samples:1}, update(){changes++;}};
@@ -700,14 +703,14 @@ test('Only explicitly bound PlayCanvas loops run and share the presentation cap'
       return drew;
     }
   }
-  const pc=bindPlayCanvas({Application:App});
+  const pc=bindPlayCanvas({AppBase:App});
   let calls=0, other=0;
   const loop=sdk.createLoop(()=>calls++);
   assert.throws(()=>loop.start(),/PlayCanvas/);
   assert.throws(()=>loop.start(new EventHandler()),/PlayCanvas/);
   assert.equal(loop.setGpuElapsedMs,undefined);
   assert.equal(env.pendingFrames(),0);
-  const app:App=new pc.Application();
+  const app:App=new pc.AppBase();
   app.fire('start');
   app.frameRequestId=3;
   assert.equal(loop.isRunning(),false);
@@ -771,9 +774,10 @@ test('PlayCanvas owns automatic resolution and animation evaluation', () => {
     entity=new PlayCanvas.Entity('Character');
     constructor(readonly system:{app:App}){super();}
   }
-  const pc=bindPlayCanvas({Application:App,RESOLUTION_AUTO:'auto',
+  const pc=bindPlayCanvas({AppBase:App,RESOLUTION_AUTO:'auto',
     AnimComponent:Anim,OFFSCREENUPDATE_FULL:'full',OFFSCREENUPDATE_STATE:'state'});
-  const app:App=new pc.Application();
+  const app:App=new pc.AppBase();
+  app.fire('start');
   const sizes:number[][]=[];
   const viewport=sdk.observeViewport(app,(size:{backingWidth:number;backingHeight:number})=>{
     sizes.push([size.backingWidth,size.backingHeight]);
@@ -1540,10 +1544,11 @@ test('PlayCanvas evaluates rigid tracks and gameplay pause preserves authored an
   app.destroy();runCleanups();
 });
 
-test('SDK 4.36 profiles install only their selected PlayCanvas systems and loaders',()=>{
+test('SDK 4.37 profiles install only their selected PlayCanvas systems and loaders',()=>{
   for (const profile of ['lightweight-2d',undefined]) {
-    const {sdk,create,runCleanups}=nativeAppTest();
-    assert.equal(sdk.SDK_VERSION,'4.36.0');
+    const {sdk,pc,create,runCleanups}=nativeAppTest();
+    assert.equal(sdk.SDK_VERSION,'4.37.0');
+    assert.equal('Application' in pc,false);
     const app=create({profile});
     assert.ok(app instanceof PlayCanvas.AppBase);
     const world=profile!=='lightweight-2d';
@@ -2435,8 +2440,9 @@ test('Hard canvas limits prevent transient oversized renders and return uncapped
       this.resolutionMode=mode;device.resizeCanvas(w,h);
     }
   }
-  const pc=bindPlayCanvas({Application:App,RESOLUTION_AUTO:'auto',RESOLUTION_FIXED:'fixed'});
-  const app:App=new pc.Application();
+  const pc=bindPlayCanvas({AppBase:App,RESOLUTION_AUTO:'auto',RESOLUTION_FIXED:'fixed'});
+  const app:App=new pc.AppBase();
+  app.fire('start');
   const view=sdk.observeViewport(app,()=>{},{maxDpr:1});
   assert.equal(app.resolutionMode,'fixed');
   checks=0;

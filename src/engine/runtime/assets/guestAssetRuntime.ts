@@ -188,10 +188,17 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       v2RangeSupported: __v2RangeSupported,
     };
   }
-  let __lastAssetSummary = -Infinity;
+  // The SDK and asset transport share a sandbox. Standalone asset users
+  // and Live Test keep diagnostics until the player supplies a preference.
+  let __assetReports = true, __lastAssetSummary = -Infinity;
+  function __setAssetReports(enabled) {
+    __assetReports = enabled;
+    ${options.manifest?.length ? 'if (!enabled) __cancelTextureReport();' : ''}
+  }
   function __emitAssetDiagnostic(code, stage, severity, safeNote) {
     if (typeof window === 'undefined' || typeof window.__STUDYVERSE_REPORT_DIAGNOSTIC__ !== 'function') return;
     if (severity === 'info') {
+      if (!__assetReports) return;
       const now = Date.now();
       if (now - __lastAssetSummary < 1000) return;
       __lastAssetSummary = now;

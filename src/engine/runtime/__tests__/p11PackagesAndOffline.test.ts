@@ -326,9 +326,11 @@ test('PlayCanvas package, installed engine and offline asset agree', async () =>
   const engine = await import('playcanvas');
   assert.equal(pkg.devDependencies.playcanvas, LOCAL_PLAYCANVAS_VERSION);
   assert.equal(engine.version, LOCAL_PLAYCANVAS_VERSION);
-  assert.equal(BUNDLE_PATHS_BY_ID.playcanvas, '/assets/studyverse-playcanvas-' + engine.version + '.js');
+  assert.equal(BUNDLE_PATHS_BY_ID.playcanvas, '/assets/studyverse-playcanvas-' + engine.version + '-appbase.js');
   const { getRegisteredPackage } = await import('../universal/packageRegistry');
-  for (const name of getRegisteredPackage('playcanvas')!.exportMap['.']) {
+  const names=getRegisteredPackage('playcanvas')!.exportMap['.'];
+  assert.ok(names.includes('AppBase') && !names.includes('Application'));
+  for (const name of names) {
     assert.ok(name in engine, 'Missing PlayCanvas export ' + name);
   }
 });

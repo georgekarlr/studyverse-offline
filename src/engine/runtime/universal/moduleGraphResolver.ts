@@ -967,7 +967,12 @@ export function transformUniversalModuleSource(
   const diagnostics: ModuleGraphDiagnostic[] = [];
   const liveExports: string[] = [];
   const liveBindings = new Map<string, string>();
-  function checkSdkImport(name: string, line: number) {
+  function checkPackageImport(pkg: string | null, name: string, line: number) {
+    if (pkg === 'playcanvas' && name === 'Application') {
+      diagnostics.push({filePath, line, severity:'error',
+        message: 'Use AppBase with AppOptions or createPlayCanvasApp from studyverse/sdk instead of Application.'});
+    }
+    if (pkg !== UNIVERSAL_SDK_PACKAGE_NAME) return;
     const hint = retiredSdkImports.get(name);
     if (hint) diagnostics.push({
       filePath, line, severity: 'error',
@@ -1079,9 +1084,8 @@ export function transformUniversalModuleSource(
             const sdkImports: string[] | undefined =
               res.packageName === UNIVERSAL_SDK_PACKAGE_NAME && clause.trimStart().startsWith('{') ? [] : undefined;
             const bindings = buildImportBindingCode(clause, varName, liveBindings, name => {
-              if (res.packageName !== UNIVERSAL_SDK_PACKAGE_NAME) return;
               sdkImports?.push(name);
-              checkSdkImport(name,line);
+              checkPackageImport(res.packageName,name,line);
             });
             imports.push({
               specifier: spec,
@@ -1273,10 +1277,8 @@ export function transformUniversalModuleSource(
                   /^([A-Za-z_$][A-Za-z0-9_$]*)\s+as\s+([A-Za-z_$][A-Za-z0-9_$]*)$/
                 );
                 const srcKey = asMatch ? asMatch[1] : spec;
-                if (sdkImports) {
-                  sdkImports.push(srcKey);
-                  checkSdkImport(srcKey,line);
-                }
+                sdkImports?.push(srcKey);
+                checkPackageImport(res.packageName,srcKey,line);
                 const dstKey = asMatch ? asMatch[2] : spec;
                 return `Object.defineProperty(exports, ${JSON.stringify(
                   dstKey

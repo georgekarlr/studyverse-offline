@@ -504,6 +504,7 @@ export const WORLD_STREAMING_SOURCE = String.raw`
     }
     function emitZoneState(severity, note) {
       if (typeof opts.onStateChange === 'function') { try { opts.onStateChange(getZoneState()); } catch (_e) {} }
+      if (severity==='info' && !frameReports) return;
       emitSdkDiagnostic({ code: severity === 'error' ? 'asset_missing' : 'unknown_error', stage: 'stream',
         severity: severity || 'info', ...(activeZoneId ? { activeZoneId: activeZoneId } : {}), ...(note ? { safeNote: note } : {}) });
     }

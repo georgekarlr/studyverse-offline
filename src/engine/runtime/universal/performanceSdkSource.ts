@@ -78,9 +78,13 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     gameModeEnabled=event.data.gameMode===true;
     const profiling=event.data.profileGpu===true;
     const profileChanged=profiling!==showGpuTimings;
-    const reports=hostTelemetry && profiling;
+    const reports=hostTelemetry && profiling && !hostPaused;
     const demandChanged=profileChanged || frameReports!==reports || menuHistory!==menu;
-    frameReports=reports;
+    if (reports!==frameReports) {
+      frameReports=reports;
+      if (!reports) cancelMemoryReport();
+      if (typeof __setAssetReports==='function') __setAssetReports(reports);
+    }
     menuHistory=menu;
     showGpuTimings=profiling;
     graphicsMode=mode;

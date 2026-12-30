@@ -5,7 +5,7 @@ import { advancedOptions } from '../../advancedGraphics';
 export const ADVANCED_GRAPHICS_SOURCE = String.raw`
   var allowedOverrides = ${JSON.stringify(advancedOptions)};
   var graphicsOverrides = {};
-  var effectHandlers = {shadows:new Set(),antiAliasing:new Set()};
+  var effectHandlers = {shadows:new Set(),antiAliasing:new Set(),postProcessing:new Set()};
   function parseOverrides(raw) {
     var result={};
     if (raw && typeof raw==='object') {
@@ -75,7 +75,7 @@ export const ADVANCED_GRAPHICS_SOURCE = String.raw`
   }
   // Compare resolved levels so a preset change can restore authored
   // settings, and identical defaults never rebuild a camera or shadow map.
-  const appliedEffects={shadows:null,antiAliasing:null};
+  const appliedEffects={shadows:null,antiAliasing:null,postProcessing:null};
   function publishEffects() {
     Object.keys(effectHandlers).forEach(function(key){
       const next=effectiveEffect(key);
@@ -328,13 +328,38 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
       if (changed && !dispose) updateCamera(frame);
     };
   }
+  // CameraFrame rebuilds its own passes on update. Change only built-in
+  // optional effects and commit once together with sampling and scene scale.
+  function cameraPostProcessing(frame){
+    const settings=[];
+    function toggle(effect,disabled){
+      if (typeof effect?.enabled==='boolean')
+        settings.push(managedSetting(effect,'enabled',(base,level)=>disabled(level) ? false : base));
+    }
+    toggle(frame.dof,Boolean);
+    toggle(frame.ssao,Boolean);
+    const bloom=frame.bloom;
+    toggle(bloom,level=>level==='off');
+    if (Number.isFinite(bloom?.blurLevel))
+      settings.push(managedSetting(bloom,'blurLevel',(base,level)=>level==='low' ? Math.min(2,base) : base));
+    if (typeof bloom?.highQuality==='boolean')
+      settings.push(managedSetting(bloom,'highQuality',(base,level)=>level==='low' ? false : base));
+    if (!settings.length) return;
+    return function apply(level,dispose=false){
+      let changed=false;
+      for (const set of settings) if (set(level)) changed=true;
+      if (changed && !dispose) updateCamera(frame);
+    };
+  }
   function installCamera(binding,frame,options){
     const device=frame.app.graphicsDevice;
     const rendering=frame.rendering;
     const scales=options.sceneScale!==false && binding && !binding.camera &&
       Number.isFinite(rendering.renderTargetScale);
-    const aa=!options.antiAliasing && cameraAA(frame,device);
+    const aa=options.antiAliasing ? null : cameraAA(frame,device);
     const off=aa && listenEffect('antiAliasing',aa);
+    const post=options.postProcessing===false ? null : cameraPostProcessing(frame);
+    const offPost=post && listenEffect('postProcessing',post);
     if (scales) {
       const value=managedSetting(rendering,'renderTargetScale',
         (start,scale)=>scale===1 ? start : Math.max(.1,start*scale));
@@ -345,12 +370,14 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
       sizeEngine(binding);
       binding.reset();
     }
-    if (!off && !scales) return;
+    if (!off && !offPost && !scales) return;
     return function(destroying,removing){
       off?.();
+      offPost?.();
       const camera=scales && binding.camera;
       if (camera) binding.camera=null;
       if (aa) aa(null,destroying || removing || !device);
+      if (post) post(null,destroying || removing || !device);
       if (destroying || !device) {pendingFrames.delete(frame);return;}
       if (camera) {
         camera.scale(1);
@@ -371,7 +398,8 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
         if (frame?.rendering && typeof frame.update==='function') {
           const binding=bindingFor(frame.app);
           // Compare requested ownership before reading the already managed frame.
-          const policy=(options.sceneScale===false ? '' : 'scale') + (options.antiAliasing ? '' : 'aa');
+          const policy=(options.sceneScale===false ? '' : 'scale') + (options.antiAliasing ? '' : 'aa') +
+            (options.postProcessing===false ? '' : 'post');
           manageEffect(group,frame,policy,binding,frame.cameraComponent,()=>installCamera(binding,frame,options));
         }
         if (options?.shadowLights?.length && !options.shadows) {
@@ -381,7 +409,7 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
             manageEffect(group,light,interval,binding,light,()=>installLight(binding,light,interval));
           }
         }
-        for (const key of Object.keys(effectHandlers)) {
+        for (const key of ['shadows','antiAliasing']) {
           if (typeof options?.[key]==='function') {
             group.add(listenEffect(key,options[key].bind(options)));
           }

@@ -11,10 +11,8 @@ export const APPLICATION_SOURCE = String.raw`
   function prepareApplication(app,pc) {
     if (appBindings.has(app) || pendingApps.has(app)) return app;
     if (typeof __registerPlayCanvasApp==='function') __registerPlayCanvasApp(app,pc,getPerformanceProfile);
-    if (!app.graphicsDevice) {
-      pendingApps.set(app,pc);
-      app.once('destroy',forgetPendingApp);
-    }
+    pendingApps.set(app,pc);
+    app.once('destroy',forgetPendingApp);
     app.once('start',applicationStarted);
     return app;
   }
@@ -26,8 +24,12 @@ export const APPLICATION_SOURCE = String.raw`
   }
   function registerApplication(app,pc) {
     if (appBindings.has(app)) return app;
-    if (pendingApps.delete(app)) app.off('destroy',forgetPendingApp);
-    else prepareApplication(app,pc);
+    if (pendingApps.delete(app)) {
+      app.off('destroy',forgetPendingApp);
+      app.off('start',applicationStarted);
+    } else if (typeof __registerPlayCanvasApp==='function') {
+      __registerPlayCanvasApp(app,pc,getPerformanceProfile);
+    }
     trackDevice(app.graphicsDevice);
     try {attachPlayCanvas(app,pc);} catch (_e) { /* Optional APIs must not prevent launch. */ }
     return app;

@@ -462,7 +462,7 @@ const services: Record<UniversalSdkExportName, string> = {
     const emitTelemetry=hostTelemetry && opts.emitTelemetry!==false;
     var sections = opts.profile===true ? frameSections(nowMs) : null;
     // Only the registered PlayCanvas app owns time and presentation data.
-    let frameApp=null, binding=null, updateEvent=null, destroyEvent=null;
+    let frameApp=null, binding=null, updateEvent=null, destroyEvent=null, releaseStage=null;
     let running=false, paused=false, disposed=false;
     let prevTime=null, elapsed=0, consecutiveSlowFrames=0;
     var adaptive = opts.adaptive !== false;
@@ -492,11 +492,30 @@ const services: Record<UniversalSdkExportName, string> = {
     function nowMs() {
       return typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now();
     }
+    // A local reader only needs history while polling. One timeout per
+    // reader, renewed without rescheduling on every read or every frame.
+    const sampleIdleMs=3000;
+    let sampleTimer=null, renewedAt=null;
+    function expireSample(){
+      if (renewedAt!==null) {
+        const remaining=sampleIdleMs-(nowMs()-renewedAt);
+        renewedAt=null;
+        if (remaining>0) {
+          sampleTimer=setTimeout(expireSample,remaining);
+          return;
+        }
+      }
+      sampleTimer=null;
+      clock.sample=false;
+      if (binding && clock.active) binding.syncLoop(clock,true);
+    }
     function getStats(options) {
-      // A quiet manual loop pays for history only once it asks for it.
-      if (!clock.sample) {
-        clock.sample=true;
-        if (binding && clock.active) binding.syncLoop(clock,true);
+      if (!needsTiming && binding) {
+        if (sampleTimer===null) {
+          sampleTimer=setTimeout(expireSample,sampleIdleMs);
+          clock.sample=true;
+          if (clock.active) binding.syncLoop(clock,true);
+        } else renewedAt=nowMs();
       }
       const samples=binding?.frames;
       const stats=options?.percentiles===true ? samples?.read() : samples?.latest;
@@ -634,22 +653,34 @@ const services: Record<UniversalSdkExportName, string> = {
       window.addEventListener('pageshow', onPageShow);
     }
     async function prepare(app,stage,signal) {
-      if (disposed || preparing || running || typeof stage!=='function' || !bindingFor(app))
+      const owner=!disposed && !preparing && !running && typeof stage==='function' && bindingFor(app);
+      if (!owner)
         throw Error('Prepare a stopped loop with an active PlayCanvas app and a staging callback.');
       const id=++generation;
       function check() {
         if (id!==generation || signal?.aborted || !appBindings.has(app) || !app.graphicsDevice || app.graphicsDevice.contextLost)
           throw Error('Scene preparation interrupted.');
       }
+      check();
       preparing=true;
+      const destroyed=app.once('destroy',release);
+      function release(){
+        if (releaseStage!==release) return;
+        releaseStage=null;
+        destroyed.off();
+        signal?.removeEventListener('abort',release);
+        owner.stage(-1);
+      }
       try {
-        check();
+        releaseStage=release;
+        owner.stage(1);
+        signal?.addEventListener('abort',release,{once:true});
         await stage(app,signal);
         check();
         const warmed=await prewarmShaders(app,app.scene,opts);
         check();
         return warmed;
-      } finally {preparing=false;}
+      } finally {release();preparing=false;}
     }
     function start(app) {
       if (disposed || running) return;
@@ -665,10 +696,13 @@ const services: Record<UniversalSdkExportName, string> = {
     }
     function stop() {
       generation++;
+      releaseStage?.();
       if (running && adaptive) adaptiveLoops--;
       running=false;
       cancel();
       binding?.syncLoop(clock,null);
+      if (sampleTimer!==null) clearTimeout(sampleTimer);
+      sampleTimer=renewedAt=null;
       clock.sample=needsTiming;
       destroyEvent?.off();
       destroyEvent=frameApp=binding=null;

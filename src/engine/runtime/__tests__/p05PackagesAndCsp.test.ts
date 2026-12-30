@@ -53,7 +53,7 @@ test('Named SDK imports, aliases and re-exports include one copy of each depende
     import {clock, settings} from './tools.js';
     export function check(){return [run===clock, settings({n:1}).get().n, SDK_VERSION];}
   `,[{path:'tools.js',content:"export { createLoop as clock, createSettings as settings } from 'studyverse/sdk';"}]);
-  assert.deepEqual(entry().check(),[true,1,'4.36.0']);
+  assert.deepEqual(entry().check(),[true,1,'4.37.0']);
   assert.equal(source.match(/function createLoop\(/g)?.length,1);
   assert.equal(source.match(/function createFixedStep\(/g)?.length,1);
   assert.match(source,/function prewarmShaders\(/);
@@ -137,7 +137,7 @@ test('P05: PlayCanvas runs in every mode without enabling WebAssembly or workers
     }
     const stub =
       url === LOCAL_PLAYCANVAS_PATH
-        ? '/* stub */\nvar StudyVersePlayCanvasModule = { Application: function() {} };'
+        ? '/* stub */\nvar StudyVersePlayCanvasModule = { AppBase: function() {} };'
         : '/* stub */';
     return new Response(stub);
   }) as typeof fetch;
@@ -188,10 +188,11 @@ test('P05: PlayCanvas runs in every mode without enabling WebAssembly or workers
       const {pc,sdk}=load(compiled.entryModuleId).check();
       assert.equal(pc,load('__builtin:playcanvas'));
       assert.equal(sdk,load(UNIVERSAL_SDK_BUILTIN_ID));
-      assert.equal(typeof pc.Application,'function');
+      assert.equal(typeof pc.AppBase,'function');
+      assert.equal('Application' in pc,false);
       assert.equal(sdk.bindGraphicsEngine,undefined);
       assert.equal(sdk.bindPlayCanvas,undefined);
-      assert.equal(sdk.SDK_VERSION,'4.36.0');
+      assert.equal(sdk.SDK_VERSION,'4.37.0');
     }
 
     const withAsset = buildSessionSandboxDocument({

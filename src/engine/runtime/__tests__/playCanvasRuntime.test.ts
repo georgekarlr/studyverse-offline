@@ -27,13 +27,15 @@ test('4.14 counts PlayCanvas memory and samples it once per device, through loss
   const tracker=sdk.createResourceTracker();
   const mib=1024**2;
   assert.equal(tracker.getStats().maxBytes,256*mib);
-  const pc=bindPlayCanvas({Application:MemoryApp});
+  const pc=bindPlayCanvas({AppBase:MemoryApp});
   const shared=memoryDevice(120*mib),independent=memoryDevice(120*mib);
-  const a=new pc.Application(shared),b=new pc.Application(shared);
+  const a=new pc.AppBase(shared),b=new pc.AppBase(shared);
+  a.fire('start');b.fire('start');
   a.render();b.render();
   assert.equal(shared.reads,1);
   assert.equal(tracker.getStats().memoryPressure,false);
-  const c=new pc.Application(independent);
+  const c=new pc.AppBase(independent);
+  c.fire('start');
   c.render();
   assert.equal(tracker.getStats().memoryPressure,true);
   a.fire('destroy');
@@ -55,9 +57,10 @@ test('Pressure cleanup samples the owning device once per allocation and stops a
   const mib=1024**2;
   mockWindow.__STUDYVERSE_POLICY__={workingSetBudgetBytes:16*mib};
   const cache=sdk.createResourceTracker();
-  const pc=bindPlayCanvas({Application:MemoryApp});
+  const pc=bindPlayCanvas({AppBase:MemoryApp});
   const primary=memoryDevice(15*mib),other=memoryDevice(mib/8);
-  const a=new pc.Application(primary),b=new pc.Application(other);
+  const a=new pc.AppBase(primary),b=new pc.AppBase(other);
+  a.fire('start');b.fire('start');
   const freed:number[]=[];
   for(let i=0;i<10;i++){
     const buffer={device:primary,numBytes:1.5*mib,destroy(){
@@ -1420,11 +1423,12 @@ test('The private PlayCanvas connection attaches only one set of frame and teard
     render(){this.fire('postrender');}
     destroy(){destroys++;this.fire('destroy');}
   }
-  const library={Application:App};
+  const library={AppBase:App};
   const pc=bindPlayCanvas(library);
   assert.equal(bindPlayCanvas(library),pc);
   assert.equal(bindPlayCanvas(pc),pc);
-  const app=new pc.Application();
+  const app=new pc.AppBase();
+  app.fire('start');
   const loop=sdk.createLoop(()=>{});
   loop.start(app);
   mockWindow.__STUDYVERSE_REPORT_DIAGNOSTIC__=(report:{stage:string})=>{
@@ -1593,4 +1597,197 @@ test('Standalone hosts skip periodic reports while retaining game mode, adaptati
     if (!monitored) assert.equal(reports,0);
     app.fire('destroy');
   }
+});
+
+test('CameraFrame presets batch native effects and restore the authored configuration',t=>{
+  const {app,sdk,applyGraphics,runCleanups}=performanceApp();
+  t.after(runCleanups);
+  let updates=0;
+  const frame={
+    app,rendering:{samples:4,renderTargetScale:1},dof:{enabled:true},ssao:{enabled:true},
+    bloom:{enabled:true,blurLevel:6,highQuality:true,intensity:.2},grading:{enabled:true},
+    update(){updates++;}
+  };
+  const snapshot=()=>[frame.dof.enabled,frame.ssao.enabled,frame.bloom.enabled,frame.bloom.blurLevel,
+    frame.bloom.highQuality,frame.rendering.samples,frame.rendering.renderTargetScale];
+  const original=snapshot(),options={cameraFrame:frame};
+  const first=sdk.registerGraphicsEffects(options),second=sdk.registerGraphicsEffects(options);
+  applyGraphics('performance');
+  assert.deepEqual(snapshot(),[false,false,true,2,false,1,.75]);
+  assert.equal(updates,1);
+  applyGraphics('performance');
+  first();
+  assert.equal(updates,1);
+  assert.throws(()=>sdk.registerGraphicsEffects({...options,postProcessing:false}),/same graphics settings/);
+  applyGraphics('battery');
+  assert.deepEqual(snapshot(),[false,false,false,6,true,1,.6]);
+  assert.equal(frame.bloom.intensity,.2);
+  assert.equal(frame.grading.enabled,true);
+  assert.equal(updates,2);
+  applyGraphics('ultra');
+  assert.deepEqual(snapshot(),original);
+  assert.equal(updates,3);
+  frame.bloom.blurLevel=1;
+  frame.ssao.enabled=false;
+  applyGraphics('performance',{antiAliasing:'high'});
+  assert.deepEqual(snapshot(),[false,false,true,1,false,4,.75]);
+  sdk.setAutomaticGraphics(false);
+  assert.deepEqual(snapshot(),[true,false,true,1,true,4,1]);
+  sdk.setAutomaticGraphics(true);
+  second();
+  assert.deepEqual(snapshot(),[true,false,true,1,true,4,1]);
+  const unmanaged=sdk.registerGraphicsEffects({...options,postProcessing:false});
+  applyGraphics('battery');
+  assert.deepEqual(snapshot(),[true,false,true,1,true,1,.6]);
+  unmanaged();
+  app.fire('destroy');
+});
+
+test('Automatic pressure relief suppresses optional camera effects until recovery',t=>{
+  const {app,sdk,applyGraphics,runCleanups}=performanceApp();
+  t.after(runCleanups);
+  const frame={app,rendering:{samples:1,renderTargetScale:1},bloom:{enabled:true},update(){}};
+  const off=sdk.registerGraphicsEffects({cameraFrame:frame});
+  applyGraphics('auto',{},false,false,true);
+  app.stats.vramTotalBytes=300*1024*1024;
+  for(let i=0;i<40;i++) app.step(16);
+  assert.equal(frame.bloom.enabled,false);
+  app.stats.vramTotalBytes=0;
+  for(let i=0;i<1300;i++) app.step(16);
+  assert.equal(frame.bloom.enabled,true);
+  off();app.fire('destroy');
+});
+
+function stageGate(){
+  let resolve!:()=>void;
+  const promise=new Promise<void>(done=>{resolve=done;});
+  return {promise,resolve};
+}
+
+test('Loading only draws on demand through staging and shader warmup, even with a frame cap',async t=>{
+  const {app,sdk,applyGraphics,runCleanups}=performanceApp();
+  t.after(runCleanups);
+  applyGraphics('performance');
+  let updates=0;
+  app.on('update',()=>updates++);
+  const loop=sdk.createLoop(()=>{});
+  const staged=stageGate(),warm=stageGate();
+  const compile=t.mock.method(app,'precompile',()=>warm.promise);
+  const loading=loop.prepare(app,()=>staged.promise);
+  for(let i=0;i<30;i++){
+    if (i===15) app.renderNextFrame=true;
+    app.step(40);
+  }
+  assert.deepEqual([updates,app.draws],[30,1]);
+  staged.resolve();await turn();
+  assert.equal(compile.mock.callCount(),1);
+  app.step(40);
+  assert.equal(app.draws,1);
+  warm.resolve();
+  assert.equal(await loading,true);
+  loop.start(app);app.step(40);
+  assert.equal(app.draws,2);
+  loop.dispose();app.fire('destroy');
+});
+
+test('Concurrent staging respects other loops, cancellation, errors and manual rendering',async t=>{
+  const {app,sdk,applyGraphics,runCleanups}=performanceApp();
+  t.after(runCleanups);
+  applyGraphics('high',{fps:'unlimited'});
+  const a=sdk.createLoop(()=>{}),b=sdk.createLoop(()=>{}),ui=sdk.createLoop(()=>{});
+  const gate=stageGate(),controller=new AbortController();
+  const one=a.prepare(app,()=>gate.promise,controller.signal);
+  const two=b.prepare(app,()=>gate.promise);
+  assert.equal(app.autoRender,false);
+  ui.start(app);
+  assert.equal(app.autoRender,true);
+  ui.stop();
+  assert.equal(app.autoRender,false);
+  controller.abort();
+  assert.equal(app.autoRender,false);
+  b.stop();
+  assert.equal(app.autoRender,true);
+  gate.resolve();
+  await Promise.all([assert.rejects(one,/interrupted/),assert.rejects(two,/interrupted/)]);
+  await assert.rejects(a.prepare(app,()=>{throw Error('failed load');}),/failed load/);
+  assert.equal(app.autoRender,true);
+  app.autoRender=false;
+  await a.prepare(app,()=>{app.renderNextFrame=true;app.step(16);});
+  assert.equal(app.draws,1);
+  assert.equal(app.autoRender,false);
+  const end=stageGate(),signal=new AbortController().signal;
+  const detach=t.mock.method(signal,'removeEventListener');
+  const pending=b.prepare(app,()=>end.promise,signal);
+  app.fire('destroy');
+  assert.equal(detach.mock.callCount(),1);
+  end.resolve();
+  await assert.rejects(pending,/interrupted/);
+});
+
+test('A local statistics reader expires independently of other readers and host snapshots',t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const {app,sdk,applyGraphics,runCleanups}=performanceApp();
+  t.after(runCleanups);
+  applyGraphics('high',{fps:'unlimited'});
+  const a=sdk.createLoop(()=>{}),b=sdk.createLoop(()=>{});
+  a.start(app);b.start(app);
+  const timed=()=>app.hasEvent('frameend');
+  const advance=(ms:number)=>{app.step(ms);t.mock.timers.tick(ms);};
+  assert.equal(timed(),false);
+  a.getStats();advance(1500);a.getStats();advance(1500);
+  assert.equal(timed(),true);
+  b.getStats();advance(1500);
+  assert.equal(timed(),true);
+  advance(1500);
+  assert.equal(timed(),false);
+  assert.equal(app.hasEvent('frameupdate'),false);
+  assert.equal(a.getStats().fps,0);
+  applyGraphics('high',{fps:'unlimited'},false,false,true,true);
+  advance(3000);
+  assert.equal(timed(),true);
+  applyGraphics('high',{fps:'unlimited'});
+  assert.equal(timed(),false);
+  a.getStats();a.stop();
+  assert.equal(timed(),false);
+  const profiled=sdk.createLoop(()=>{},{profile:true});
+  profiled.start(app);profiled.getStats();advance(5000);
+  assert.equal(timed(),true);
+  profiled.dispose();
+  assert.equal(timed(),false);
+  app.fire('destroy');
+});
+
+test('Hiding the overlay cancels queued memory and texture notifications without muting errors',t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const assetSource=buildGuestAssetRuntimeScript({tokenExpr:'"token"',manifest:[
+    {path:'small.bin',mimeType:'application/octet-stream',byteLength:16},
+  ]})+'window.reduceTexture=__recordTextureReduction;window.assetReport=__emitAssetDiagnostic;';
+  const {sdk,app,mockWindow,applyGraphics,runCleanups}=performanceApp(loadGuestSdkInMockEnv({assetSource}));
+  t.after(runCleanups);
+  const assets=mockWindow.StudyVerseAssets as any;
+  t.after(()=>assets.dispose());
+  const reports:string[]=[];
+  mockWindow.__STUDYVERSE_REPORT_DIAGNOSTIC__=(d:{stage:string,severity:string})=>reports.push(d.stage+'-'+d.severity);
+  const cache=sdk.createResourceTracker();
+  const reduce=mockWindow.reduceTexture as (amount:number)=>void;
+  const report=mockWindow.assetReport as (code:string,stage:string,severity:string)=>void;
+  cache.retain('one',{}, {bytes:100});
+  reduce(100);
+  applyGraphics('high');
+  t.mock.timers.tick(1200);
+  assert.deepEqual(reports,[]);
+  cache.retain('two',{}, {bytes:200});
+  reduce(200);
+  report('unknown_error','stream','info');
+  report('asset_missing','stream','error');
+  t.mock.timers.tick(1200);
+  assert.deepEqual(reports,['stream-error']);
+  assert.equal(cache.getStats().trackedBytes,300);
+  assert.equal(assets.getStats().avoidedTextureBytes,300);
+  applyGraphics('high',{},true);
+  reduce(300);
+  cache.dispose('one');
+  t.mock.timers.tick(1200);
+  assert.deepEqual(reports,['stream-error','decode-info','render-info']);
+  cache.disposeAll();app.fire('destroy');
 });
