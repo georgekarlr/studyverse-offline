@@ -3,6 +3,8 @@ import { verifyOfflinePackageAssets } from './pwaRegistration';
 
 export const offlinePackages = [
   { id: 'playcanvas', label: 'PlayCanvas' },
+  { id: 'basis', label: 'KTX2 textures' },
+  { id: 'ammo', label: 'Rigid-body physics' },
 ] as const;
 export type PackageId = typeof offlinePackages[number]['id'];
 export const packagePaths = offlinePackages.map(({ id }) => BUNDLE_PATHS_BY_ID[id]);

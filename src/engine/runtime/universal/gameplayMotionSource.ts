@@ -1,4 +1,4 @@
-// Direct PlayCanvas imports and SDK applications share the native systems.
+// Only opted-in profile systems support automatic gameplay suspension.
 // Visit each store only on suspension. Changes while paused arrive as events.
 export const AUTOMATIC_MOTION_SOURCE = String.raw`
   // PlayCanvas subscribes the system's update method in its constructor.
@@ -19,6 +19,7 @@ export const AUTOMATIC_MOTION_SOURCE = String.raw`
   // suspended. Keep the real registry and authored component state intact
   // for cloning, async asset loads and play/stop requests during the hold.
   function suspendSystem(system,ui) {
+    if (!(motionScope in system)) return;
     const anim=system.id==='anim';
     const scope=Object.create(system);
     scope.store={};

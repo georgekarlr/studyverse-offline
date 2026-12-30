@@ -1,3 +1,4 @@
+import { createFixedStep, createSettings } from './simulation';
 import { workingSetForMemory } from './resourceBudget';
 import { NATIVE_PERFORMANCE_SOURCE } from './nativePerformanceSource';
 import { FRAME_TOOLS_SOURCE, FRAME_SECTIONS_SOURCE } from './frameToolsSource';
@@ -23,15 +24,30 @@ import {
  * allocated unless game code calls `load('__builtin:studyverse/sdk')` /
  * `import ... from 'studyverse/sdk'`.
  */
-export function buildGuestSdkFactoryCode(bridgeOnly = false, imports?: readonly string[]): string {
-  const core = `function(module){
+export function buildGuestSdkFactoryCode(imports?: readonly string[]): string {
+  const names = imports === undefined ? UNIVERSAL_SDK_EXPORTS :
+    UNIVERSAL_SDK_EXPORTS.filter(name => imports.includes(name));
+  const needed = new Set<UniversalSdkExportName>(names);
+  for (const name of needed) {
+    for (const dependency of dependencies[name] ?? []) needed.add(dependency);
+  }
+  const source = Array.from(needed, name => services[name]).join('');
+  const fields = names.map(name => name === 'reportGraphicsDiagnostic' ? 'reportGraphicsDiagnostic:emitSdkDiagnostic' : name);
+  const base = `function(module,exports,__require){
   'use strict';
   const hostTelemetry=typeof window!=='undefined' && typeof window.__STUDYVERSE_REPORT_DIAGNOSTIC__==='function';
   var SDK_VERSION = ${JSON.stringify(UNIVERSAL_SDK_VERSION)};
   var registerGlobalCleanup = typeof window !== 'undefined' && typeof window.__STUDYVERSE_REGISTER_CLEANUP__ === 'function'
     ? window.__STUDYVERSE_REGISTER_CLEANUP__
     : null;
-
+`;
+  if (names.every(name => independent.has(name))) {
+    return `${base}${source}
+    module.exports=Object.freeze({__esModule:true,${fields.join(',')}});
+    return library=>library;
+  }`;
+  }
+  const core = `${base}
   // Host policy can lower the device budget. Internal tracking never
   // needs to allocate a public capability report or probe an adapter.
   const nav=typeof navigator==='object' ? navigator : {};
@@ -107,19 +123,8 @@ export function buildGuestSdkFactoryCode(bridgeOnly = false, imports?: readonly 
   }
 
 `;
-  // A direct PlayCanvas import needs only the host bridge. Keep optional
-  // game services out of the sandbox until the project imports the SDK.
-  if (bridgeOnly) return core + 'module.exports=Object.freeze({});return bindPlayCanvas;}';
   // Select only trusted contract names. Unknown or computed namespace access
   // keeps the complete public interface. Dependencies stay private.
-  const names = imports === undefined ? UNIVERSAL_SDK_EXPORTS :
-    UNIVERSAL_SDK_EXPORTS.filter(name => imports.includes(name));
-  const needed = new Set<UniversalSdkExportName>(names);
-  for (const name of needed) {
-    for (const dependency of dependencies[name] ?? []) needed.add(dependency);
-  }
-  const source = Array.from(needed, name => services[name]).join('');
-  const fields = names.map(name => name === 'reportGraphicsDiagnostic' ? 'reportGraphicsDiagnostic:emitSdkDiagnostic' : name);
   return `${core}${source}
   module.exports = Object.freeze({__esModule:true,${fields.join(',')}});
   return bindPlayCanvas;
@@ -129,19 +134,25 @@ export function buildGuestSdkFactoryCode(bridgeOnly = false, imports?: readonly 
 // The module loader caches only exports. Share the private return value of
 // the SDK factory with the trusted engine factory, regardless of import order.
 export function createGuestSdkModuleFactoryProperty(
-  bridgeOnly = false, imports?: readonly string[], engineFactory?: string,
+  imports?: readonly string[], engineFactory?: string,
 ): string {
   const key = JSON.stringify(UNIVERSAL_SDK_BUILTIN_ID);
-  const factory = buildGuestSdkFactoryCode(bridgeOnly, imports);
+  const factory = buildGuestSdkFactoryCode(imports);
   if (!engineFactory) return `${key}: ${factory}`;
   return `...(()=>{
     let __connectPlayCanvas;
     return {
-      ${key}:function(module){__connectPlayCanvas=(${factory})(module);},
+      ${key}:function(module,exports,__require){__connectPlayCanvas=(${factory})(module,exports,__require);},
       ${engineFactory}
     };
   })()`;
 }
+
+// These helpers have no dependency on devices, frame events, or host policy.
+const independent = new Set<UniversalSdkExportName>([
+  'SDK_VERSION','createFixedStep','createLifecycle','createStore','createSettings',
+  'el','mountCustomElement','createWorker','estimateResourceBytes','createObjectPool','supportsWasmSimd'
+]);
 
 const dependencies: Partial<Record<UniversalSdkExportName, readonly UniversalSdkExportName[]>> = {
   createLoop: ['createFixedStep', 'prewarmShaders'],
@@ -207,6 +218,13 @@ const services: Record<UniversalSdkExportName, string> = {
   setAutomaticGraphics: '',
   reportGraphicsDiagnostic: '',
   createPlayCanvasApp: PROFILE_SOURCE,
+  registerPlayCanvasApp: '',
+  loadKtx2: `
+    async function loadKtx2(app,path,options) {
+      if (typeof __loadTexture!=='function' || !/\\.ktx2$/i.test(path)) throw Error('Choose a declared KTX2 texture.');
+      return __loadTexture(app,path,{...options,basis:__require('__builtin:basis').openBasis});
+    }
+  `,
   registerGraphicsEffects: MANAGED_EFFECTS_SOURCE,
   registerGameplayMotion: GAMEPLAY_MOTION_SOURCE,
   prewarmShaders: PREWARM_SOURCE,
@@ -650,7 +668,7 @@ const services: Record<UniversalSdkExportName, string> = {
         throw Error('Prepare a stopped loop with an active PlayCanvas app and a staging callback.');
       const id=++generation;
       function check() {
-        if (id!==generation || signal?.aborted || !appBindings.has(app) || !app.graphicsDevice || app.graphicsDevice.contextLost)
+        if (id!==generation || signal?.aborted || !bindingFor(app) || !app.graphicsDevice || app.graphicsDevice.contextLost)
           throw Error('Scene preparation interrupted.');
       }
       check();
@@ -857,93 +875,8 @@ const services: Record<UniversalSdkExportName, string> = {
     return observeApplication(app,binding,onResize,options);
   }
 `,
-  createSettings: `
-  function createSettings(defaults, normalizers) {
-    var base = Object.assign({}, defaults || {});
-    var rules = normalizers || {};
-    function normalizeAll(source) {
-      var out = {};
-      var keys = Object.keys(base);
-      for (var i = 0; i < keys.length; i++) {
-        var k = keys[i];
-        var raw = source && Object.prototype.hasOwnProperty.call(source, k) ? source[k] : base[k];
-        if (typeof rules[k] === 'function') {
-          out[k] = rules[k](raw, base[k]);
-        } else if (typeof base[k] === 'number') {
-          var n = Number(raw);
-          out[k] = Number.isFinite(n) ? n : base[k];
-        } else if (typeof base[k] === 'boolean') {
-          out[k] = Boolean(raw);
-        } else {
-          out[k] = raw === undefined ? base[k] : raw;
-        }
-      }
-      return out;
-    }
-    var current = normalizeAll(base);
-    var listeners = new Set();
-    function emit() {
-      var snap = Object.assign({}, current);
-      var list = Array.from(listeners);
-      for (var i = 0; i < list.length; i++) list[i](snap);
-    }
-    return Object.freeze({
-      get: function() { return Object.assign({}, current); },
-      update: function(patch) {
-        current = normalizeAll(Object.assign({}, current, patch || {}));
-        emit();
-        return Object.assign({}, current);
-      },
-      reset: function() {
-        current = normalizeAll(base);
-        emit();
-        return Object.assign({}, current);
-      },
-      subscribe: function(listener) {
-        if (typeof listener !== 'function') throw new Error('Settings subscriber must be a function.');
-        listeners.add(listener);
-        listener(Object.assign({}, current));
-        return function() { listeners.delete(listener); };
-      }
-    });
-  }
-`,
-  createFixedStep: `
-  function createFixedStep(stepFn, options) {
-    if (typeof stepFn !== 'function') throw new Error('createFixedStep requires a step callback.');
-    var opts = options || {};
-    var fixedDt = Math.max(1 / 240, Math.min(0.1, Number(opts.fixedDt) || 1 / 60));
-    var maxSubSteps = Math.max(1, Math.min(12, Math.floor(Number(opts.maxSubSteps) || 4)));
-    var maxFrameDt = Math.max(fixedDt, Math.min(0.25, Number(opts.maxFrameDt) || 0.1));
-    var accumulator = 0;
-    // Round only at a step boundary. Repeated subtraction can leave an
-    // integral number of steps a few machine epsilons short.
-    const boundary=fixedDt-Number.EPSILON*8;
-    function update(dt) {
-      var clamped = Math.max(0, Math.min(maxFrameDt, Number(dt) || 0));
-      accumulator += clamped;
-      var steps = 0;
-      while (accumulator >= boundary && steps < maxSubSteps) {
-        stepFn(fixedDt);
-        accumulator -= fixedDt;
-        steps++;
-      }
-      // Discard only overdue whole steps. Preserve interpolation phase.
-      if (steps >= maxSubSteps && accumulator >= fixedDt) accumulator %= fixedDt;
-      if (accumulator<0 || accumulator>=boundary) accumulator=0;
-      return steps;
-    }
-    function reset() {
-      accumulator = 0;
-    }
-    return Object.freeze({
-      fixedDt: fixedDt,
-      update: update,
-      reset: reset,
-      getAlpha: function() { return accumulator / fixedDt; }
-    });
-  }
-`,
+  createSettings: `const createSettings=${createSettings.toString()};\n`,
+  createFixedStep: `const createFixedStep=${createFixedStep.toString()};\n`,
   estimateResourceBytes: `
   function safeIntMul(a, b, c) {
     var x = Math.max(0, Math.floor(Number(a) || 0));
@@ -1471,7 +1404,7 @@ const services: Record<UniversalSdkExportName, string> = {
 `,
   createWorker: `
   function createWorker(scriptOrBlobUrl, workerOptions) {
-    if (typeof Worker !== 'function') {
+    if (typeof Worker !== 'function' || typeof __createTrackedWorker!=='function') {
       throw new Error('Web Workers are unavailable in this runtime.');
     }
     var src = String(scriptOrBlobUrl || '');

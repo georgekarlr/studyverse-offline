@@ -93,7 +93,7 @@ export const MODEL_COMPATIBILITY_MATRIX: readonly ModelCompatibilityEntry[] = Ob
     classification: 'direct',
     targetFormat: 'glb',
     supportedSubset: 'Self-contained GLB 2.0 with single BIN chunk, triangle meshes, PBR materials, skins/TRSs, and up to 8 embedded PNG/JPEG textures.',
-    failureOrChecklistNote: 'External URIs, glTF extensions (including Draco/BasisU), non-PNG/JPEG images, and >8 embedded images are rejected offline.',
+    failureOrChecklistNote: 'The editor expands supported Draco triangle meshes during import. Use up to eight embedded PNG or JPEG images and no external references or other extensions.',
     blenderChecklist: BLENDER_GLB_CHECKLIST,
   },
   {

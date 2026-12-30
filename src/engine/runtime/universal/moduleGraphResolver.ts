@@ -28,6 +28,7 @@ export interface ModuleGraphDiagnostic {
 }
 
 export interface TransformedJsModule {
+  opaqueCode?: string;
   code: string;
   imports: ModuleImportRecord[];
   diagnostics: ModuleGraphDiagnostic[];
@@ -59,8 +60,8 @@ export interface ResolvedModuleGraph {
   builtinIds: readonly string[];
   /** Undefined when any module can access the full SDK namespace. */
   sdkImports?: readonly string[];
-  /** Only statically known PlayCanvas imports can use the smaller renderer. */
-  compactPlayCanvas: boolean;
+  /** Missing for namespace, default or dynamic PlayCanvas access. */
+  playCanvasImports?: readonly string[];
   requiredBundleIds: readonly PackageBundleId[];
   requiresWasm: boolean;
   requiresWorkerBlob: boolean;
@@ -963,7 +964,8 @@ export function transformUniversalModuleSource(
   source: string,
   filePath: string,
   opts: ResolveSpecifierOptions,
-  idMap?: Map<string, string>
+  idMap?: Map<string, string>,
+  opaqueIds?: ReadonlyMap<string, string>
 ): TransformedJsModule {
   const imports: ModuleImportRecord[] = [];
   const diagnostics: ModuleGraphDiagnostic[] = [];
@@ -980,6 +982,16 @@ export function transformUniversalModuleSource(
       filePath, line, severity: 'error',
       message: `StudyVerse SDK removed ${name}. ${hint}`,
     });
+  }
+  // Link only compiler-emitted references. User literals that look like
+  // require expressions must never be rewritten.
+  const references: {start:number; end:number; id:string}[] = [];
+  function requireCall(prefix: string, target: string) {
+    const literal = JSON.stringify(target);
+    const start = out.length + prefix.length + '__require('.length;
+    const id = opaqueIds?.get(target);
+    if (id !== undefined) references.push({start, end:start + literal.length, id});
+    return prefix + '__require(' + literal + ')';
   }
   let importCounter = 0;
 
@@ -1062,7 +1074,7 @@ export function transformUniversalModuleSource(
               line,
               errorMessage: res.errorMessage,
             });
-            out += `__require(${JSON.stringify(target)});\n`;
+            out += requireCall(``, target) + `;\n`;
             i = stmtEnd;
             atStatementStart = true;
             continue;
@@ -1099,7 +1111,7 @@ export function transformUniversalModuleSource(
               line,
               errorMessage: res.errorMessage,
             });
-            out += `var ${varName} = __require(${JSON.stringify(target)}); ${bindings}\n`;
+            out += requireCall(`var ${varName} = `, target) + `; ${bindings}\n`;
             i = stmtEnd;
             atStatementStart = true;
             continue;
@@ -1138,9 +1150,7 @@ export function transformUniversalModuleSource(
             line,
             errorMessage: res.errorMessage,
           });
-          out += `exports.__esModule = true; var ${varName} = __require(${JSON.stringify(
-            target
-          )}); exports[${JSON.stringify(nsName)}] = ${varName};\n`;
+          out += requireCall(`exports.__esModule = true; var ${varName} = `, target) + `; exports[${JSON.stringify(nsName)}] = ${varName};\n`;
           i += starNsMatch[0].length;
           atStatementStart = true;
           continue;
@@ -1169,9 +1179,7 @@ export function transformUniversalModuleSource(
             line,
             errorMessage: res.errorMessage,
           });
-          out += `exports.__esModule = true; var ${varName} = __require(${JSON.stringify(
-            target
-          )}); if (${varName} && typeof ${varName} === 'object') { Object.keys(${varName}).forEach(function(__k) { if (__k !== 'default' && __k !== '__esModule') { Object.defineProperty(exports, __k, { enumerable: true, configurable: true, get: function() { return ${varName}[__k]; } }); } }); }\n`;
+          out += requireCall(`exports.__esModule = true; var ${varName} = `, target) + `; if (${varName} && typeof ${varName} === 'object') { Object.keys(${varName}).forEach(function(__k) { if (__k !== 'default' && __k !== '__esModule') { Object.defineProperty(exports, __k, { enumerable: true, configurable: true, get: function() { return ${varName}[__k]; } }); } }); }\n`;
           i += starAllMatch[0].length;
           atStatementStart = true;
           continue;
@@ -1289,9 +1297,7 @@ export function transformUniversalModuleSource(
                 )}]; } });`;
               })
               .join(' ');
-            out += `exports.__esModule = true; var ${varName} = __require(${JSON.stringify(
-              target
-            )}); ${defines}\n`;
+            out += requireCall(`exports.__esModule = true; var ${varName} = `, target) + `; ${defines}\n`;
             imports.push({
               specifier: fromSpec,
               kind: 'reexport',
@@ -1359,7 +1365,7 @@ export function transformUniversalModuleSource(
               line,
               errorMessage: res.errorMessage,
             });
-            out += `Promise.resolve().then(function() { return __require(${JSON.stringify(target)}); })`;
+            out += requireCall(`Promise.resolve().then(function() { return `, target) + `; })`;
             i = closeEnd;
             atStatementStart = false;
             continue;
@@ -1418,8 +1424,18 @@ export function transformUniversalModuleSource(
     out += `\n${liveExports.join('\n')}\n`;
   }
 
+  let opaqueCode: string | undefined;
+  if (references.length) {
+    let offset = 0, body = '';
+    for (const ref of references) {
+      body += out.slice(offset, ref.start) + JSON.stringify(ref.id);
+      offset = ref.end;
+    }
+    opaqueCode = applyLiveNamedBindings(body + out.slice(offset), liveBindings);
+  }
   return {
     code: applyLiveNamedBindings(out, liveBindings),
+    opaqueCode,
     imports,
     diagnostics,
   };
@@ -1555,13 +1571,61 @@ function inspectOptionalWorkerUsage(
   return { usesWorkerBlob, diagnostics };
 }
 
-export function resolveModuleGraph(opts: {
+interface GraphInput {
   entryFile: string;
   additionalEntries?: readonly string[];
   files: readonly GameModuleFile[];
   allowBundledPackages?: boolean;
   isHtmlEntry?: boolean;
-}): ResolvedModuleGraph {
+}
+
+// Share immutable compiler data only. Never retain documents, asset bytes,
+// host ports or launch tokens. File order determines opaque module IDs.
+const analyses = new Map<string, {graph: ResolvedModuleGraph; size:number}>();
+const outputs = new WeakMap<ResolvedModuleGraph, Map<string, TransformedJsModule>>();
+const maxCacheChars = 4 * 1024 * 1024;
+let cachedChars = 0;
+
+export function compiledSource(graph: ResolvedModuleGraph, path: string, opaque=false) {
+  const file = outputs.get(graph)?.get(path);
+  if (!file) return undefined;
+  return opaque ? file.opaqueCode ?? file.code : file.code;
+}
+
+function freezeAnalysis(value: unknown) {
+  if (!value || typeof value !== 'object' || Object.isFrozen(value)) return;
+  for (const item of Object.values(value)) freezeAnalysis(item);
+  Object.freeze(value);
+}
+
+export function resolveModuleGraph(opts: GraphInput): ResolvedModuleGraph {
+  const key = JSON.stringify([opts.entryFile, opts.additionalEntries ?? [], opts.allowBundledPackages ?? true,
+    !!opts.isHtmlEntry, opts.files.map(f => [f.path, f.content])]);
+  const cached = analyses.get(key);
+  if (cached) {
+    analyses.delete(key);
+    analyses.set(key, cached);
+    return cached.graph;
+  }
+  const files = new Map<string, TransformedJsModule>();
+  const ids = new Map(opts.files.map((file,i) => [file.path, 'm'+i]));
+  const graph = analyzeGraph(opts, files, ids);
+  freezeAnalysis(graph);
+  outputs.set(graph, files);
+  const size = key.length + [...files.values()].reduce((n,f) => n + f.code.length + (f.opaqueCode?.length ?? 0), 0);
+  if (size <= maxCacheChars) {
+    while (analyses.size >= 16 || cachedChars + size > maxCacheChars) {
+      const first = analyses.keys().next().value!;
+      cachedChars -= analyses.get(first)!.size;
+      analyses.delete(first);
+    }
+    cachedChars += size;
+    analyses.set(key, {graph,size});
+  }
+  return graph;
+}
+
+function analyzeGraph(opts: GraphInput, files: Map<string, TransformedJsModule>, ids: Map<string,string>): ResolvedModuleGraph {
   const diagnostics: ModuleGraphDiagnostic[] = [];
   const lowerSeen = new Map<string, string>();
   const availablePaths = new Set<string>();
@@ -1587,9 +1651,9 @@ export function resolveModuleGraph(opts: {
   const detectedPackages = new Map<string, RegisteredPackageEntry>();
   const builtinIdsSet = new Set<string>();
   let sdkImports: Set<string> | undefined = new Set();
-  let compactPlayCanvas = true;
+  let playCanvasImports: Set<string> | undefined = new Set();
   const requiredBundleIdsSet = new Set<PackageBundleId>();
-  let requiresWorkerBlob = false;
+  const workerFiles = new Set<string>();
 
   for (const file of opts.files) {
     if (!file.path.toLowerCase().endsWith('.js')) {
@@ -1600,48 +1664,14 @@ export function resolveModuleGraph(opts: {
       availablePaths,
       allowBundledPackages: opts.allowBundledPackages ?? true,
       isHtmlEntry: opts.isHtmlEntry,
-    });
+    }, undefined, ids);
+    files.set(file.path, transformed);
     diagnostics.push(...transformed.diagnostics);
     const workerCheck = inspectOptionalWorkerUsage(file.content, file.path);
     diagnostics.push(...workerCheck.diagnostics);
-    if (workerCheck.usesWorkerBlob) {
-      requiresWorkerBlob = true;
-    }
+    if (workerCheck.usesWorkerBlob) workerFiles.add(file.path);
     const deps: string[] = [];
     for (const imp of transformed.imports) {
-      if (sdkImports && imp.resolvedPath === UNIVERSAL_SDK_BUILTIN_ID && imp.kind !== 'side_effect') {
-        // Namespace, wildcard re-export, default and dynamic access can read
-        // any property. Never infer helper names from arbitrary game text.
-        if (!imp.namedImports) sdkImports = undefined;
-        else for (const name of imp.namedImports) sdkImports.add(name);
-      }
-      if (imp.resolvedPath && imp.resolvedPath.startsWith('__builtin:')) {
-        builtinIdsSet.add(imp.resolvedPath);
-      }
-      if (imp.requiredBundleIds) {
-        for (const bid of imp.requiredBundleIds) {
-          requiredBundleIdsSet.add(bid);
-        }
-      }
-      if (imp.packageName && imp.resolvedPath && imp.resolvedPath.startsWith('__builtin:')) {
-        const pkg = getRegisteredPackage(imp.packageName);
-        if (pkg) {
-          // Namespace, default, wildcard and dynamic access need the full
-          // namespace. A single extension anywhere in the graph also wins.
-          if (compactPlayCanvas && pkg.name === 'playcanvas' && imp.kind !== 'side_effect' &&
-              !imp.namedImports?.every(name => pkg.exportMap['.'].includes(name))) {
-            compactPlayCanvas = false;
-          }
-          detectedPackages.set(pkg.name, pkg);
-          for (const peerName of pkg.peerDependencies) {
-            const peer = getRegisteredPackage(peerName);
-            if (peer) {
-              detectedPackages.set(peer.name, peer);
-              if (peer.bundleId) requiredBundleIdsSet.add(peer.bundleId);
-            }
-          }
-        }
-      }
       if (imp.resolvedPath && !imp.resolvedPath.startsWith('__builtin:') && !deps.includes(imp.resolvedPath)) {
         deps.push(imp.resolvedPath);
       }
@@ -1683,10 +1713,56 @@ export function resolveModuleGraph(opts: {
     }
   }
 
+  // Validate the whole workspace, but ship only code reachable from an
+  // entry point. A spare example must not expand the package or its CSP.
+  let requiresWorkerBlob = reachableFiles.some(path => workerFiles.has(path));
+  for (const path of reachableFiles) {
+    for (const imp of files.get(path)?.imports ?? []) {
+      if (imp.resolvedPath===UNIVERSAL_SDK_BUILTIN_ID) {
+        if (imp.namedImports?.includes('loadKtx2')) requiredBundleIdsSet.add('basis');
+        if (imp.namedImports?.includes('createWorker')) requiresWorkerBlob=true;
+      }
+      if (sdkImports && imp.resolvedPath === UNIVERSAL_SDK_BUILTIN_ID && imp.kind !== 'side_effect') {
+        // Namespace, wildcard re-export, default and dynamic access can read
+        // any property. Never infer helper names from arbitrary game text.
+        if (!imp.namedImports) sdkImports = undefined;
+        else for (const name of imp.namedImports) sdkImports.add(name);
+      }
+      if (imp.resolvedPath && imp.resolvedPath.startsWith('__builtin:')) {
+        builtinIdsSet.add(imp.resolvedPath);
+      }
+      if (imp.requiredBundleIds) {
+        for (const bid of imp.requiredBundleIds) {
+          requiredBundleIdsSet.add(bid);
+        }
+      }
+      if (imp.packageName && imp.resolvedPath && imp.resolvedPath.startsWith('__builtin:')) {
+        const pkg = getRegisteredPackage(imp.packageName);
+        if (pkg) {
+          if (pkg.name==='playcanvas' && imp.kind!=='side_effect') {
+            if (!imp.namedImports) playCanvasImports=undefined;
+            else for (const name of imp.namedImports) {
+              playCanvasImports?.add(name);
+              if (name==='AmmoPhysicsWorld') requiredBundleIdsSet.add('ammo');
+            }
+          }
+          detectedPackages.set(pkg.name, pkg);
+          for (const peerName of pkg.peerDependencies) {
+            const peer = getRegisteredPackage(peerName);
+            if (peer) {
+              detectedPackages.set(peer.name, peer);
+              if (peer.bundleId) requiredBundleIdsSet.add(peer.bundleId);
+            }
+          }
+        }
+      }
+    }
+  }
+
   const packages = Array.from(detectedPackages.values()).sort((a, b) => a.name.localeCompare(b.name));
   const builtinIds = Array.from(builtinIdsSet).sort();
   const requiredBundleIds = Array.from(requiredBundleIdsSet).sort();
-  const requiresWasm = packages.some((p) => p.runtimeNeeds.includes('wasm'));
+  const requiresWasm = requiredBundleIdsSet.has('basis') || packages.some((p) => p.runtimeNeeds.includes('wasm'));
   const lock = createPackageDependencyLock(opts.entryFile, reachableFiles, packages, opts.files);
 
   return {
@@ -1697,7 +1773,7 @@ export function resolveModuleGraph(opts: {
     packages,
     builtinIds,
     sdkImports: sdkImports && [...sdkImports],
-    compactPlayCanvas: compactPlayCanvas && detectedPackages.has('playcanvas'),
+    playCanvasImports: playCanvasImports && [...playCanvasImports],
     requiredBundleIds,
     requiresWasm,
     requiresWorkerBlob,

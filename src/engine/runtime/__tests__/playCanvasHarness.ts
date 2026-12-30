@@ -12,7 +12,6 @@ export function loadGuestSdkInMockEnv(overrides: {
   clockRead?: () => void;
   telemetry?: boolean;
   launch?: string;
-  bridgeOnly?: boolean;
   observer?: unknown;
   assetSource?: string;
   mapType?: MapConstructor;
@@ -111,11 +110,11 @@ export function loadGuestSdkInMockEnv(overrides: {
     `
     const globalThis = window;
     if (Worker) globalThis.Worker = Worker;
-    ${buildGuestCleanupHostScript()}
+    ${buildGuestCleanupHostScript(true)}
     ${overrides.assetSource || ''}
     if (globalThis.Worker) Worker = globalThis.Worker;
     const mod = { exports: {} };
-    const factory = ${buildGuestSdkFactoryCode(overrides.bridgeOnly)};
+    const factory = ${buildGuestSdkFactoryCode()};
     const bindPlayCanvas=factory(mod);
     return { bindPlayCanvas, sdk: mod.exports, runCleanups: runRegisteredSdkCleanups, cleanupCount:()=>__sdkCleanups.size, Worker: globalThis.Worker };
     `
@@ -216,6 +215,7 @@ export function performanceApp(env=loadGuestSdkInMockEnv({launch:'sv-game:defaul
   const pc=env.bindPlayCanvas({AppBase:App, RESOLUTION_AUTO:'auto', RESOLUTION_FIXED:'fixed',
     SHADOWUPDATE_NONE:0, SHADOWUPDATE_THISFRAME:1, SHADOWUPDATE_REALTIME:2});
   const app:App=new pc.AppBase();
+  env.sdk.registerPlayCanvasApp(app);
   app.fire('start');
   return {...env,app,device,profiler};
 }
@@ -227,7 +227,7 @@ export function nativeAppTest(assetSource='',deviceType:'webgl2'|'webgpu'='webgl
   const device=new PlayCanvas.NullGraphicsDevice();
   Object.defineProperty(device,'deviceType',{value:deviceType});
   device.disableParticleSystem=false;
-  const create=(options={})=>env.sdk.createPlayCanvasApp(pc,device.canvas,
+  const create=(options={})=>env.sdk.createPlayCanvasApp(device.canvas,
     {graphicsDevice:device,...options}) as PlayCanvas.AppBase;
   return {...env,pc,device,create};
 }

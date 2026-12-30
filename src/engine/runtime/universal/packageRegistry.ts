@@ -1,4 +1,4 @@
-import { COMPACT_PLAYCANVAS_EXPORTS } from '../playCanvasPackage.js';
+import { PLAYCANVAS_GUIDE_EXPORTS } from '../playCanvasPackage.js';
 import { PLAYCANVAS_BUILTIN_ID } from '../localEngineBundle';
 import {
   LOCAL_PLAYCANVAS_PATH,
@@ -72,17 +72,17 @@ export const LOCAL_PACKAGE_REGISTRY: Readonly<Record<string, RegisteredPackageEn
     transport: 'bundled_asset',
     assetPath: LOCAL_PLAYCANVAS_PATH,
     integrityScheme: 'versioned-surface-lock',
-    exportMap: Object.freeze({ '.': COMPACT_PLAYCANVAS_EXPORTS }),
+    exportMap: Object.freeze({ '.': PLAYCANVAS_GUIDE_EXPORTS }),
     browserConditions: Object.freeze(['browser', 'import', 'module', 'default']),
     peerDependencies: Object.freeze([]),
     transitiveDependencies: Object.freeze([]),
     runtimeNeeds: Object.freeze(['webgl2', 'webgpu-optional']),
     workerSupport: 'main_thread_only',
     webgpuSupport: 'conditional',
-    compressedTextureSupport: Object.freeze(['dds-dxt1', 'dds-dxt3', 'dds-dxt5']),
+    compressedTextureSupport: Object.freeze(['dds-dxt1', 'dds-dxt3', 'dds-dxt5', 'ktx2-basis']),
     limitations: Object.freeze([
-      'Use createGraphicsDevice(canvas, {deviceTypes:[DEVICETYPE_WEBGPU,DEVICETYPE_WEBGL2]}) for compatible scenes, then pass the device to createPlayCanvasApp(canvas, {graphicsDevice, profile}) from studyverse/sdk. Prefer named imports for a smaller engine. Check deviceType before starting.',
-      'Use built-in materials or native WGSL for WebGPU. Runtime shader translators, remote scripts, Ammo and external decoders are not bundled.',
+      'Use createGraphicsDevice(canvas, {deviceTypes:[DEVICETYPE_WEBGPU,DEVICETYPE_WEBGL2]}) for compatible scenes, then pass the device to createPlayCanvasApp(canvas, {graphicsDevice, profile}) from studyverse/sdk. Use named imports for automatic offline packaging. Check deviceType before starting.',
+      'Use built-in materials or native WGSL for WebGPU. Import AmmoPhysicsWorld by name to include the optional offline physics backend. Remote scripts and runtime shader translators are unavailable.',
       'Use a CSS-sized canvas. Let observeViewport manage resolution when setting pixel limits. Otherwise use setCanvasResolution(RESOLUTION_AUTO) for automatic sizing. Call app.destroy() on disposal.',
     ]),
     compatibleWithHtmlEntry: false,
@@ -189,8 +189,8 @@ export function resolvePackageSpecifier(
     return {
       ok: false, pkg: null, subpath: null, builtinId: null, requiredBundleIds: [],
       reason: trimmed.startsWith('@studyverse/decoders')
-        ? 'The decoder package was retired. Export uncompressed GLB models and raster or DDS textures for PlayCanvas before importing.'
-        : 'This physics package was retired. Use PlayCanvas bounds and fixed-step movement for collisions.',
+        ? 'The decoder package was retired. Import a supported PlayCanvas GLB through the editor. Use loadKtx2 from studyverse/sdk for Basis Universal textures.'
+        : 'This physics package was retired. Use PlayCanvas bounds or import AmmoPhysicsWorld by name for rigid bodies.',
     };
   }
 

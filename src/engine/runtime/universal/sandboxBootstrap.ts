@@ -1,7 +1,6 @@
 import { engineFactoryPrefix, PLAYCANVAS_BUILTIN_ID } from '../localEngineBundle';
 import { workloadFields } from '../workloadMetrics';
 import { buildSandboxCspPolicy, SANDBOX_CSP_POLICY, type SandboxCspOptions } from '../sandboxPolicy';
-import { createGuestSdkModuleFactoryProperty } from './guestSdkSource';
 
 export const SANDBOX_DOCUMENT_PREFIX = `<!doctype html>\n<html><head><meta http-equiv="Content-Security-Policy" content="${SANDBOX_CSP_POLICY}">`;
 
@@ -18,11 +17,21 @@ export function fitsGuestDocumentBudget(html: string, packaged: boolean): boolea
 // The fixed compiler header selects only a byte budget. Never execute the
 // imported host or give the guest additional permissions based on this tag.
 export function isStandaloneGuestDocument(html: unknown): html is string {
-  if (typeof html !== 'string' || !html.startsWith(SANDBOX_DOCUMENT_PREFIX) ||
-      !html.endsWith('</script></body></html>')) return false;
-  const packaged = html.startsWith(PLAYCANVAS_HEADER, SANDBOX_DOCUMENT_PREFIX.length);
+  if (typeof html !== 'string' || !html.endsWith('</script></body></html>')) return false;
+  const prefix = html.startsWith(SANDBOX_DOCUMENT_PREFIX) ? SANDBOX_DOCUMENT_PREFIX :
+    buildSandboxDocumentPrefix({allowWasm:true});
+  if (!html.startsWith(prefix)) return false;
+  const packaged = html.startsWith(PLAYCANVAS_HEADER, prefix.length);
+  if (prefix!==SANDBOX_DOCUMENT_PREFIX && (!packaged || !html.includes(engineFactoryPrefix('__builtin:basis')))) return false;
   return fitsGuestDocumentBudget(html, packaged) &&
     (!packaged || html.includes(PLAYCANVAS_FACTORY));
+}
+
+// A srcdoc also inherits its parent CSP. Keep the player shell in sync
+// with the exact compiler-generated WASM policy, without allowing JS eval.
+export function standaloneHostPolicy(guest:string) {
+  const policy=buildSandboxCspPolicy({allowWasm:true});
+  return guest.startsWith(buildSandboxDocumentPrefix({allowWasm:true})) ? policy : SANDBOX_CSP_POLICY;
 }
 
 export function buildSandboxDocumentPrefix(cspOptions?: SandboxCspOptions): string {
@@ -68,12 +77,9 @@ export function buildGuestConsoleCaptureScript(consoleEventType: string, sendCal
 
 export function buildGuestModuleLoaderScript(
   moduleFactories: readonly string[],
-  unavailableErrorMessage = 'Game module unavailable.',
-  includeSdk = true
+  unavailableErrorMessage = 'Game module unavailable.'
 ): string {
-  const allFactories = includeSdk
-    ? [...moduleFactories.filter(Boolean), createGuestSdkModuleFactoryProperty()]
-    : moduleFactories.filter(Boolean);
+  const allFactories = moduleFactories.filter(Boolean);
   return `const modules = {${allFactories.join(',\n')}}, cache = Object.create(null);
   function load(id) {
     if (Object.hasOwn(cache, id)) return cache[id].exports;
@@ -84,13 +90,7 @@ export function buildGuestModuleLoaderScript(
   }`;
 }
 
-export function buildGuestCleanupHostScript(): string {
-  return `const __sdkCleanups = new Set();
-  window.__STUDYVERSE_REGISTER_CLEANUP__ = fn => {
-    if (typeof fn !== 'function') return;
-    __sdkCleanups.add(fn);
-    return () => __sdkCleanups.delete(fn);
-  };
+const TRACKED_WORKERS=`
   // SDK and direct Blob workers share one termination path. Only an SDK
   // source string gives the sandbox ownership of the constructed URL.
   const __createTrackedWorker=(()=>{
@@ -122,6 +122,16 @@ export function buildGuestCleanupHostScript(): string {
     }
     return create;
   })();
+`;
+
+export function buildGuestCleanupHostScript(workers:boolean): string {
+  return `const __sdkCleanups = new Set();
+  window.__STUDYVERSE_REGISTER_CLEANUP__ = fn => {
+    if (typeof fn !== 'function') return;
+    __sdkCleanups.add(fn);
+    return () => __sdkCleanups.delete(fn);
+  };
+  ${workers ? TRACKED_WORKERS : ''}
   function runRegisteredSdkCleanups() {
     const pending = Array.from(__sdkCleanups).reverse();
     __sdkCleanups.clear();

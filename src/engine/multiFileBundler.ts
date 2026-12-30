@@ -8,6 +8,7 @@ import type {
 import type { LocalEngineBundle } from './runtime/localEngineBundle';
 import {
   emitPlayCanvasModuleFactory,
+  emitBasisFactory,
   type PackageBundleId,
 } from './runtime/localPackageBundles';
 import { findHtmlEntry, parseLocalHtmlEntry } from './localHtmlEntry';
@@ -30,6 +31,7 @@ import {
 } from './runtime/universal/packageRegistry';
 import {
   resolveModuleGraph,
+  compiledSource,
   resolveSafeRelativeModulePath,
   transformUniversalModuleSource,
   type PackageDependencyLock,
@@ -314,6 +316,17 @@ export function transformModuleImportsAndExports(
 /* STATIC DIAGNOSTICS / PROBLEMS CHECKER                                      */
 /* -------------------------------------------------------------------------- */
 
+const checkedScripts = new WeakMap<ResolvedModuleGraph, Set<string>>();
+function validateSyntax(graph: ResolvedModuleGraph, path: string, source: string, paths: Set<string>, html: boolean, packages: boolean) {
+  let checked = checkedScripts.get(graph);
+  if (!checked) checkedScripts.set(graph, checked = new Set());
+  if (checked.has(path)) return;
+  const code = compiledSource(graph, path) ??
+    transformModuleImportsAndExports(source,path,paths,undefined,html,packages && !html).code;
+  new Function('module', 'exports', '__require', code);
+  checked.add(path);
+}
+
 export function validateProjectFiles(
   framework: GameFrameworkId,
   files: GameModuleFile[],
@@ -344,7 +357,7 @@ export function validateProjectFiles(
     const norm = normalizeFilePath(file.path);
     const key = norm.toLowerCase();
     const prev = lowerSeen.get(key);
-    if (prev && prev !== norm) {
+    if (prev !== undefined) {
       diagnostics.push({
         filePath: norm,
         severity: 'error',
@@ -373,6 +386,12 @@ export function validateProjectFiles(
     try{parseLocalHtmlEntry(normalizedEntry,files.map(f=>({...f,path:normalizeFilePath(f.path)})));}
     catch(e){diagnostics.push({filePath:normalizedEntry,severity:'error',message:e instanceof Error?e.message:String(e)});}
   }
+  const graph = resolveModuleGraph({
+    entryFile: normalizedEntry,
+    files: files.map(f => ({path: normalizeFilePath(f.path), content:f.content})),
+    allowBundledPackages: allowBundledPackages && !isHtmlEntry,
+    isHtmlEntry,
+  });
   for (const file of files) {
     const path = normalizeFilePath(file.path);
     if (path.toLowerCase().endsWith('.jsx')) {
@@ -417,25 +436,8 @@ export function validateProjectFiles(
       continue;
     }
 
-    const transformed = transformModuleImportsAndExports(
-      file.content,
-      path,
-      availablePaths,
-      undefined,
-      isHtmlEntry,
-      allowBundledPackages && !isHtmlEntry
-    );
-    for (const missing of transformed.unresolvedImports) {
-      diagnostics.push({
-        filePath: path,
-        severity: 'error',
-        line: missing.line,
-        message: missing.message ?? `Cannot find module "${missing.specifier}" (line ${missing.line}).`,
-      });
-    }
-
     try {
-      new Function('module', 'exports', '__require', transformed.code);
+      validateSyntax(graph, path, file.content, availablePaths, isHtmlEntry, allowBundledPackages);
     } catch (err) {
       diagnostics.push({
         filePath: path,
@@ -446,12 +448,6 @@ export function validateProjectFiles(
   }
 
   if (availablePaths.has(normalizedEntry) && files.some((f) => isScriptFile(normalizeFilePath(f.path)))) {
-    const graph = resolveModuleGraph({
-      entryFile: normalizedEntry,
-      files: files.map((f) => ({ path: normalizeFilePath(f.path), content: f.content })),
-      allowBundledPackages,
-      isHtmlEntry,
-    });
     const seen = new Set(
       diagnostics.map((d) => `${d.filePath}::${d.line ?? 0}::${d.message}`)
     );
@@ -594,10 +590,12 @@ export function compileMultiFileRuntime(opts: {
   const cssMap: Record<string, string> = {};
   const moduleFactories: string[] = [];
 
+  const reachable = new Set(resolvedGraph.reachableFiles);
   const orderedFiles=html?[...html.styles.map(p=>project.files.find(f=>f.path===p)!),...project.files.filter(f=>!html.styles.includes(f.path))]:project.files;
   for (const file of orderedFiles) {
     const lang = getFileLanguage(file.path);
-    if(lang==='html')continue;
+    // CSS is applied globally even without an explicit import.
+    if (lang==='html' || (lang!=='css' && !reachable.has(file.path))) continue;
     const moduleId = idMap.get(file.path) ?? file.path;
     const keyLiteral = JSON.stringify(moduleId);
 
@@ -637,30 +635,31 @@ export function compileMultiFileRuntime(opts: {
       continue;
     }
 
-    const transformed = transformModuleImportsAndExports(
+    const code = compiledSource(resolvedGraph,file.path,opaqueModuleIds) ?? transformModuleImportsAndExports(
       file.content,
       file.path,
       availablePaths,
       opaqueModuleIds ? idMap : undefined,
       htmlEntry,
       true
-    );
+    ).code;
     const entryAutoExport =
       file.path === project.entryFile
         ? `\nif (!exports.default && !exports.renderGame && typeof renderGame === 'function') exports.renderGame = renderGame;`
         : '';
 
-    const body='\nvar require = __require;\n'+transformed.code+entryAutoExport+'\n';
+    const body='\nvar require = __require;\n'+code+entryAutoExport+'\n';
     // Only user module bodies, never the trusted runtime or bundled libraries.
     const optimized=(opts.codeOptimizer?.javascript(body)??body).replace(/<\/script>/gi,'<\\/script>');
     moduleFactories.push(`${keyLiteral}: function(module, exports, __require) {${optimized}}`);
   }
 
   const includeSdk = resolvedGraph.builtinIds.includes(UNIVERSAL_SDK_BUILTIN_ID);
-  const engineFactory = emitPlayCanvasModuleFactory(mergedBundles, resolvedGraph.compactPlayCanvas);
-  if (includeSdk || engineFactory) {
-    moduleFactories.push(createGuestSdkModuleFactoryProperty(!includeSdk, resolvedGraph.sdkImports, engineFactory));
-  }
+  if (resolvedGraph.requiredBundleIds.includes("basis")) moduleFactories.push(emitBasisFactory(mergedBundles));
+  const engineFactory = emitPlayCanvasModuleFactory(mergedBundles, resolvedGraph, includeSdk);
+  if (includeSdk) {
+    moduleFactories.push(createGuestSdkModuleFactoryProperty(resolvedGraph.sdkImports, engineFactory));
+  } else if (engineFactory) moduleFactories.push(engineFactory);
 
   const beforeEntry=html?`\n__container.style.display='contents';\n__container.innerHTML=${JSON.stringify(html.body).replace(/</g,'\\u003c')};\nvar __moduleItem=Object.assign({},__item,{id:typeof __item.id==='string'&&__item.id?__item.id:'offline-study-item'});\nwindow.GameSDK={module:Object.freeze({getItem:async function(){return __moduleItem;},submitAnswer:async function(proposal){if(__submitted)throw new Error('Answer already submitted.');var decode=(${LOCAL_HTML_PROPOSAL_DECODER});ctx.submit(decode(__moduleItem,proposal));return {ok:true};},exitToStandard:async function(){if(window.parent!==window)window.parent.postMessage({type:'STUDYVERSE_EXIT',token:__token},'*');else window.location.reload();}})};\n`:'';
   const mountCode =
@@ -695,7 +694,7 @@ export function compileMultiFileRuntime(opts: {
     // a declared WASM asset explicitly uses the background computation helper.
     requiresWorkerBlob: resolvedGraph.requiresWorkerBlob ||
       (hasWasmAsset(opts.assetManifest) && project.files.some(file =>
-        file.path.endsWith('.js') && /\bStudyVerseAssets\s*\.\s*(?:runWasm|createPhysicsWorker|createPhysicsPool)\s*\(/.test(file.content))),
+        reachable.has(file.path) && file.path.endsWith('.js') && /\bStudyVerseAssets\s*\.\s*(?:runWasm|createPhysicsWorker|createPhysicsPool)\s*\(/.test(file.content))),
   };
 }
 
@@ -774,8 +773,9 @@ ${cssTags.join('\n')}
     diagnosticEventType: 'STUDYVERSE_GRAPHICS_DIAGNOSTIC',
     policy: { ...buildAdvisoryRuntimePolicy(), ...(opts.runtimePolicy ?? {}) },
   })}
-  ${buildGuestCleanupHostScript()}
+  ${buildGuestCleanupHostScript(compiled.requiresWorkerBlob)}
   ${buildGuestAssetRuntimeScript({
+    basis: compiled.resolvedGraph.requiredBundleIds.includes('basis'),
     tokenExpr: '__token',
     manifest: opts.assetManifest,
   })}

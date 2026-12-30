@@ -363,9 +363,6 @@ export function LiveTestWindow({
               {sessionCompatibility.allowedEncounterModes.includes('mastery') && (
                 <option value="mastery">Continuous Mastery</option>
               )}
-              {sessionCompatibility.allowedEncounterModes.includes('standard') && (
-                <option value="standard">Normal (legacy compatible)</option>
-              )}
             </select>
           </label>
 

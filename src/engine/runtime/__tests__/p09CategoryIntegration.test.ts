@@ -140,7 +140,7 @@ test('P09.01: Standard Study uses shared SDK, scoped assets, CSP, unhandledrejec
   assert.equal(doc.includes('__builtin:studyverse/sdk'), true);
   assert.equal(doc.includes('StudyVerseAssets'), true);
   assert.equal(doc.includes('unhandledrejection'), true);
-  assert.equal(doc.includes('__createTrackedWorker'), true);
+  assert.equal(doc.includes('__createTrackedWorker'), false);
   assert.equal(doc.includes('correct_choice_id'), false); // answer key stripped from guest
 
   const fakeWin = {};
@@ -204,7 +204,7 @@ test('P09.02 & P09.03: Study Session preserves token slot, revision gating, and 
   assert.equal(sessionDoc.includes('const token="tok-sess-1",version='+SESSION_PROTOCOL_VERSION+','), true);
   assert.equal(sessionDoc.includes('__builtin:studyverse/sdk'), true);
   assert.equal(sessionDoc.includes('StudyVerseAssets'), true);
-  assert.equal(sessionDoc.includes('__createTrackedWorker'), true);
+  assert.equal(sessionDoc.includes('__createTrackedWorker'), false);
 
   // Existing Vanilla WebGL2 / native session game without studyverse/sdk still builds without changes
   const vanillaSessionDoc = buildSessionSandboxDocument(
@@ -478,7 +478,7 @@ test('Standalone PlayCanvas exports round-trip bundled guests and inline texture
   };
   t.mock.method(globalThis,'fetch',async (url:string)=>{
     if (url===LOCAL_PLAYCANVAS_PATH)
-      return new Response('/*'+'x'.repeat(2*mib)+'*/var StudyVersePlayCanvasModule={};');
+      return new Response('/*'+'x'.repeat(2*mib)+'*/var StudyVersePlayCanvasModule={"entries":{},"chunks":{}}');
     assert.ok(Object.hasOwn(hosts,url));
     return new Response('/* test host */var '+hosts[url]+'={};');
   });
@@ -523,7 +523,7 @@ test('Standalone PlayCanvas exports round-trip bundled guests and inline texture
 test('Standard Study shares scoped PNGs in Live Test, saved practice and PlayCanvas HTML',async t=>{
   t.mock.method(globalThis,'fetch',async(url:string)=>{
     assert.equal(url,LOCAL_PLAYCANVAS_PATH);
-    return new Response('/*'+'x'.repeat(2*1024**2)+'*/var StudyVersePlayCanvasModule={};');
+    return new Response('/*'+'x'.repeat(2*1024**2)+'*/var StudyVersePlayCanvasModule={"entries":{},"chunks":{}}');
   });
   const sourceCode="import * as pc from 'playcanvas';\nexport function renderGame(ctx){ctx.container.textContent=typeof pc.Entity;}";
   const files=[{path:'main.js',content:sourceCode}];

@@ -92,13 +92,13 @@ export function createLocalEngineCapability<V extends string>(config: EngineConf
     return bundle.script;
   }
 
-  function factory(bundle: LocalEngineBundle<V>) {
-    const exported = config.moduleId === PLAYCANVAS_BUILTIN_ID
+  function factory(bundle: LocalEngineBundle<V>, managed = true, select?: (script:string)=>string) {
+    const exported = managed && config.moduleId === PLAYCANVAS_BUILTIN_ID
       ? `(__require("__builtin:studyverse/sdk"),__connectPlayCanvas(${config.globalName}))`
       : config.globalName;
     return (
       engineFactoryPrefix(config.moduleId) +
-      scriptFor(bundle) +
+      (select ? select(scriptFor(bundle)) : scriptFor(bundle)) +
       '\nmodule.exports=Object.freeze(' +
       exported +
       ');\n}'

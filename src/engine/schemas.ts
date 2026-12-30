@@ -279,7 +279,7 @@ export const SessionEncounterOptionSchema = z.enum(['standard', 'completion', 'm
 
 export const SessionRequirementsSchema = z
   .object({
-    progressionPolicy: z.enum(['any', 'continuous_only']),
+    progressionPolicy: z.literal('continuous_only'),
     allowedEncounterModes: z.array(SessionEncounterOptionSchema).min(1),
     defaultEncounterMode: SessionEncounterOptionSchema,
     requiredCheckMode: z.literal('after_answering').optional(),
@@ -298,32 +298,11 @@ export const SessionRequirementsSchema = z
         message: 'session_requirements.defaultEncounterMode must be included in allowedEncounterModes.',
       });
     }
-    if (req.progressionPolicy === 'continuous_only') {
-      if (req.allowedEncounterModes.includes('standard')) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: 'Continuous-only session requirements cannot allow "standard" progression.',
-        });
-      }
-      if (req.requiredCheckMode !== 'after_answering') {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: 'Continuous-only session requirements must require "after_answering" checking.',
-        });
-      }
-    } else {
-      if (!req.allowedEncounterModes.includes('standard')) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: 'Any-mode session requirements must allow "standard" progression.',
-        });
-      }
-      if (req.requiredCheckMode !== undefined) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: 'Only continuous-only session modules may enforce requiredCheckMode.',
-        });
-      }
+    if (req.allowedEncounterModes.includes('standard') || req.requiredCheckMode !== 'after_answering') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Session games require continuous progression with checking after each answer.',
+      });
     }
   });
 

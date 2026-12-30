@@ -43,7 +43,7 @@ export const PREWARM_SOURCE = String.raw`
         typeof app.precompile!=='function' || app.frameRequestId==null || app.xr?.active ||
         app.graphicsDevice.contextLost || pageHidden || memoryPressure || memoryStopped) return false;
     try {
-      const cameras=appBindings.get(app)?.directCameras;
+      const cameras=bindingFor(app)?.directCameras;
       if (cameras) for (const sync of cameras) sync();
       await app.precompile({frustumCulling:options?.frustumCulling===true});
       return !!app.graphicsDevice && !app.graphicsDevice.contextLost && !memoryPressure && !memoryStopped;

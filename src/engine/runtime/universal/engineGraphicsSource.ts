@@ -2,8 +2,7 @@
 // SDK instance. Never replace browser scheduling, canvas or WebGL prototypes.
 
 export const ENGINE_GRAPHICS_SOURCE = String.raw`
-  var engineBindings = new Set(), automaticGraphics = true;
-  const appBindings = new WeakMap();
+  let activeBinding=null, automaticGraphics=true;
   // One browser visibility snapshot per guest. A tab switch or a cached
   // page restore resets each application's clocks together, even with
   // several loops. Input, simulation and rendering read only the snapshot.
@@ -14,7 +13,8 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     pageHidden=readHidden();
     if (pageHidden) sweepMemory(true);
     else if (!gameplayPaused) for (const resume of backgroundObservers) resume();
-    for (const binding of engineBindings) {
+    if (activeBinding) {
+      const binding=activeBinding;
       binding.syncLoop();
       yieldResolution(binding);
     }
@@ -30,16 +30,12 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
   const backgroundObservers=new Set();
   let gameplayPaused=false;
   function syncBackground(){
-    let idle=engineBindings.size>0;
-    for (const binding of engineBindings) {
-      if (!binding.idle) {idle=false;break;}
-    }
-    gameplayPaused=hostPaused || idle;
+    gameplayPaused=hostPaused || !!activeBinding?.idle;
     if (typeof __syncAssetTurns==='function') __syncAssetTurns(gameplayPaused);
     if (!gameplayPaused) for (const resume of backgroundObservers) resume();
   }
   function soleApp() {
-    return engineBindings.size === 1 ? engineBindings.values().next().value.app : null;
+    return activeBinding?.app;
   }
   function setAutomaticGraphics(enabled) {
     if (typeof enabled !== 'boolean') throw Error('Expected a graphics preference.');
@@ -47,7 +43,8 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     automaticGraphics = enabled;
     if (changed) {
       resetAdaptation();
-      for (const binding of engineBindings) {
+      if (activeBinding) {
+      const binding=activeBinding;
         binding.syncSampling();
         binding.syncPresentation();
         binding.syncShadows?.();
@@ -58,10 +55,11 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
   }
   function graphicsCapabilities() {
     var fps = adaptiveLoops > 0, resolution = false;
-    if (automaticGraphics) engineBindings.forEach(function(binding) {
+    if (automaticGraphics && activeBinding) {
+      const binding=activeBinding;
       fps = fps || binding.usesLoop();
       resolution = resolution || binding.canResize() && (binding.sceneScale() || binding.resolution);
-    });
+    }
     return {fps:!!fps, resolution:!!resolution};
   }
 
@@ -98,33 +96,35 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
   }
   // Only a device still waiting for an application belongs to the factory.
   // PlayCanvas can defer application destruction until the end of its tick.
-  const devices=new Map();
+  const pendingDevices=new Set();
   let graphicsClosed=false;
-  function trackDevice(device,owner=null) {
+  function trackDevice(device) {
     if (device && typeof device.once==='function') {
-      const fresh=!devices.has(device);
-      devices.set(device,owner);
+      const fresh=!pendingDevices.has(device);
+      pendingDevices.add(device);
       if (fresh) {
-        device.once('destroy',()=>devices.delete(device));
+        device.once('destroy',()=>pendingDevices.delete(device));
         if (hostTelemetry) emitSdkDiagnostic({code:'unknown_error',stage:'init',severity:'info',
           rendererKind:device.deviceType,rendererSupport:'supported'});
       }
     }
     return device;
   }
-  function factoryDevice(device,pc) {
+  function factoryDevice(device) {
     if (graphicsClosed) {
       device.destroy();
       throw Error('The session has ended.');
     }
-    if (!devices.has(device)) trackDevice(device,pc);
+    trackDevice(device);
     return device;
   }
   function playCanvasDevice(target) {
     var explicit=target?.graphicsDevice || target;
     if (explicit?.deviceType==='webgpu' || explicit?.deviceType==='webgl2') return explicit;
     var canvas=target?.canvas || target;
-    for (const device of devices.keys()) if (!canvas || device.canvas===canvas) return device;
+    const current=activeBinding?.app.graphicsDevice;
+    if (current && (!canvas || current.canvas===canvas)) return current;
+    for (const device of pendingDevices) if (!canvas || device.canvas===canvas) return device;
     return null;
   }
   function gpuFrameTime(app) {
@@ -135,7 +135,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
   function engineStats(app) {
     const stats=app?.stats;
     if (!stats) return {};
-    const binding=appBindings.get(app);
+    const binding=bindingFor(app);
     if (!binding?.ticked) return {textureBytes:stats.vramTextureBytes};
     return {
       engineFps:stats.fps || null, engineFrameMs:stats.frameTime,
@@ -250,8 +250,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
         stopped = true;
         yieldResolution(binding);
         pendingSizes.delete(binding);
-        engineBindings.delete(binding);
-        appBindings.delete(engine);
+        if (activeBinding===binding) activeBinding=null;
         syncBackground();
         loops.clear();
         while (teardown.length) {try {teardown.pop()(destroying);} catch (_e) {}}
@@ -289,8 +288,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     function destroyed(){binding.dispose(true);}
     engine.once('destroy',destroyed);
     binding.cleanup(function(){engine.off('destroy',destroyed);});
-    engineBindings.add(binding);
-    appBindings.set(engine,binding);
+    activeBinding=binding;
     if (gameplayPaused) syncBackground();
     return binding;
   }
@@ -518,75 +516,39 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     });
   }
 
-  // Copy descriptors rather than mutating frozen exports or enumerating
-  // getters from unrelated engine features. Preserve class/subclass identity.
-  const boundLibraries=new WeakMap(), nativeLibraries=new WeakMap();
-  function lazyEngineExport(descriptors,library,name,wrap) {
-    const original=descriptors[name];
-    if (!original) return;
-    let value;
-    descriptors[name]={enumerable:original.enumerable,get(){
-      if (wrap) {
-        const native=library[name];
-        value=typeof native==='function' ? wrap(native) : native;
-        wrap=null;
-      }
-      return value;
-    }};
-  }
+  // Preserve the identity of every native constructor and component. Only
+  // the asynchronous device factory needs power hints and orphan cleanup.
+  let nativeLibrary, managedLibrary;
   function bindPlayCanvas(library) {
-    const known=boundLibraries.get(library);
-    if (known) return known;
-    const descriptors = Object.getOwnPropertyDescriptors(library);
+    if (library===managedLibrary || library===nativeLibrary) return managedLibrary;
+    if (activeBinding) throw Error('A PlayCanvas application is already registered.');
+    nativeLibrary=library;
+    const create=library.createGraphicsDevice;
+    if (typeof create!=='function') return managedLibrary=library;
+    const descriptors=Object.getOwnPropertyDescriptors(library);
     delete descriptors.Application;
-    lazyEngineExport(descriptors,library,'AnimComponentSystem',System=>bindMotionSystem(System,'onAnimationUpdate'));
-    lazyEngineExport(descriptors,library,'ParticleSystemComponentSystem',System=>bindMotionSystem(System,'onUpdate'));
-    if (typeof bindShadowLights==='function')
-      lazyEngineExport(descriptors,library,'LightComponentSystem',System=>bindShadowLights(System,library));
-    // A native AppBase is initialized by its caller after construction.
-    // Register offline access up front, then attach to the initialized
-    // application on its start event. Do not replace init, tick or render.
-    lazyEngineExport(descriptors,library,'AppBase',AppBase=>
-      new Proxy(AppBase,{construct(Target,args,Derived){
-        return prepareApplication(Reflect.construct(Target,args,Derived),library);
-      }}));
-    lazyEngineExport(descriptors,library,'createGraphicsDevice',create=>
-      function(canvas,options){
-        if (graphicsClosed) return Promise.reject(Error('The session has ended.'));
-        var selected=Object.assign({},graphicsOptions(options));
-        if (Array.isArray(selected.deviceTypes)) selected.deviceTypes=selected.deviceTypes.slice();
-        return create.call(library,canvas,selected).then(device=>factoryDevice(device,bound));
-      });
-    const bound=Object.freeze(Object.create(Object.getPrototypeOf(library),descriptors));
-    boundLibraries.set(library,bound);
-    boundLibraries.set(bound,bound);
-    nativeLibraries.set(bound,library);
-    return bound;
+    descriptors.createGraphicsDevice={enumerable:true,value:function(canvas,options){
+      if (graphicsClosed) return Promise.reject(Error('The session has ended.'));
+      const selected={...graphicsOptions(options)};
+      if (Array.isArray(selected.deviceTypes)) selected.deviceTypes=selected.deviceTypes.slice();
+      return create.call(library,canvas,selected).then(factoryDevice);
+    }};
+    return managedLibrary=Object.freeze(Object.create(null,descriptors));
   }
   if (registerGlobalCleanup) registerGlobalCleanup(function(){
     graphicsClosed=true;
     if (typeof document!=='undefined') document.removeEventListener?.('visibilitychange',visibilityChanged);
     if (typeof window!=='undefined') window.removeEventListener?.('pageshow',pageShown);
     visibilityObservers.clear();
-    // Guest cleanup runs after the project's own disposer. An app that has
-    // already fired destroy has removed itself from this set.
-    for (const binding of Array.from(engineBindings)) {
+    const binding=activeBinding;
+    if (binding) {
       try {binding.app.destroy?.();} catch (_e) {}
       finally {binding.dispose(true);}
     }
-    // A loading screen can close after AppBase.init but before app.start.
-    for (const app of pendingApps.keys()) {
-      try {
-        if (app.graphicsDevice) {
-          devices.delete(app.graphicsDevice);
-          app.destroy();
-        }
-      } catch (_e) {}
+    for (const device of pendingDevices) {
+      try {device.destroy();} catch (_e) {}
     }
-    pendingApps.clear();
-    for (const [device,unattached] of devices) {
-      if (unattached) try {device.destroy();} catch (_e) {}
-    }
-    devices.clear();
+    pendingDevices.clear();
+    nativeLibrary=managedLibrary=null;
   });
 `;

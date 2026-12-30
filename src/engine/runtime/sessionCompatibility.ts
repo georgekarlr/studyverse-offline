@@ -8,7 +8,6 @@ import type {
 } from '../../types/study';
 
 const ENCOUNTER_ORDER: readonly SessionEncounterOption[] = [
-  'standard',
   'completion',
   'mastery',
 ];
@@ -26,20 +25,6 @@ export const CONTINUOUS_ENCOUNTER_SESSION_REQUIREMENTS: SessionRequirements =
     allowedEncounterModes: ['completion', 'mastery'],
     defaultEncounterMode: 'completion',
     requiredCheckMode: 'after_answering',
-  });
-
-export const LEGACY_NORMAL_COMPATIBLE_SESSION_REQUIREMENTS: SessionRequirements =
-  Object.freeze<SessionRequirements>({
-    progressionPolicy: 'any',
-    allowedEncounterModes: ['standard', 'completion', 'mastery'],
-    defaultEncounterMode: 'completion',
-  });
-
-export const LEGACY_NORMAL_ONLY_SESSION_REQUIREMENTS: SessionRequirements =
-  Object.freeze<SessionRequirements>({
-    progressionPolicy: 'any',
-    allowedEncounterModes: ['standard'],
-    defaultEncounterMode: 'standard',
   });
 
 export function makeContinuousSessionRequirements(
@@ -62,26 +47,6 @@ export function makeContinuousSessionRequirements(
   };
 }
 
-export function makeLegacyNormalSessionRequirements(
-  allowed: readonly SessionEncounterOption[] = ['standard', 'completion', 'mastery'],
-  defaultMode?: SessionEncounterOption
-): SessionRequirements {
-  const ordered = ENCOUNTER_ORDER.filter((m) => allowed.includes(m));
-  if (!ordered.includes('standard')) {
-    throw new Error('Legacy normal-compatible session requirements must allow "standard".');
-  }
-  const chosenDefault =
-    defaultMode ?? (ordered.includes('completion') ? 'completion' : 'standard');
-  if (!ordered.includes(chosenDefault)) {
-    throw new Error('Default encounter mode must be included in allowed modes.');
-  }
-  return {
-    progressionPolicy: 'any',
-    allowedEncounterModes: [...ordered],
-    defaultEncounterMode: chosenDefault,
-  };
-}
-
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const proto = Object.getPrototypeOf(value);
@@ -100,8 +65,8 @@ export function parseSessionRequirements(value: unknown): SessionRequirements | 
   }
 
   const progressionPolicy = value.progressionPolicy;
-  if (progressionPolicy !== 'any' && progressionPolicy !== 'continuous_only') {
-    throw new Error('Session progressionPolicy must be "any" or "continuous_only".');
+  if (progressionPolicy !== 'continuous_only') {
+    throw new Error('Session progressionPolicy must be "continuous_only".');
   }
 
   const rawAllowed = value.allowedEncounterModes;
@@ -110,7 +75,7 @@ export function parseSessionRequirements(value: unknown): SessionRequirements | 
   }
   const seen = new Set<SessionEncounterOption>();
   for (const mode of rawAllowed) {
-    if (mode !== 'standard' && mode !== 'completion' && mode !== 'mastery') {
+    if (mode !== 'completion' && mode !== 'mastery') {
       throw new Error(`Unsupported session encounter option "${String(mode)}".`);
     }
     if (seen.has(mode)) {
@@ -122,7 +87,6 @@ export function parseSessionRequirements(value: unknown): SessionRequirements | 
 
   const defaultEncounterMode = value.defaultEncounterMode;
   if (
-    defaultEncounterMode !== 'standard' &&
     defaultEncounterMode !== 'completion' &&
     defaultEncounterMode !== 'mastery'
   ) {
@@ -133,37 +97,10 @@ export function parseSessionRequirements(value: unknown): SessionRequirements | 
   }
 
   const requiredCheckMode = value.requiredCheckMode;
-  if (requiredCheckMode !== undefined && requiredCheckMode !== 'after_answering') {
-    throw new Error('Session requiredCheckMode may only be "after_answering".');
+  if (requiredCheckMode !== 'after_answering') {
+    throw new Error('Session games require checking after each answer.');
   }
-
-  if (progressionPolicy === 'continuous_only') {
-    if (seen.has('standard')) {
-      throw new Error('Continuous-only session modules cannot allow "standard" progression.');
-    }
-    if (requiredCheckMode !== 'after_answering') {
-      throw new Error('Continuous-only session modules must require "after_answering" checking.');
-    }
-    return {
-      progressionPolicy,
-      allowedEncounterModes,
-      defaultEncounterMode,
-      requiredCheckMode: 'after_answering',
-    };
-  }
-
-  if (!seen.has('standard')) {
-    throw new Error('Standard/any session modules must include "standard" in allowedEncounterModes.');
-  }
-  if (requiredCheckMode !== undefined) {
-    throw new Error('Only continuous-only session modules may enforce requiredCheckMode.');
-  }
-
-  return {
-    progressionPolicy,
-    allowedEncounterModes,
-    defaultEncounterMode,
-  };
+  return {progressionPolicy,allowedEncounterModes,defaultEncounterMode,requiredCheckMode};
 }
 
 export function serializeSessionRequirements(
@@ -196,7 +133,6 @@ export interface EffectiveSessionPolicy {
   readonly allowedEncounterModes: readonly SessionEncounterOption[];
   readonly preferredDefaultEncounterMode: SessionEncounterOption;
   readonly requiresContinuousEncounter: boolean;
-  readonly isExplicitLegacyNormal: boolean;
 }
 
 export function resolveEffectiveSessionPolicy(
@@ -210,7 +146,6 @@ export function resolveEffectiveSessionPolicy(
       allowedEncounterModes: ['standard'],
       preferredDefaultEncounterMode: 'standard',
       requiresContinuousEncounter: false,
-      isExplicitLegacyNormal: false,
     };
   }
 
@@ -222,11 +157,9 @@ export function resolveEffectiveSessionPolicy(
       allowedEncounterModes: ['completion', 'mastery'],
       preferredDefaultEncounterMode: 'completion',
       requiresContinuousEncounter: true,
-      isExplicitLegacyNormal: false,
     };
   }
 
-  const requiresContinuousEncounter = req.progressionPolicy === 'continuous_only';
   const preferredDefaultEncounterMode: SessionEncounterOption =
     req.allowedEncounterModes.includes('completion')
       ? 'completion'
@@ -237,8 +170,7 @@ export function resolveEffectiveSessionPolicy(
     declaredRequirements: req,
     allowedEncounterModes: req.allowedEncounterModes,
     preferredDefaultEncounterMode,
-    requiresContinuousEncounter,
-    isExplicitLegacyNormal: req.progressionPolicy === 'any',
+    requiresContinuousEncounter:true,
   };
 }
 
@@ -272,11 +204,7 @@ export function resolveSessionSelectionDefaults(options: {
     : fallbackEncounter;
 
   const lockedCheckMode: AnswerCheckMode | null =
-    effective.requiresContinuousEncounter ||
-    effective.declaredRequirements?.requiredCheckMode === 'after_answering' ||
-    encounterMode !== 'standard'
-      ? 'after_answering'
-      : null;
+    effective.requiresContinuousEncounter ? 'after_answering' : null;
 
   const allowedCheckModes: readonly AnswerCheckMode[] = lockedCheckMode
     ? [lockedCheckMode]
@@ -329,32 +257,16 @@ export function validateSessionLaunchConfiguration(input: {
   if (!effective.allowedEncounterModes.includes(input.encounterMode)) {
     return {
       ok: false,
-      reason: effective.requiresContinuousEncounter
-        ? 'This session game requires a supported continuous encounter progression mode.'
-        : 'Selected progression mode is not supported by this session game.',
+      reason: 'This session game requires a supported continuous encounter progression mode.',
     };
   }
-  if (
-    (effective.requiresContinuousEncounter ||
-      effective.declaredRequirements?.requiredCheckMode === 'after_answering') &&
-    input.checkMode !== 'after_answering'
-  ) {
-    return {
-      ok: false,
-      reason: 'This session game requires Check after answering.',
-    };
+  if (input.checkMode !== 'after_answering') {
+    return { ok: false, reason: 'This session game requires Check after answering.' };
   }
-
-  if (input.encounterMode !== 'standard' && input.checkMode !== 'after_answering') {
-    return { ok: false, reason: 'Select Check after answering to use this progression.' };
-  }
-
   return { ok: true };
 }
 
 export type StandaloneSessionModeValue =
-  | 'review_at_end'
-  | 'after_answering'
   | 'encounter_completion'
   | 'encounter_mastery';
 
@@ -367,28 +279,16 @@ export interface StandaloneSessionModeOption {
 }
 
 const STANDALONE_OPTION_MAP: Record<StandaloneSessionModeValue, StandaloneSessionModeOption> = {
-  review_at_end: {
-    value: 'review_at_end',
-    label: 'Review at End',
-    checkMode: 'review_at_end',
-    repeatIncorrect: false,
-  },
-  after_answering: {
-    value: 'after_answering',
-    label: 'After Answering',
-    checkMode: 'after_answering',
-    repeatIncorrect: false,
-  },
   encounter_completion: {
     value: 'encounter_completion',
-    label: 'Continuous Completion (compatible games)',
+    label: 'Continuous Completion',
     checkMode: 'after_answering',
     encounterMode: 'completion',
     repeatIncorrect: true,
   },
   encounter_mastery: {
     value: 'encounter_mastery',
-    label: 'Continuous Mastery (compatible games)',
+    label: 'Continuous Mastery',
     checkMode: 'after_answering',
     encounterMode: 'mastery',
     repeatIncorrect: false,
@@ -403,45 +303,15 @@ export function getStandaloneSessionModeOptions(
   requiresContinuousEncounter: boolean;
 } {
   const effective = resolveEffectiveSessionPolicy(requirements, 'selected_session');
-  const req = effective.declaredRequirements;
-
   const options: StandaloneSessionModeOption[] = [];
-  if (effective.allowedEncounterModes.includes('standard')) {
-    if (req?.requiredCheckMode !== 'after_answering') {
-      options.push(STANDALONE_OPTION_MAP.review_at_end);
-    }
-    options.push(STANDALONE_OPTION_MAP.after_answering);
-  }
-  if (effective.allowedEncounterModes.includes('completion')) {
-    options.push({
-      ...STANDALONE_OPTION_MAP.encounter_completion,
-      label: effective.requiresContinuousEncounter
-        ? 'Continuous Completion'
-        : STANDALONE_OPTION_MAP.encounter_completion.label,
-    });
-  }
-  if (effective.allowedEncounterModes.includes('mastery')) {
-    options.push({
-      ...STANDALONE_OPTION_MAP.encounter_mastery,
-      label: effective.requiresContinuousEncounter
-        ? 'Continuous Mastery'
-        : STANDALONE_OPTION_MAP.encounter_mastery.label,
-    });
-  }
-
-  const defaultValue: StandaloneSessionModeValue =
-    effective.preferredDefaultEncounterMode === 'completion'
-      ? 'encounter_completion'
-      : effective.preferredDefaultEncounterMode === 'mastery'
-      ? 'encounter_mastery'
-      : req?.requiredCheckMode === 'after_answering'
-      ? 'after_answering'
-      : 'review_at_end';
-
+  if (effective.allowedEncounterModes.includes('completion'))
+    options.push({...STANDALONE_OPTION_MAP.encounter_completion});
+  if (effective.allowedEncounterModes.includes('mastery'))
+    options.push({...STANDALONE_OPTION_MAP.encounter_mastery});
   return {
     options,
-    defaultValue,
-    requiresContinuousEncounter: effective.requiresContinuousEncounter,
+    defaultValue: effective.preferredDefaultEncounterMode === 'mastery' ? 'encounter_mastery' : 'encounter_completion',
+    requiresContinuousEncounter: true,
   };
 }
 
@@ -461,9 +331,7 @@ export type SessionProgressionPresetId =
   | 'default'
   | 'continuous_completion_and_mastery'
   | 'continuous_completion_only'
-  | 'continuous_mastery_only'
-  | 'legacy_normal_compatible'
-  | 'legacy_normal_only';
+  | 'continuous_mastery_only';
 
 export function sessionRequirementsToPresetId(
   requirements?: SessionRequirements | null
@@ -472,9 +340,6 @@ export function sessionRequirementsToPresetId(
   if (!req) return 'default';
   const hasCompletion = req.allowedEncounterModes.includes('completion');
   const hasMastery = req.allowedEncounterModes.includes('mastery');
-  if (req.progressionPolicy === 'any') {
-    return hasCompletion || hasMastery ? 'legacy_normal_compatible' : 'legacy_normal_only';
-  }
   if (hasCompletion && hasMastery) return 'continuous_completion_and_mastery';
   if (hasCompletion) return 'continuous_completion_only';
   return 'continuous_mastery_only';
@@ -492,10 +357,6 @@ export function sessionRequirementsFromPresetId(
       return makeContinuousSessionRequirements(['completion'], 'completion');
     case 'continuous_mastery_only':
       return makeContinuousSessionRequirements(['mastery'], 'mastery');
-    case 'legacy_normal_compatible':
-      return makeLegacyNormalSessionRequirements(['standard', 'completion', 'mastery'], 'completion');
-    case 'legacy_normal_only':
-      return makeLegacyNormalSessionRequirements(['standard'], 'standard');
   }
 }
 

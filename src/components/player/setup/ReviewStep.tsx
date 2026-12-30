@@ -50,9 +50,7 @@ export function ReviewStep({
   const progressionLabel =
     resolution.effectiveEncounterMode === 'completion'
       ? 'Continuous Completion'
-      : resolution.effectiveEncounterMode === 'mastery'
-      ? 'Continuous Mastery'
-      : 'Normal (legacy compatible)';
+      : 'Continuous Mastery';
 
   return (
     <section aria-labelledby="setup-step-4-heading" className="space-y-5">

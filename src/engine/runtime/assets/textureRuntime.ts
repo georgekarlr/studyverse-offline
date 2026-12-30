@@ -371,7 +371,10 @@ export const TEXTURE_RUNTIME = String.raw`
       moveTexture(size,size,false);
       return entry.redirect ? -1 : index;
     }
-    const source=shared ? __borrowBitmap(pixels,signal,opts) : dds ? __openDds(app,clean,{...opts,signal},dds,base,selectLevel) :
+    const source=shared ? __borrowBitmap(pixels,signal,opts) :
+      dds?.basis ? __readAssetBuffer(clean,{...opts,signal,cache:false},true).then(bytes=>
+        dds.basis(pc,app.graphicsDevice,bytes,limit,{...opts,signal},__policy?.workingSetBudgetBytes || 96*1024*1024)) :
+      dds ? __openDds(app,clean,{...opts,signal},dds,base,selectLevel) :
       __loadRasterSource(app,clean,{...opts,signal},entry,selectLimit,sources,edge);
     function published(texture,bytes){
       if (entry.primary) entry.primary=null;
@@ -443,6 +446,16 @@ export const TEXTURE_RUNTIME = String.raw`
     if (!meta) throw Error('Choose a declared texture.');
     const cap=Math.min(__textureLimit(opts),app.graphicsDevice.maxTextureSize);
     const compressed=/\.dds$/i.test(clean);
+    if (/\.ktx2$/i.test(clean)) {
+      if (!(cap>=1)) throw Error('Unavailable texture resolution.');
+      if (typeof opts.basis!=='function' || (meta.mimeType || meta.mediaType)!=='image/ktx2')
+        throw Error('Use the named loadKtx2 SDK import for KTX2 textures.');
+      const base=__textureBase(clean,__assetRevision(opts),false,opts);
+      const edge=Math.max(meta.width||0,meta.height||0);
+      let level=edge || cap;
+      while (level>cap) level>>=1;
+      return __acquireTexture(app,clean,{basis:opts.basis},opts,meta,level,base);
+    }
     if (!compressed && (typeof __loadRasterSource!=='function' || !__rasterTypes.has(meta.mimeType || meta.mediaType)))
       throw Error('Choose a PNG, JPEG, WebP or AVIF texture.');
     if (compressed && typeof __selectDds!=='function') throw Error('Choose a declared DDS texture.');

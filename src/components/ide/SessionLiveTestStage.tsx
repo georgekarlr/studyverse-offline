@@ -493,9 +493,6 @@ export function SessionLiveTestStage({
               {compatibility.allowedEncounterModes.includes('mastery') && (
                 <option value="mastery">Continuous Mastery</option>
               )}
-              {compatibility.allowedEncounterModes.includes('standard') && (
-                <option value="standard">Normal (legacy compatible)</option>
-              )}
             </select>
           </label>
 

@@ -73,9 +73,7 @@ export function RulesStep({
               <span className="text-xs font-medium text-indigo-600 dark:text-sky-300">
                 {resolution.effectiveEncounterMode === 'completion'
                   ? 'Continuous Completion (required)'
-                  : resolution.effectiveEncounterMode === 'mastery'
-                  ? 'Continuous Mastery (required)'
-                  : 'Normal (legacy)'}
+                  : 'Continuous Mastery (required)'}
               </span>
             )}
           </div>
@@ -146,44 +144,12 @@ export function RulesStep({
                 </label>
               )}
 
-              {resolution.selectionDefaults.allowedEncounterModes.includes('standard') && (
-                <label
-                  className={`flex items-start gap-2.5 rounded-xl border p-3 min-h-[44px] cursor-pointer transition-colors ${
-                    resolution.effectiveEncounterMode === 'standard'
-                      ? 'border-sky-400/80 bg-indigo-500/10 dark:bg-sky-500/10'
-                      : 'border-slate-200/80 dark:border-slate-700/60 hover:border-indigo-400/60'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="session-progression-mode"
-                    value="standard"
-                    checked={resolution.effectiveEncounterMode === 'standard'}
-                    onChange={() =>
-                      onUpdateSessionDraft({
-                        encounterMode: 'standard' as SessionEncounterOption,
-                      })
-                    }
-                    className="mt-0.5 h-4 w-4 accent-indigo-600 shrink-0"
-                  />
-                  <div className="space-y-0.5">
-                    <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                      Normal (legacy compatible)
-                    </div>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                      Step between items from the Session Game menu using host navigation.
-                    </p>
-                  </div>
-                </label>
-              )}
             </div>
           ) : (
             <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
               {resolution.effectiveEncounterMode === 'mastery'
                 ? 'This game runs in Continuous Mastery mode: missed items repeat until corrected.'
-                : resolution.effectiveEncounterMode === 'completion'
-                ? 'This game runs in Continuous Completion mode across all included items.'
-                : 'This game runs in Normal (legacy) session progression.'}
+                : 'This game runs in Continuous Completion mode across all included items.'}
             </p>
           )}
         </div>

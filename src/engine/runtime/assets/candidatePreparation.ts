@@ -1,3 +1,4 @@
+import { prepareModelImport } from './dracoImport';
 import { assetLayout } from './assetLayout';
 import { convertTextureToPng, textureSourcePattern } from './textureImport';
 import {
@@ -293,7 +294,8 @@ export async function inspectBatchForUniversalAndModels(params: {
     .map((a) => ({ path: a.descriptor.path, bytes: a.bytes }));
 
   for (const item of partitioned.directUniversalInputs) {
-    const bytes = await readFileBytes(item);
+    const raw = await readFileBytes(item);
+    const bytes = /\.glb$/i.test(item.path) ? await prepareModelImport(raw) : raw;
     incomingUniversalMap.set(item.path, { path: item.path, bytes });
     if (
       partitioned.companionItems.some((c) => c.path === item.path)

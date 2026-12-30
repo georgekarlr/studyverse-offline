@@ -1,7 +1,9 @@
 import { createLocalEngineCapability, PLAYCANVAS_BUILTIN_ID, type LocalEngineBundle } from './localEngineBundle';
 import { verifyOfflinePackageAssets } from '../../pwa/pwaRegistration';
 
-import { COMPACT_PLAYCANVAS_PATH, LOCAL_PLAYCANVAS_PATH, LOCAL_PLAYCANVAS_VERSION } from './playCanvasPackage.js';
+import { linkPlayCanvas } from './linkPlayCanvas';
+import type { ResolvedModuleGraph } from './universal/moduleGraphResolver';
+import { BASIS_PATH, BASIS_VERSION, AMMO_PATH, AMMO_VERSION, LOCAL_PLAYCANVAS_PATH, LOCAL_PLAYCANVAS_VERSION } from './playCanvasPackage.js';
 export { LOCAL_PLAYCANVAS_PATH, LOCAL_PLAYCANVAS_VERSION };
 
 const playCanvasConfig = {
@@ -13,19 +15,23 @@ const playCanvasConfig = {
   maxBytes: 4 * 1024 * 1024,
 };
 const playCanvasCapability = createLocalEngineCapability(playCanvasConfig);
-const compactCapability = createLocalEngineCapability({
-  ...playCanvasConfig,
-  path: COMPACT_PLAYCANVAS_PATH,
-  globalName: 'StudyVersePlayCanvasCore',
+const physicsCapability = createLocalEngineCapability({
+  version: AMMO_VERSION, path: AMMO_PATH, globalName: 'StudyVerseAmmo',
+  moduleId: 'ammo', label: 'Rigid-body physics', maxBytes: 3*1024*1024,
 });
 
-export type PackageBundleId = 'playcanvas';
+const basisCapability = createLocalEngineCapability({
+  version: BASIS_VERSION, path: BASIS_PATH, globalName: 'StudyVerseBasis',
+  moduleId:'__builtin:basis', label: 'KTX2 textures', maxBytes: 2*1024*1024,
+});
+
+export type PackageBundleId = 'playcanvas' | 'ammo' | 'basis';
 export const BUNDLE_PATHS_BY_ID: Readonly<Record<PackageBundleId, string>> = Object.freeze({
-  playcanvas: LOCAL_PLAYCANVAS_PATH,
+  playcanvas: LOCAL_PLAYCANVAS_PATH, ammo: AMMO_PATH, basis: BASIS_PATH,
 });
 
 export function isSupportedBundleId(id: string): id is PackageBundleId {
-  return id === 'playcanvas';
+  return Object.hasOwn(BUNDLE_PATHS_BY_ID,id);
 }
 
 export async function verifyRequiredPackageBundlesCached(
@@ -50,34 +56,34 @@ export async function verifyRequiredPackageBundlesCached(
   };
 }
 
-export async function loadPackageBundle(id: PackageBundleId, compact = false): Promise<LocalEngineBundle<string>> {
+export async function loadPackageBundle(id: PackageBundleId): Promise<LocalEngineBundle<string>> {
   if (!isSupportedBundleId(id)) throw Error('Unsupported offline package. Check your project imports.');
-  // An older offline cache can have only the full build. Both variants
-  // pass the same origin, byte limit and source checks before embedding.
-  if (compact) {
-    try { return await compactCapability.load(); } catch { /* try the complete package */ }
-  }
-  return playCanvasCapability.load();
+  if (id==='basis') return basisCapability.load();
+  return id==='ammo' ? physicsCapability.load() : playCanvasCapability.load();
 }
 
 export async function loadRequiredPackageBundles(
-  bundleIds: readonly PackageBundleId[], compact = false
+  bundleIds: readonly PackageBundleId[]
 ): Promise<ReadonlyMap<PackageBundleId, LocalEngineBundle<string>>> {
   const unique = Array.from(new Set(bundleIds));
   const entries = await Promise.all(
-    unique.map(async (id) => [id, await loadPackageBundle(id, compact)] as const)
+    unique.map(async (id) => [id, await loadPackageBundle(id)] as const)
   );
   return new Map(entries);
 }
 
 export function emitPlayCanvasModuleFactory(
-  bundles: ReadonlyMap<PackageBundleId, LocalEngineBundle<string>>, compact = false,
+  bundles: ReadonlyMap<PackageBundleId, LocalEngineBundle<string>>, graph: ResolvedModuleGraph, managed: boolean,
 ): string | undefined {
   const bundle = bundles.get('playcanvas');
-  if (!bundle) return;
-  if (!compactCapability.owns(bundle)) return playCanvasCapability.factory(bundle);
-  // Re-check the source snapshot at compilation in case a previously
-  // prepared project has acquired a namespace or an extension import.
-  if (!compact) throw Error('Prepare the complete PlayCanvas package for these imports.');
-  return compactCapability.factory(bundle);
+  if (!bundle || !graph.requiredBundleIds.includes('playcanvas')) return;
+  const physics=graph.requiredBundleIds.includes('ammo') ? bundles.get('ammo') : undefined;
+  const backend=physics ? physicsCapability.scriptFor(physics)+'\nconst Ammo=StudyVerseAmmo.default;' : '';
+  return playCanvasCapability.factory(bundle, managed, () => linkPlayCanvas(bundle, graph, backend));
+}
+
+export function emitBasisFactory(bundles: ReadonlyMap<PackageBundleId, LocalEngineBundle<string>>) {
+  const dependency=bundles.get('basis');
+  if (!dependency) throw Error('Prepare the optional KTX2 texture package.');
+  return basisCapability.factory(dependency);
 }

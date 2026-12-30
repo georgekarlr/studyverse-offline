@@ -84,7 +84,6 @@ export interface EffectivePracticeResolution {
   readonly effectiveTimerSeconds: number;
   readonly isContinuousEncounter: boolean;
   readonly isMasteryMode: boolean;
-  readonly isLegacyNormalGame: boolean;
   readonly canCustomizeProgression: boolean;
   readonly canCustomizeCheckMode: boolean;
   readonly canShowRepeatIncorrect: boolean;
@@ -335,7 +334,6 @@ export function resolveEffectivePracticeConfig(input: {
       effectiveTimerSeconds,
       isContinuousEncounter: false,
       isMasteryMode: false,
-      isLegacyNormalGame: false,
       canCustomizeProgression: false,
       canCustomizeCheckMode: true,
       canShowRepeatIncorrect: true,
@@ -382,8 +380,6 @@ export function resolveEffectivePracticeConfig(input: {
   const effectiveCheckMode = selectionDefaults?.checkMode ?? 'after_answering';
   const isMasteryMode = effectiveEncounterMode === 'mastery';
   const isContinuousEncounter = effectiveEncounterMode !== 'standard';
-  const isLegacyNormalGame =
-    candidateAssessment?.policy?.isExplicitLegacyNormal === true && !isContinuousEncounter;
 
   const effectiveRepeatIncorrect = isMasteryMode ? false : sessionDraft.repeatIncorrect;
 
@@ -475,7 +471,6 @@ export function resolveEffectivePracticeConfig(input: {
     effectiveTimerSeconds: NEUTRAL_SESSION_GAME_TIMER_SECONDS,
     isContinuousEncounter,
     isMasteryMode,
-    isLegacyNormalGame,
     canCustomizeProgression: (selectionDefaults?.allowedEncounterModes.length ?? 0) > 1,
     canCustomizeCheckMode:
       selectionDefaults !== null &&
@@ -495,28 +490,18 @@ export function resolveEffectivePracticeConfig(input: {
   };
 }
 
-/**
- * Normalize a new Session Game launch config at the wizard/launch boundary:
- * forces one_at_a_time layout, neutral itemsPerPage, untimed policy for new launches,
- * and repeatIncorrect: false for Mastery. Legacy timed callers (not newly configured)
- * retain timer settings when preserveLegacyTimer is true.
- */
 export function normalizeSessionGameLaunchConfig(
-  config: PracticeLaunchConfig,
-  options?: { preserveLegacyTimer?: boolean }
+  config: PracticeLaunchConfig
 ): PracticeLaunchConfig {
   if (!config.sessionModuleId) return config;
   const isMastery = config.encounterMode === 'mastery';
-  const keepLegacyTimer = Boolean(options?.preserveLegacyTimer) && config.timerEnabled;
   return {
     ...config,
     layout: 'one_at_a_time',
     itemsPerPage: NEUTRAL_SESSION_GAME_ITEMS_PER_PAGE,
     repeatIncorrect: isMastery ? false : Boolean(config.repeatIncorrect),
-    timerEnabled: keepLegacyTimer ? true : false,
-    timerSeconds: keepLegacyTimer
-      ? Math.max(1, Math.floor(config.timerSeconds) || NEUTRAL_SESSION_GAME_TIMER_SECONDS)
-      : NEUTRAL_SESSION_GAME_TIMER_SECONDS,
+    timerEnabled: false,
+    timerSeconds: NEUTRAL_SESSION_GAME_TIMER_SECONDS,
   };
 }
 
@@ -527,7 +512,7 @@ export function describeSessionProgressionOption(mode: SessionEncounterOption): 
     case 'mastery':
       return 'Mastery';
     case 'standard':
-      return 'Normal (legacy)';
+      return 'Standard';
   }
 }
 

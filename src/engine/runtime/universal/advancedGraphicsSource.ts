@@ -48,12 +48,12 @@ export const ADVANCED_GRAPHICS_SOURCE = String.raw`
     if (!frame.app.graphicsDevice) return;
     if (frame.enabled===false) {
       // A direct camera still needs a draw to pick up new effects or scaling.
-      appBindings.get(frame.app)?.redraw();
+      bindingFor(frame.app)?.redraw();
       return;
     }
     if (graphicsDepth && !commit) {pendingFrames.add(frame);return;}
     frame.update();
-    appBindings.get(frame.app)?.redraw();
+    bindingFor(frame.app)?.redraw();
   }
   function commitCamera(frame){
     if (pendingFrames.delete(frame)) {
@@ -92,10 +92,7 @@ export const ADVANCED_GRAPHICS_SOURCE = String.raw`
     });
   }
   function advancedCapabilities(support) {
-    var timed=adaptiveLoops>0;
-    if (automaticGraphics) engineBindings.forEach(function(binding){
-      if (binding.sampleAllowed()) timed=true;
-    });
+    const timed=adaptiveLoops>0 || !!(automaticGraphics && activeBinding?.sampleAllowed());
     return {
       fps:support.fps, scale:support.resolution, dynamic:support.resolution && timed,
       texture:automaticGraphics && window.StudyVerseAssets?.supportsTextureQuality===true,

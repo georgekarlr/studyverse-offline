@@ -23,32 +23,30 @@ class MemoryApp extends EventHandler {
   render(){this.fire('postrender');this.fire('frameend');}
 }
 
-test('4.14 counts PlayCanvas memory and samples it once per device, through loss and teardown',()=>{
+test('A single native owner samples memory once and releases it across loss and teardown',()=>{
   const {sdk,bindPlayCanvas,stepRaf,runCleanups}=loadGuestSdkInMockEnv({deviceMemory:8});
   const tracker=sdk.createResourceTracker();
   const mib=1024**2;
   assert.equal(tracker.getStats().maxBytes,256*mib);
   const pc=bindPlayCanvas({AppBase:MemoryApp});
-  const shared=memoryDevice(120*mib),independent=memoryDevice(120*mib);
-  const a=new pc.AppBase(shared),b=new pc.AppBase(shared);
-  a.fire('start');b.fire('start');
-  a.render();b.render();
-  assert.equal(shared.reads,1);
-  assert.equal(tracker.getStats().memoryPressure,false);
-  const c=new pc.AppBase(independent);
-  c.fire('start');
-  c.render();
+  const device=memoryDevice(240*mib);
+  const app=new pc.AppBase(device), other=new pc.AppBase(device);
+  assert.equal(sdk.registerPlayCanvasApp(app),app);
+  assert.equal(sdk.registerPlayCanvasApp(app),app);
+  assert.throws(()=>sdk.registerPlayCanvasApp(other),/active PlayCanvas/);
+  app.render();
+  assert.equal(device.reads,1);
   assert.equal(tracker.getStats().memoryPressure,true);
-  a.fire('destroy');
-  assert.equal(tracker.getStats().memoryPressure,true);
-  shared.fire('devicelost');
+  device.fire('devicelost');
   assert.equal(tracker.getStats().memoryPressure,false);
-  shared.fire('devicerestored');
-  stepRaf(16);b.render();
+  device.fire('devicerestored');
+  stepRaf(16);app.render();
   assert.equal(tracker.getStats().memoryPressure,true);
-  b.fire('destroy');
+  app.fire('destroy');
   assert.equal(tracker.getStats().memoryPressure,false);
-  c.fire('destroy');runCleanups();
+  sdk.registerPlayCanvasApp(other);
+  other.fire('destroy');
+  runCleanups();
 });
 
 test('Pressure cleanup samples the owning device once per allocation and stops at 75% without another draw',t=>{
@@ -59,9 +57,8 @@ test('Pressure cleanup samples the owning device once per allocation and stops a
   mockWindow.__STUDYVERSE_POLICY__={workingSetBudgetBytes:16*mib};
   const cache=sdk.createResourceTracker();
   const pc=bindPlayCanvas({AppBase:MemoryApp});
-  const primary=memoryDevice(15*mib),other=memoryDevice(mib/8);
-  const a=new pc.AppBase(primary),b=new pc.AppBase(other);
-  a.fire('start');b.fire('start');
+  const primary=memoryDevice(15*mib+mib/8);
+  const a=sdk.registerPlayCanvasApp(new pc.AppBase(primary));
   const freed:number[]=[];
   for(let i=0;i<10;i++){
     const buffer={device:primary,numBytes:1.5*mib,destroy(){
@@ -77,17 +74,17 @@ test('Pressure cleanup samples the owning device once per allocation and stops a
   }
   cache.retain('unrelated',{}, {category:'decoded',bytes:1024});
   cache.release('unrelated');
-  a.render();b.render();
+  a.render();
   assert.equal(cache.getStats().memoryPressure,true);
   t.mock.timers.tick(100);
   assert.deepEqual(freed,[0,1,2]);
   assert.equal(cache.getStats().entryCount,8);
   assert.equal(cache.getStats().memoryPressure,false);
   // Initial draw and preflight per device, then one read per GPU destruction.
-  assert.deepEqual([primary.reads,other.reads],[5,2]);
+  assert.equal(primary.reads,5);
   t.mock.timers.tick(500);
-  assert.deepEqual([primary.reads,other.reads],[5,2]);
-  a.fire('destroy');b.fire('destroy');
+  assert.equal(primary.reads,5);
+  a.fire('destroy');
 });
 
 test('An external native unload before the sweep prevents stale pressure eviction',t=>{
@@ -213,7 +210,7 @@ test('Capacity and pressure eviction avoid full scans and sorting during asset t
     cache.release(i);
   };
   for(let i=0;i<256;i++) add(i);
-  const source=buildGuestSdkFactoryCode(false,['createResourceTracker']);
+  const source=buildGuestSdkFactoryCode(['createResourceTracker']);
   assert.doesNotMatch(source.slice(source.indexOf('function sweepMemory')),/\.sort\(/);
   visits=0;
   cache.pin(0);
@@ -290,7 +287,7 @@ test('Native lighting capacity is opt-in, validated before init and independent 
   const options=Object.assign(new pc.AppOptions(),{
     graphicsDevice:device,componentSystems:[pc.LightComponentSystem],devtools:false
   });
-  const app=sdk.createPlayCanvasApp(pc,device.canvas,options);
+  const app=sdk.createPlayCanvasApp(device.canvas,options);
   assert.equal(app.scene.lighting.maxLights,255);
   assert.equal(app.scene.lighting.maxLightsPerCell,255);
   app.destroy();runCleanups();
@@ -810,33 +807,23 @@ test('Compact transitions retain a ready shared upload in the last slot and rele
   assert.deepEqual(freed.sort(),['a','b','shared']);
 });
 
-test('An active rendering canvas takes over resolution from an inactive first app',()=>{
-  for (const mode of ['paused','manual','on-demand','handoff','destroyed']) {
-    const env=loadGuestSdkInMockEnv({launch:'sv-game:default:warm'});
-    const {sdk,applyGraphics,runCleanups}=env;
-    const menu=performanceApp(env), scene=performanceApp(env);
-    const menuLoop=sdk.createLoop(()=>false,{requestRender:mode==='on-demand'});
-    menuLoop.start(menu.app);
-    applyGraphics('auto',{fps:'60',dynamic:'on'},true,false,true);
-    if (mode==='handoff' || mode==='destroyed') {
-      for(let i=0;i<90;i++) menu.app.step(1000/60);
-    }
-    if (mode==='manual') menu.app.autoRender=false;
-    if (mode==='paused' || mode==='handoff') menuLoop.pause();
-    if (mode==='destroyed') menu.app.fire('destroy');
-    const loop=sdk.createLoop(()=>{});
-    loop.start(scene.app);
-    scene.app.stats.gpuFrameTime=27;
-    for(let i=0;i<240;i++) {
-      scene.app.step(1000/30);
-      if (mode!=='destroyed') menu.app.step(0);
-    }
-    assert.equal(scene.device.maxPixelRatio,0.6,mode);
-    assert.equal(loop.getStats().fps,30,mode);
-    if (mode!=='destroyed') menu.app.fire('destroy');
-    scene.app.fire('destroy');
-    runCleanups();
-  }
+test('A replacement canvas starts with fresh resolution timing after teardown',()=>{
+  const env=loadGuestSdkInMockEnv({launch:'sv-game:default:warm'});
+  const {sdk,applyGraphics,runCleanups}=env;
+  const menu=performanceApp(env);
+  applyGraphics('auto',{fps:'60',dynamic:'on'},true,false,true);
+  for(let i=0;i<90;i++) menu.app.step(1000/60);
+  assert.throws(()=>performanceApp(env),/already registered/);
+  menu.app.fire('destroy');
+  const scene=performanceApp(env);
+  const loop=sdk.createLoop(()=>{});
+  loop.start(scene.app);
+  scene.app.stats.gpuFrameTime=27;
+  for(let i=0;i<240;i++) scene.app.step(1000/30);
+  assert.equal(scene.device.maxPixelRatio,0.6);
+  assert.equal(loop.getStats().fps,30);
+  scene.app.fire('destroy');
+  runCleanups();
 });
 
 test('Live FPS avoids percentile sorting until a report or an explicit sample',()=>{
@@ -1652,7 +1639,7 @@ test('The private PlayCanvas connection attaches only one set of frame and teard
   const pc=bindPlayCanvas(library);
   assert.equal(bindPlayCanvas(library),pc);
   assert.equal(bindPlayCanvas(pc),pc);
-  const app=new pc.AppBase();
+  const app=sdk.registerPlayCanvasApp(new pc.AppBase());
   app.fire('start');
   const loop=sdk.createLoop(()=>{});
   loop.start(app);

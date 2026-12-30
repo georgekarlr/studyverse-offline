@@ -37,7 +37,7 @@ export function buildSessionSandboxDocument(source:SessionSourceOptions,token:st
     cspOptions:{allowWasm:compiled.requiresWasm || hasWasmAsset(source.assetManifest),allowWorkerBlob:compiled.requiresWorkerBlob},
     scriptBody:`  const token=${json(token)},version=${SESSION_PROTOCOL_VERSION},container=document.getElementById('game-root');
   let state=null,started=false,disposed=false,cleanup=null;
-  ${buildGuestCleanupHostScript()}
+  ${buildGuestCleanupHostScript(compiled.requiresWorkerBlob)}
   let sessionAssetsInstalled=false;
   function installSessionAssets(rawAssets){
     if(sessionAssetsInstalled)return;
@@ -57,7 +57,7 @@ export function buildSessionSandboxDocument(source:SessionSourceOptions,token:st
     sendExpr: 'send',
     policy: { ...buildAdvisoryRuntimePolicy(), ...(source.runtimePolicy ?? {}) },
   })}
-  ${buildGuestAssetRuntimeScript({tokenExpr:'token',manifest:source.assetManifest})}
+  ${buildGuestAssetRuntimeScript({tokenExpr:'token',manifest:source.assetManifest,basis:compiled.resolvedGraph.requiredBundleIds.includes('basis')})}
   ${captureConsole?buildGuestConsoleCaptureScript('STUDYVERSE_SESSION_CONSOLE'):''}
   function close(){
     if(disposed)return;
@@ -100,7 +100,7 @@ export function buildSessionSandboxDocument(source:SessionSourceOptions,token:st
     requestDefeatReview:revision=>request('STUDYVERSE_SESSION_REQUEST_DEFEAT_REVIEW',revision),
   });
   window.__STUDYVERSE_CSS__=${json(compiled.cssMap)};
-  ${buildGuestModuleLoaderScript(compiled.moduleFactories,'Session module unavailable.',false)}
+  ${buildGuestModuleLoaderScript(compiled.moduleFactories,'Session module unavailable.')}
   function receive(event){
     const d=event.data;
     if(event.source!==window.parent||!d||d.token!==token||d.version!==version||disposed)return;

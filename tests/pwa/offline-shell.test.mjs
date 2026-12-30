@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createHash,webcrypto} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
-import {COMPACT_PLAYCANVAS_PATH,LOCAL_PLAYCANVAS_PATH} from '../../src/engine/runtime/playCanvasPackage.js';
+import {BASIS_PATH,AMMO_PATH,LOCAL_PLAYCANVAS_PATH} from '../../src/engine/runtime/playCanvasPackage.js';
 
 const workerSource=readFileSync(new URL('../../src/pwa/sw.js',import.meta.url),'utf8');
 const origin='https://studyverse.example';
@@ -15,7 +15,8 @@ const assets={
   [nestedPath.slice(1)]:nestedHtml,
   'sql-wasm.wasm':'sqlite',
   'sql-wasm-browser.wasm':'sqlite-browser',
-  [COMPACT_PLAYCANVAS_PATH.slice(1)]:'/* Compact AppBase */',
+  [BASIS_PATH.slice(1)]:'/* Optional Basis */',
+  [AMMO_PATH.slice(1)]:'/* Optional Ammo */',
   [LOCAL_PLAYCANVAS_PATH.slice(1)]:'/* AppBase */',
   'assets/studyverse-test.js':'export const ready=true;',
 };
@@ -95,11 +96,11 @@ test('install verifies the canonical shell without fetching the transformed root
   assert.equal(f.requested.filter(url=>url.pathname===shellPath).length,1);
 });
 
-for (const path of [LOCAL_PLAYCANVAS_PATH,COMPACT_PLAYCANVAS_PATH]) {
+for (const path of [LOCAL_PLAYCANVAS_PATH,AMMO_PATH,BASIS_PATH]) {
   test('Offline preparation verifies the optional renderer '+path,async()=>{
     const f=fixture();
     const old=await f.caches.open(oldCache);
-    await old.put(path.replace(/-appbase.*\.js$/,'.js'),new Response('previous renderer'));
+    await old.put(path.replace(/\d+\.\d+\.\d+/,'0.0.0'),new Response('previous renderer'));
     await f.install();
     assert.ok(!f.requested.some(url=>url.pathname===path));
     const messages=[];
@@ -111,7 +112,7 @@ for (const path of [LOCAL_PLAYCANVAS_PATH,COMPACT_PLAYCANVAS_PATH]) {
     assert.equal(await (await cache.match(path)).text(),assets[path.slice(1)]);
     await prepare();
     assert.equal(f.requested.filter(url=>url.pathname===path).length,1);
-    assert.equal(f.requested.filter(url=>url.pathname.includes('studyverse-playcanvas')).length,1);
+    assert.equal(f.requested.filter(url=>[BASIS_PATH,AMMO_PATH,LOCAL_PLAYCANVAS_PATH].includes(url.pathname)).length,1);
   });
 }
 

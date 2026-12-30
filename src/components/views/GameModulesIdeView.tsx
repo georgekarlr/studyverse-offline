@@ -3981,16 +3981,11 @@ function SharedGameModulesIdeView({
                             <option value="continuous_mastery_only">
                               Continuous Mastery only
                             </option>
-                            <option value="legacy_normal_compatible">
-                              Legacy Normal-compatible (allows Normal, Completion, Mastery)
-                            </option>
-                            <option value="legacy_normal_only">
-                              Legacy Normal only
-                            </option>
+
                           </select>
                         </div>
                         <p className="text-xs text-slate-500 dark:text-slate-400 flex-1 min-w-0 sm:min-w-[220px]">
-                          Unmarked Session Games default to Continuous Completion with After Answering. Choose an option here for Mastery-only games or explicitly compatible legacy Normal modules.
+                          Unmarked Session Games default to Continuous Completion with After Answering. Choose Mastery if learners must correct every missed item.
                         </p>
                       </div>
                     )}
@@ -4311,10 +4306,7 @@ function SharedGameModulesIdeView({
                 </option>
                 <option value="continuous_completion_only">Continuous Completion only</option>
                 <option value="continuous_mastery_only">Continuous Mastery only</option>
-                <option value="legacy_normal_compatible">
-                  Legacy Normal-compatible (allows Normal, Completion, Mastery)
-                </option>
-                <option value="legacy_normal_only">Legacy Normal only</option>
+
               </select>
             </label>
 

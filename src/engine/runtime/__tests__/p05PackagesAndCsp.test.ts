@@ -32,7 +32,7 @@ test('P05: only PlayCanvas and the built-in study bridge are registered', () => 
   assert.deepEqual(listRegisteredPackages().map(p => p.name).sort(), ['playcanvas','studyverse/sdk']);
   assert.match(resolvePackageSpecifier('howler').reason ?? '', /loadSound/);
   assert.deepEqual(getReadyRenderingEngines('vanilla').map(engine => engine.id), ['playcanvas']);
-  assert.deepEqual(offlinePackages.map(pkg => pkg.id), ['playcanvas']);
+  assert.deepEqual(offlinePackages.map(pkg => pkg.id), ['playcanvas','basis','ammo']);
   assert.equal(isSupportedBundleId('playcanvas'), true);
   assert.equal(resolvePackageSpecifier('playcanvas/unknown', {}).ok, false);
 });
@@ -42,7 +42,7 @@ function compileSdkImports(content: string, extra: {path:string;content:string}[
     framework:'vanilla',entryFile:'main.js',sourceCode:'',opaqueModuleIds:true,
     files:[{path:'main.js',content},...extra],
   });
-  const source = buildGuestModuleLoaderScript(compiled.moduleFactories, 'Module missing', false);
+  const source = buildGuestModuleLoaderScript(compiled.moduleFactories, 'Module missing');
   const load = new Function(source + '\nreturn load;')();
   return { source, sdk:load(UNIVERSAL_SDK_BUILTIN_ID), entry:()=>load(compiled.entryModuleId) };
 }
@@ -53,7 +53,7 @@ test('Named SDK imports, aliases and re-exports include one copy of each depende
     import {clock, settings} from './tools.js';
     export function check(){return [run===clock, settings({n:1}).get().n, SDK_VERSION];}
   `,[{path:'tools.js',content:"export { createLoop as clock, createSettings as settings } from 'studyverse/sdk';"}]);
-  assert.deepEqual(entry().check(),[true,1,'4.43.0']);
+  assert.deepEqual(entry().check(),[true,1,'5.0.0']);
   assert.equal(source.match(/function createLoop\(/g)?.length,1);
   assert.equal(source.match(/function createFixedStep\(/g)?.length,1);
   assert.match(source,/function prewarmShaders\(/);
@@ -137,7 +137,7 @@ test('P05: PlayCanvas runs in every mode without enabling WebAssembly or workers
     }
     const stub =
       url === LOCAL_PLAYCANVAS_PATH
-        ? '/* stub */\nvar StudyVersePlayCanvasModule = { AppBase: function() {} };'
+        ? '/* stub */\nvar StudyVersePlayCanvasModule={"entries":{"AppBase":"app"},"chunks":{"app":[[],"exports.AppBase=function(){}"]}}'
         : '/* stub */';
     return new Response(stub);
   }) as typeof fetch;
@@ -162,7 +162,7 @@ test('P05: PlayCanvas runs in every mode without enabling WebAssembly or workers
       'tok-session-pc'
     );
     assert.equal(playcanvasSessionDoc.includes("'wasm-unsafe-eval'"), false);
-    assert.match(playcanvasSessionDoc,/function bindPlayCanvas/);
+    assert.doesNotMatch(playcanvasSessionDoc,/function bindPlayCanvas|function engineBinding|__connectPlayCanvas/);
     assert.doesNotMatch(playcanvasSessionDoc,/document\.querySelectorAll\('canvas'\)/);
     assert.doesNotMatch(playcanvasSessionDoc,/function (createLoop|createWorker|createAnimationScheduler|createPlayCanvasApp|createWorldStreamer)\(/);
     const explicitSdk=buildSessionSandboxDocument({
@@ -184,7 +184,7 @@ test('P05: PlayCanvas runs in every mode without enabling WebAssembly or workers
         framework:'vanilla',entryFile:'main.js',sourceCode:content,opaqueModuleIds:true,
         files:[{path:'main.js',content}],packageBundles:playcanvasMap
       });
-      const load=new Function(buildGuestModuleLoaderScript(compiled.moduleFactories,'Missing module',false)+'\nreturn load;')();
+      const load=new Function(buildGuestModuleLoaderScript(compiled.moduleFactories,'Missing module')+'\nreturn load;')();
       const {pc,sdk}=load(compiled.entryModuleId).check();
       assert.equal(pc,load('__builtin:playcanvas'));
       assert.equal(sdk,load(UNIVERSAL_SDK_BUILTIN_ID));
@@ -192,7 +192,7 @@ test('P05: PlayCanvas runs in every mode without enabling WebAssembly or workers
       assert.equal('Application' in pc,false);
       assert.equal(sdk.bindGraphicsEngine,undefined);
       assert.equal(sdk.bindPlayCanvas,undefined);
-      assert.equal(sdk.SDK_VERSION,'4.43.0');
+      assert.equal(sdk.SDK_VERSION,'5.0.0');
     }
 
     const withAsset = buildSessionSandboxDocument({

@@ -45,7 +45,7 @@ export function OfflineGamePackages({ online, locked }: Props) {
       </div>
       <p className="text-sm text-slate-600 dark:text-slate-300">
         PlayCanvas downloads when you first open a game that uses it. Prepare it here before going offline.
-        WebGPU also needs a compatible browser and device.
+        Prepare KTX2 textures or rigid-body physics only for games that need them. WebGPU requires a compatible browser and device.
       </p>
       <ul className="space-y-2" aria-live="polite" aria-busy={!!request}>
         {packages.map(({ id, label }) => {

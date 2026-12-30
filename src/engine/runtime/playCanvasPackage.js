@@ -2,15 +2,17 @@ import manifest from '../../../package.json' with { type: 'json' };
 
 // The offline inventory, build and guest runtime must use the same immutable URL.
 export const LOCAL_PLAYCANVAS_VERSION = manifest.devDependencies.playcanvas;
-export const LOCAL_PLAYCANVAS_PATH = `/assets/studyverse-playcanvas-${LOCAL_PLAYCANVAS_VERSION}-appbase.js`;
+export const LOCAL_PLAYCANVAS_PATH = `/assets/studyverse-playcanvas-${LOCAL_PLAYCANVAS_VERSION}-modules-v5.js`;
+export const BASIS_VERSION = manifest.devDependencies['@h00w/basis-universal-transcoder'];
+export const BASIS_PATH = `/assets/studyverse-basis-${BASIS_VERSION}.js`;
+export const AMMO_VERSION = manifest.devDependencies['sync-ammo'];
+export const AMMO_PATH = `/assets/studyverse-ammo-${AMMO_VERSION}.js`;
+export const ENGINE_INDEX = 'var StudyVersePlayCanvasModule=';
 
-// A second physical build of the same engine. The standard build remains the
-// compatible fallback and the canonical offline package for arbitrary projects.
-export const COMPACT_PLAYCANVAS_PATH = `/assets/studyverse-playcanvas-${LOCAL_PLAYCANVAS_VERSION}-appbase-core-v1.js`;
-
-// Shared by dependency inspection and esbuild. Include the constructors and
-// constants used internally by the SDK, offline assets and all native profiles.
-export const COMPACT_PLAYCANVAS_EXPORTS = Object.freeze([
+// Suggestions for the authoring guide. The build discovers all exports.
+export const PLAYCANVAS_GUIDE_EXPORTS = Object.freeze([
+  'ScreenComponentSystem', 'ElementComponentSystem', 'FontHandler', 'AmmoPhysicsWorld',
+  'RigidBodyComponentSystem', 'CollisionComponentSystem', 'JointComponentSystem',
   'AppBase', 'AppOptions', 'BatchManager', 'Entity', 'Sprite', 'TextureAtlas', 'SpriteComponent', 'SPRITE_RENDERMODE_SIMPLE',
   'CameraComponentSystem', 'RenderComponentSystem', 'AnimComponentSystem', 'LightComponentSystem',
   'ParticleSystemComponentSystem', 'SpriteComponentSystem', 'SoundComponentSystem', 'AudioListenerComponentSystem',

@@ -9,7 +9,7 @@ import {createAdventureSampleQueue,validateAdventureSupportedTypes} from './adve
 import {normalizeSaveStateVersion} from './gameSaveCodec';
 import {assertAdventureRunnableRecord,parseAdventureRunnableApp} from './adventureRunnableImport';
 import {ADVENTURE_RUNNABLE_FORMAT,ADVENTURE_RUNNABLE_VERSION,ADVENTURE_MANIFEST_TAG,ADVENTURE_CONFIG_TAG,ADVENTURE_TOKEN_SLOT,type AdventureRunnableManifest,type AdventureStandaloneConfig} from './adventureRunnableContract';
-import {SANDBOX_CSP_POLICY} from './sandboxPolicy';
+import { standaloneHostPolicy } from './universal/sandboxBootstrap';
 import {STANDALONE_PRESENTATION_CSS,standalonePresentationMarkup} from './standalonePresentation';
 
 const host=createLocalEngineCapability({version:'1',path:'/assets/studyverse-adventure-host-v1.js',globalName:'StudyVerseAdventureStandalone',moduleId:'__host:adventure',label:'Adventure host'});
@@ -31,7 +31,7 @@ export async function buildSavedAdventureRunnableApp(input:GameModuleRecord,code
   const code=host.scriptFor(await host.load());
   const controls=[['activity','Study Activity'],['approve','Approve Activity'],['decline','Decline'],['previous','Previous'],['next','Next'],['edit','Edit Answer'],['review-button','Finish &amp; Review'],['claim','Confirm &amp; Claim Rewards'],['cancel','Cancel Activity'],['save','Save Sample'],['continue','Continue Sample'],['reset','Reset Sample']].map(([id,label])=>'<button type="button" id="sv-adv-'+id+'" disabled>'+label+'</button>').join('');
   const menu='<h1>'+htmlEscape(manifest.name)+'</h1><p>Offline sample adventure. Progress is disposable in this page; no official study history or account saves.</p><label>Answer checking <select id="sv-adv-mode"><option value="review_at_end">Review at End</option><option value="after_answering">After Answering</option></select></label><p id="sv-adv-status" role="status">Preparing sample world…</p><div class="controls">'+controls+'</div><p id="sv-adv-feedback" role="status"></p><div id="sv-adv-review"></div>';
-  const raw='<!doctype html><html lang="en"><head><meta http-equiv="Content-Security-Policy" content="'+SANDBOX_CSP_POLICY+" frame-src 'self' about:;"+'"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+htmlEscape(manifest.name)+'</title><style>'+STANDALONE_PRESENTATION_CSS+'</style></head><body>'+standalonePresentationMarkup('sv-adv-stage',menu)+ADVENTURE_MANIFEST_TAG+json(manifest)+'</script>'+ADVENTURE_CONFIG_TAG+json(config)+'</script><script>'+code+'\nStudyVerseAdventureStandalone.startStandaloneAdventure();</script></body></html>';
+  const raw='<!doctype html><html lang="en"><head><meta http-equiv="Content-Security-Policy" content="'+standaloneHostPolicy(guestDocument)+" frame-src 'self' about:;"+'"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+htmlEscape(manifest.name)+'</title><style>'+STANDALONE_PRESENTATION_CSS+'</style></head><body>'+standalonePresentationMarkup('sv-adv-stage',menu)+ADVENTURE_MANIFEST_TAG+json(manifest)+'</script>'+ADVENTURE_CONFIG_TAG+json(config)+'</script><script>'+code+'\nStudyVerseAdventureStandalone.startStandaloneAdventure();</script></body></html>';
   if(new TextEncoder().encode(raw).byteLength>MAX_RUNNABLE_APP_BYTES)throw Error('Adventure runnable exceeds the 14 MiB HTML limit. Export a .studyverse-package.zip package for larger projects.');
   parseAdventureRunnableApp(raw);return raw;
 }

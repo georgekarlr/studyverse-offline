@@ -70,7 +70,7 @@ export const WORLD_STREAMING_SOURCE = String.raw`
     }
     function prefetchPaused() {
       return memoryPressure || gameplayPaused || pageHidden ||
-        appBindings.get(opts.app)?.idle===true;
+        bindingFor(opts.app)?.idle===true;
     }
     // Retries keep the original claim, owners and queue priority.
     const deferred=Symbol(), overBudget=Symbol();

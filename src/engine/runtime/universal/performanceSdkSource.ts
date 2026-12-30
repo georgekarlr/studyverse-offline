@@ -28,7 +28,7 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
       if (texture || reliefChanged) {
         try {window.StudyVerseAssets?.setTextureQuality?.(textureQuality());} catch (_e) {}
       }
-      if (resize) engineBindings.forEach(sizeEngine);
+      if (resize && activeBinding) sizeEngine(activeBinding);
     });
   }
   // Device creation can outlive iframe load. Keep only the most recent
@@ -43,10 +43,10 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     port.close();
   }
   function reportAttachedGraphics() {
-    if (!pendingGraphicsPort || !engineBindings.size) return;
+    if (!pendingGraphicsPort || !activeBinding) return;
     const port=pendingGraphicsPort;
     pendingGraphicsPort=null;
-    if (graphicsScale!==1) engineBindings.forEach(sizeEngine);
+    if (graphicsScale!==1) sizeEngine(activeBinding);
     reportGraphics(port);
   }
   function receiveGraphics(event) {
@@ -64,11 +64,7 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     if (menu && pauseChanged && !hostPaused) {
       // Read the last presentation before pause resets timing. Use the
       // one-use settings reply, independent of the diagnostic rate limit.
-      let latest;
-      for (const binding of engineBindings) {
-        if (binding.lastDraw!=null && (!latest || binding.lastDraw>latest.lastDraw)) latest=binding;
-      }
-      if (latest) menuStats=latest.metrics();
+      if (activeBinding?.lastDraw!=null) menuStats=activeBinding.metrics();
     }
     hostPaused=event.data.suspended===true;
     if (pauseChanged) syncBackground();
@@ -96,12 +92,10 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     }
     if (resize || retime || pauseChanged) {
       resetAdaptation();
-      engineBindings.forEach(function(binding){binding.reset();});
+      activeBinding?.reset();
     } else if (demandChanged) {
-      engineBindings.forEach(function(binding){
-        binding.syncSampling();
-        if (profileChanged) binding.native?.sync(performance.now());
-      });
+      activeBinding?.syncSampling();
+      if (profileChanged) activeBinding?.native?.sync(performance.now());
     }
     // A late renderer will read the latest settings when it attaches.
     publishGraphics({modeChanged,resize,
@@ -110,7 +104,7 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     graphicsInitialized=true;
     pendingGraphicsPort?.close();
     pendingGraphicsPort=null;
-    if (!engineBindings.size && automaticGraphics) pendingGraphicsPort=port;
+    if (!activeBinding && automaticGraphics) pendingGraphicsPort=port;
     else reportGraphics(port,menuStats);
   }
   if (typeof window!=='undefined' && typeof window.addEventListener==='function') {
@@ -124,28 +118,16 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     });
   }
   function frameBudget(){return 1000/(graphicsRate() || 60);}
-  let spareCadence=0, resolutionDriver=null, lastDriverDraw=0;
-  // Only an application actually presenting eligible frames can steer the
-  // shared resolution. Inactive canvases cannot reset another app's sample.
-  function yieldResolution(binding){
-    if (binding===resolutionDriver) resolutionDriver=null;
-  }
+  let spareCadence=0;
+  function yieldResolution(){clearWindow();}
   function clearWindow(){
     slowTime=fastTime=windowMs=windowFrames=spareCadence=0;
   }
   function resetAdaptation(){
-    resolutionDriver=null;
     clearWindow();
     lastScaleAt=0;
   }
   function samplePresentation(binding,ms,now){
-    if (resolutionDriver!==binding) {
-      if (resolutionDriver && now-lastDriverDraw<1000 &&
-          !resolutionDriver.app.xr?.active && resolutionDriver.sampleAllowed()) return;
-      resolutionDriver=binding;
-      clearWindow();
-    }
-    lastDriverDraw=now;
     // Limit one frame's influence on quality. Sustained overload must
     // still advance the window. Presentation statistics keep the raw time.
     ms=Math.min(ms,250);

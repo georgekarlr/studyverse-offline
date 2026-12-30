@@ -16,6 +16,7 @@ export function hasWasmAsset(entries?:readonly Pick<AssetDescriptorEntry,'path'|
 export interface GuestAssetRuntimeOptions {
   /** JavaScript variable expression holding the sandbox token inside the guest script. */
   readonly tokenExpr: string;
+  readonly basis?: boolean;
   /** Lightweight metadata manifest only (never contains full binary blobs). */
   readonly manifest?: readonly AssetDescriptorEntry[];
 }
@@ -25,6 +26,7 @@ export interface GuestAssetRuntimeOptions {
  * four game categories without embedding large binary blobs into `srcdoc`.
  */
 export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions): string {
+  if (!options.manifest?.length) return EMPTY_ASSET_RUNTIME;
   const withWasm = hasWasmAsset(options.manifest);
   const entries = (options.manifest ?? []).map((entry) => ({
     path: entry.path,
@@ -39,7 +41,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   const variantModels = models.some(entry => entry.modelGpu?.images.length !== 0);
   const dds = entries.some(entry => /\.dds$/i.test(entry.path));
   const raster = entries.some(entry => RASTER_TYPES.some(type => type === (entry.mimeType || entry.mediaType)));
-  const textures = dds || raster;
+  const textures = dds || raster || (options.basis===true && entries.some(e=>/\.ktx2$/i.test(e.path)));
   const manifestJson = safeJsonForInlineScript(entries);
 
   return String.raw`
@@ -916,3 +918,22 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   }
 `;
 }
+
+// An empty manifest cannot start a broker request. Retain cheap discovery
+// and teardown without installing listeners, queues, loaders or caches.
+const EMPTY_ASSET_RUNTIME = String.raw`
+  let __assetDisposed=false;
+  function __installInlineAssets(items){
+    if (items?.length) throw Error('No game assets were declared.');
+  }
+  function __disposeUniversalAssets(){__assetDisposed=true;}
+  if (!Object.hasOwn(window,'StudyVerseAssets')) {
+    Object.defineProperty(window,'StudyVerseAssets',{value:Object.freeze({
+      list:()=>[],listManifest:()=>[],has:()=>false,getMetadata:()=>null,
+      supportsTextureQuality:false,
+      getStats:()=>({manifestCount:0,inlineCount:0,cachedResourceCount:0,
+        encodedCachedBytes:0,pendingRequests:0,queuedRequests:0,disposed:__assetDisposed}),
+      dispose:__disposeUniversalAssets
+    })});
+  }
+`;

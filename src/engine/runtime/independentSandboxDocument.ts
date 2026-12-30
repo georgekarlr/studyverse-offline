@@ -71,7 +71,7 @@ export function buildIndependentSandboxDocument(
     cspOptions: { allowWasm: compiled.requiresWasm || hasWasmAsset(source.assetManifest), allowWorkerBlob: compiled.requiresWorkerBlob },
     scriptBody: `  const token = ${json(token)}, version = ${INDEPENDENT_PROTOCOL_VERSION}, container = document.getElementById('game-root');
   let state = null, started = false, disposed = false, cleanup = null;
-  ${buildGuestCleanupHostScript()}
+  ${buildGuestCleanupHostScript(compiled.requiresWorkerBlob)}
   let nextReqId = 1;
   const listeners = new Set();
   const send = (type, fields = {}) => window.parent.postMessage({ version, token, type, ...fields }, '*');
@@ -88,6 +88,7 @@ export function buildIndependentSandboxDocument(
     policy: { ...buildAdvisoryRuntimePolicy(), ...(source.runtimePolicy ?? {}) },
   })}
   ${buildGuestAssetRuntimeScript({
+    basis: compiled.resolvedGraph.requiredBundleIds.includes('basis'),
     tokenExpr: 'token',
     manifest: source.assetManifest,
   })}
@@ -120,7 +121,7 @@ export function buildIndependentSandboxDocument(
     requestExit: () => sendReq('STUDYVERSE_INDEPENDENT_REQUEST_EXIT')
   });
   window.__STUDYVERSE_CSS__ = ${json(compiled.cssMap)};
-  ${buildGuestModuleLoaderScript(compiled.moduleFactories, 'Independent game module unavailable.', false)}
+  ${buildGuestModuleLoaderScript(compiled.moduleFactories, 'Independent game module unavailable.')}
   function receive(event) {
     const d = event.data;
     if (event.source !== window.parent || !d || d.token !== token || d.version !== version || disposed) return;

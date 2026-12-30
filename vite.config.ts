@@ -6,14 +6,16 @@ import {defineConfig} from 'vite';
 import {resolveBuildMetadata, writeOfflineShell} from './scripts/build-offline-shell.mjs';
 import {
   buildLocalPlayCanvasBundle,PLAYCANVAS_ASSET_PATH,
-  buildCompactPlayCanvasBundle,COMPACT_PLAYCANVAS_ASSET_PATH,
+  buildAmmoBundle,AMMO_ASSET_PATH,
+  buildBasisBundle,BASIS_ASSET_PATH,
 } from './scripts/build-renderer-packages.mjs';
 import {buildLocalSessionHostBundle,SESSION_HOST_ASSET_PATH} from './scripts/build-session-host-bundle.mjs';
 
 import {buildLocalAdventureHostBundle,ADVENTURE_HOST_ASSET_PATH} from './scripts/build-adventure-host-bundle.mjs';
 import {buildLocalIndependentHostBundle,INDEPENDENT_HOST_ASSET_PATH} from './scripts/build-independent-host-bundle.mjs';
 const localEngineAssets=[
-  {path:COMPACT_PLAYCANVAS_ASSET_PATH,build:buildCompactPlayCanvasBundle},
+  {path:AMMO_ASSET_PATH,build:buildAmmoBundle},
+  {path:BASIS_ASSET_PATH,build:buildBasisBundle},
   {path:PLAYCANVAS_ASSET_PATH,build:buildLocalPlayCanvasBundle},
   {path:SESSION_HOST_ASSET_PATH,build:buildLocalSessionHostBundle},
   {path:ADVENTURE_HOST_ASSET_PATH,build:buildLocalAdventureHostBundle},
@@ -21,7 +23,7 @@ const localEngineAssets=[
 ];
 
 export default defineConfig(() => {
-  const buildMeta = resolveBuildMetadata(__dirname);
+  const buildMeta = resolveBuildMetadata(import.meta.dirname);
   return {
     define: {
       'import.meta.env.VITE_STUDYVERSE_BUILD_ID': JSON.stringify(buildMeta.buildId),
@@ -56,19 +58,19 @@ export default defineConfig(() => {
         apply: 'build',
         closeBundle: {order:'post',sequential:true,handler(error?: Error): void {
           if (error) return;
-          const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const distDir = path.resolve(import.meta.dirname, 'dist');
+          const srcAssets = path.resolve(import.meta.dirname, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
-          writeOfflineShell(distDir,path.resolve(__dirname,'src/pwa/sw.js'),buildMeta);
+          writeOfflineShell(distDir,path.resolve(import.meta.dirname,'src/pwa/sw.js'),buildMeta);
         }}
       },
     ],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
       },
     },
     server: {

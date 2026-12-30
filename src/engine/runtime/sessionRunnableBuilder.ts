@@ -10,7 +10,7 @@ import {assertSessionSourceFiles,assertSessionRunnableRecord} from './sessionSou
 import {parseSessionRunnableApp,verifyParsedSessionRunnableAssets} from './sessionRunnableImport';
 import {createSessionSampleQueue,validateSessionSupportedTypes} from './sessionAuthoring';
 import {getStandaloneSessionModeOptions,parseSessionRequirements} from './sessionCompatibility';
-import {SANDBOX_CSP_POLICY} from './sandboxPolicy';
+import { standaloneHostPolicy } from './universal/sandboxBootstrap';
 import {STANDALONE_PRESENTATION_CSS,standalonePresentationMarkup} from './standalonePresentation';
 import type {PreparedCandidateAsset} from './assetPreflight';
 import {encodeAssetBackupEntries,type AssetBackupEntry} from './assetBackupEntries';
@@ -133,7 +133,7 @@ async function buildTrustedStandaloneDocument(
   const menu='<h1>'+escapeHtml(manifest.name)+'</h1><p>Offline sample session. No study history is saved.</p>'+compatibilityHint+'<label>Answer checking <select id="sv-session-mode">'+optionHtml+'</select></label><p id="sv-session-progress" role="status">Preparing sample session…</p>'+
     '<div class="controls"><button id="sv-session-prev" type="button">Previous</button><button id="sv-session-next" type="button">Next</button><button id="sv-session-edit" type="button">Edit Answer</button><button id="sv-session-finish" type="button">Finish &amp; Review</button><button id="sv-session-again" type="button">Play Again</button></div>'+
     '<div id="sv-session-confirm" hidden><p id="sv-session-confirm-text"></p><div class="controls"><button id="sv-session-confirm-yes" type="button">Confirm</button><button id="sv-session-confirm-no" type="button">Cancel</button></div></div><p id="sv-session-feedback" role="status"></p><div id="sv-session-review"></div>';
-  const html='<!doctype html>\n<html lang="en"><head><meta http-equiv="Content-Security-Policy" content="'+SANDBOX_CSP_POLICY+" frame-src 'self' about:;"+'"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+escapeHtml(manifest.name)+'</title><style>'+STANDALONE_PRESENTATION_CSS+'</style></head><body>'+
+  const html='<!doctype html>\n<html lang="en"><head><meta http-equiv="Content-Security-Policy" content="'+standaloneHostPolicy(guestDocument)+" frame-src 'self' about:;"+'"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+escapeHtml(manifest.name)+'</title><style>'+STANDALONE_PRESENTATION_CSS+'</style></head><body>'+
     standalonePresentationMarkup('sv-session-stage',menu)+SESSION_MANIFEST_TAG+scriptJson(manifest)+'</script>'+SESSION_CONFIG_TAG+scriptJson(config)+'</script><script>'+hostScript+'\nStudyVerseSessionStandalone.startStandaloneSession();</script></body></html>';
   if(new TextEncoder().encode(html).byteLength>MAX_RUNNABLE_APP_BYTES)throw Error('Session runnable application exceeds the 14 MiB HTML limit. Export a .studyverse-package.zip package for larger projects.');
   const parsed=parseSessionRunnableApp(html);

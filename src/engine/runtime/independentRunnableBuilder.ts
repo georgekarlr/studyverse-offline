@@ -17,7 +17,7 @@ import {
   type IndependentRunnableManifest,
   type IndependentStandaloneConfig,
 } from './independentRunnableContract';
-import { SANDBOX_CSP_POLICY } from './sandboxPolicy';
+import { standaloneHostPolicy } from './universal/sandboxBootstrap';
 import { STANDALONE_PRESENTATION_CSS, standalonePresentationMarkup } from './standalonePresentation';
 
 const host = createLocalEngineCapability({
@@ -84,7 +84,7 @@ export async function buildSavedIndependentRunnableApp(input: GameModuleRecord,c
     '</div><p id="sv-ind-feedback" role="status"></p>';
   const raw =
     '<!doctype html><html lang="en"><head><meta http-equiv="Content-Security-Policy" content="' +
-    SANDBOX_CSP_POLICY +
+    standaloneHostPolicy(guestDocument) +
     " frame-src 'self' about:;" +
     '"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' +
     htmlEscape(manifest.name) +

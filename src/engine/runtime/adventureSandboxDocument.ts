@@ -71,7 +71,7 @@ export function buildAdventureSandboxDocument(
     cspOptions: { allowWasm: compiled.requiresWasm || hasWasmAsset(source.assetManifest), allowWorkerBlob: compiled.requiresWorkerBlob },
     scriptBody: `  const token = ${json(token)}, version = ${ADVENTURE_PROTOCOL_VERSION}, container = document.getElementById('game-root');
   let state = null, started = false, disposed = false, cleanup = null;
-  ${buildGuestCleanupHostScript()}
+  ${buildGuestCleanupHostScript(compiled.requiresWorkerBlob)}
   let nextReqId = 1;
   const listeners = new Set();
   const send = (type, fields = {}) => window.parent.postMessage({ version, token, type, ...fields }, '*');
@@ -88,6 +88,7 @@ export function buildAdventureSandboxDocument(
     policy: { ...buildAdvisoryRuntimePolicy(), ...(source.runtimePolicy ?? {}) },
   })}
   ${buildGuestAssetRuntimeScript({
+    basis: compiled.resolvedGraph.requiredBundleIds.includes('basis'),
     tokenExpr: 'token',
     manifest: source.assetManifest,
   })}
@@ -140,7 +141,7 @@ export function buildAdventureSandboxDocument(
     requestExit: () => sendReq('STUDYVERSE_ADVENTURE_REQUEST_EXIT')
   });
   window.__STUDYVERSE_CSS__ = ${json(compiled.cssMap)};
-  ${buildGuestModuleLoaderScript(compiled.moduleFactories, 'Adventure module unavailable.', false)}
+  ${buildGuestModuleLoaderScript(compiled.moduleFactories, 'Adventure module unavailable.')}
   function receive(event) {
     const d = event.data;
     if (event.source !== window.parent || !d || d.token !== token || d.version !== version || disposed) return;

@@ -1,38 +1,30 @@
-// Each profile selects native PlayCanvas constructors at application startup.
-// Keep the bundled namespace intact for projects that need additional systems.
+// The managed route attaches an initialized application explicitly. No
+// interception of AppBase construction, start, init or the native update loop.
 export const APPLICATION_SOURCE = String.raw`
-  // Raw AppBase instances get a graphics device during init. Attach exactly
-  // once at start or when the first host helper needs the initialized app.
-  const pendingApps=new Map();
-  function forgetPendingApp(){pendingApps.delete(this);}
-  function applicationStarted() {
-    bindingFor(this);
-  }
-  function prepareApplication(app,pc) {
-    if (appBindings.has(app) || pendingApps.has(app)) return app;
-    if (typeof __registerPlayCanvasApp==='function') __registerPlayCanvasApp(app,pc,getPerformanceProfile);
-    pendingApps.set(app,pc);
-    app.once('destroy',forgetPendingApp);
-    app.once('start',applicationStarted);
-    return app;
-  }
   function bindingFor(app) {
-    const binding=appBindings.get(app);
-    if (binding || !app?.graphicsDevice || !pendingApps.has(app)) return binding;
-    registerApplication(app,pendingApps.get(app));
-    return appBindings.get(app);
+    return activeBinding?.app===app ? activeBinding : null;
   }
-  function registerApplication(app,pc) {
-    if (appBindings.has(app)) return app;
-    if (pendingApps.delete(app)) {
-      app.off('destroy',forgetPendingApp);
-      app.off('start',applicationStarted);
-    } else if (typeof __registerPlayCanvasApp==='function') {
-      __registerPlayCanvasApp(app,pc,getPerformanceProfile);
+  function registerPlayCanvasApp(app) {
+    return attachApplication(app, nativeLibrary?.AppBase);
+  }
+  function attachApplication(app, AppBase) {
+    if (graphicsClosed) throw Error('The session has ended.');
+    if (bindingFor(app)) return app;
+    if (activeBinding) throw Error('Destroy the active PlayCanvas application first.');
+    if (!AppBase || !(app instanceof AppBase) || !app.graphicsDevice?.canvas ||
+        !['webgl2','webgpu'].includes(app.graphicsDevice.deviceType) || typeof app.render!=='function')
+      throw Error('Initialize a native PlayCanvas application before registering it.');
+    const device=app.graphicsDevice;
+    trackDevice(device);
+    try {
+      attachPlayCanvas(app,nativeLibrary);
+      if (typeof __registerPlayCanvasApp==='function') __registerPlayCanvasApp(app,nativeLibrary,getPerformanceProfile);
+      pendingDevices.delete(device);
+      return app;
+    } catch (error) {
+      bindingFor(app)?.dispose(true);
+      throw error;
     }
-    trackDevice(app.graphicsDevice);
-    try {attachPlayCanvas(app,pc);} catch (_e) { /* Optional APIs must not prevent launch. */ }
-    return app;
   }
 `;
 
@@ -63,18 +55,19 @@ export const PROFILE_SOURCE = String.raw`
     const systems=[pc.CameraComponentSystem], handlers=[pc.TextureHandler,pc.JsonHandler,pc.BinaryHandler];
     if (!spriteProfile) {
       systems.push(pc.RenderComponentSystem);
-      if (unlit!==true) systems.push(pc.LightComponentSystem);
+      if (unlit!==true) systems.push(typeof bindShadowLights==='function'
+        ? bindShadowLights(pc.LightComponentSystem,pc) : pc.LightComponentSystem);
       handlers.push(pc.RenderHandler,pc.MaterialHandler,pc.CubemapHandler,pc.ContainerHandler);
     }
     if (animation) {
-      systems.push(pc.AnimComponentSystem);
+      systems.push(bindMotionSystem(pc.AnimComponentSystem,'onAnimationUpdate'));
       handlers.push(pc.AnimationHandler,pc.AnimClipHandler,pc.AnimStateGraphHandler);
     }
     if (spriteProfile || sprites) {
       systems.push(pc.SpriteComponentSystem);
       handlers.push(pc.TextureAtlasHandler,pc.SpriteHandler);
     }
-    if (particles) systems.push(pc.ParticleSystemComponentSystem);
+    if (particles) systems.push(bindMotionSystem(pc.ParticleSystemComponentSystem,'onUpdate'));
     if (audio) {
       systems.push(pc.SoundComponentSystem,pc.AudioListenerComponentSystem);
       handlers.push(pc.AudioHandler);
@@ -82,7 +75,10 @@ export const PROFILE_SOURCE = String.raw`
     // Extensions are additive. Validate before allocating an app or audio context.
     function constructors(defaults,extensions){
       if (!Array.isArray(extensions)) throw Error('Provide an array of PlayCanvas constructors.');
-      const types=new Set([...defaults,...extensions]);
+      const types=new Set(defaults);
+      for (const type of extensions) {
+        if (!defaults.some(Default=>type && typeof type==='function' && type.prototype && Default.prototype instanceof type)) types.add(type);
+      }
       for (const type of types) if (typeof type!=='function') throw Error('Missing PlayCanvas constructor.');
       return Array.from(types);
     }
@@ -98,17 +94,10 @@ export const PROFILE_SOURCE = String.raw`
       settings.soundManager=new pc.SoundManager();
     return settings;
   }
-  function createPlayCanvasApp(pc,canvas,options={}) {
-    // Named imports keep the compact build eligible. A factory device
-    // identifies its bound module until ownership passes to the app.
-    if (arguments.length===2 && canvas?.graphicsDevice) {
-      options=canvas;
-      canvas=pc;
-      pc=devices.get(options.graphicsDevice);
-    }
-    const device=options.graphicsDevice;
-    const library=nativeLibraries.get(pc) ?? pc;
-    const AppBase=library?.AppBase;
+  function createPlayCanvasApp(canvas,options={}) {
+    if (graphicsClosed) throw Error('The session has ended.');
+    if (activeBinding) throw Error('Destroy the active PlayCanvas application before creating another graphics device.');
+    const pc=nativeLibrary, AppBase=pc?.AppBase, device=options.graphicsDevice;
     if (!AppBase || !pc.AppOptions || !canvas || device?.canvas!==canvas ||
         !['webgl2','webgpu'].includes(device.deviceType))
       throw Error('Create a PlayCanvas graphics device for this canvas first.');
@@ -116,7 +105,6 @@ export const PROFILE_SOURCE = String.raw`
     const native=options instanceof pc.AppOptions;
     const budget=native ? undefined : lightingBudget(device,options.lighting);
     const settings=native ? options : profileOptions(pc,options);
-    // We own init here, so skip the proxy and pending-start listeners.
     const app=new AppBase(canvas);
     try {
       app.init(settings);
@@ -132,7 +120,7 @@ export const PROFILE_SOURCE = String.raw`
         if (budget.maxLights!==undefined) lighting.maxLights=budget.maxLights;
         lighting.maxLightsPerCell=budget.maxLightsPerCell;
       }
-      return registerApplication(app,library);
+      return attachApplication(app, AppBase);
     } catch (error) {
       try {app.destroy();} catch (_e) {}
       throw error;

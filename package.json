@@ -13,7 +13,7 @@
     "typecheck": "tsc --noEmit",
     "verify:binary-policy": "node scripts/verify-binary-policy.mjs",
     "tauri": "tauri",
-    "test:pwa": "tsx --test tests/pwa/offline-shell.test.mjs tests/pwa/worker-install-gate.test.mjs"
+    "test:pwa": "node --import tsx --test tests/pwa/offline-shell.test.mjs tests/pwa/worker-install-gate.test.mjs"
   },
   "dependencies": {
     "@fontsource/dm-sans": "^5.3.0",
@@ -51,6 +51,10 @@
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",
-    "playcanvas": "2.25.0"
+    "playcanvas": "2.25.0",
+    "rolldown": "1.6.0",
+    "sync-ammo": "0.1.2",
+    "@h00w/basis-universal-transcoder": "2.1.0",
+    "draco3dgltf": "1.5.9"
   }
 }

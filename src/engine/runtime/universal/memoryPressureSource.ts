@@ -13,23 +13,13 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
     if (!globalUsage) return engineBytes;
     return globalUsage.total+Math.max(0,engineBytes-globalUsage.bytes.gpu);
   }
-  // AppStats reports device-wide allocations. Multiple bindings can see
-  // the same buffers, even when they render on independent clocks.
-  const deviceMemory=new Map();
-  function attachMemory(app){
-    const device=app.graphicsDevice;
-    let memory=deviceMemory.get(device);
-    if (!memory) {
-      memory={device,apps:new Set(),bytes:0,next:0};
-      deviceMemory.set(device,memory);
-    }
-    memory.apps.add(app);
-    return memory;
+  let deviceMemory=null;
+  function attachMemory(app) {
+    return deviceMemory={device:app.graphicsDevice,app,bytes:0,next:0};
   }
-  function detachMemory(memory,app){
-    memory.apps.delete(app);
-    if (memory.apps.size) return;
-    deviceMemory.delete(memory.device);
+  function detachMemory(memory) {
+    if (deviceMemory!==memory) return;
+    deviceMemory=null;
     sampleEngineMemory(memory,0);
   }
   function recordEngineMemory(memory,bytes){
@@ -40,11 +30,11 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
     return true;
   }
   function readDeviceMemory(memory){
-    if (memory.apps.size && !memory.device.contextLost)
-      recordEngineMemory(memory,memory.apps.values().next().value.stats?.vramTotalBytes);
+    if (memory===deviceMemory && !memory.device.contextLost)
+      recordEngineMemory(memory,memory.app.stats?.vramTotalBytes);
   }
   function refreshEngineMemory(){
-    for (const memory of deviceMemory.values()) readDeviceMemory(memory);
+    if (deviceMemory) readDeviceMemory(deviceMemory);
     checkPressure();
   }
   function sampleEngineMemory(memory,bytes){
@@ -132,7 +122,7 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
       // Capture the owner before destroy() drops the device reference.
       // Releasing an alias alone does not free the underlying allocation.
       const recheck=memoryPressure && group.gpu && group.entries.size===1 && engineBytes;
-      const owner=recheck && deviceMemory.get(entry.identity.device);
+      const owner=recheck && deviceMemory?.device===entry.identity.device && deviceMemory;
       if (!entry.evict(entry,true)) break;
       if (owner) readDeviceMemory(owner);
       // Custom disposers can wrap resources on more than one device.
@@ -148,7 +138,7 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
     cancelMemoryReport();
     memoryObservers.clear();
     backgroundObservers.clear();
-    deviceMemory.clear();
+    deviceMemory=null;
     if (resident) {
       for (const group of resident.values()) group.queue?.remove(group);
       resident.clear();

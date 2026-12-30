@@ -107,7 +107,7 @@ const FORMAT_CAPABILITY_NOTES: Readonly<Record<string, string>> = {
   svg: 'Sanitized on upload (scripts, foreignObject, inline event handlers, and external URLs stripped).',
   gltf: 'Multi-file .gltf requires all referenced relative .bin and texture files in the same project.',
   obj: 'Supports relative mtllib material files; referenced .mtl and texture maps must exist in project assets.',
-  ktx2: 'KTX2 is stored as bytes only. Export raster images or compatible DDS textures before importing for rendering.',
+  ktx2: 'Use loadKtx2 from the SDK to render flat Basis Universal textures with mip levels. Prepare KTX2 textures for offline play.',
   dds: 'PlayCanvas requires S3TC or BC compression support for DDS textures. Supply a fallback image.',
   hdr: 'Radiance RGBE environment map parsed via readArrayBuffer()/readBytes() inside WebGL/PlayCanvas games.',
   wasm: 'Compile or instantiate locally with StudyVerseAssets.compileWasm() or instantiateWasm().',

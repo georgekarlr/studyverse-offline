@@ -309,7 +309,7 @@ export interface GameModuleFile {
 
 export type SessionEncounterOption = 'standard' | 'completion' | 'mastery';
 
-export type SessionProgressionPolicy = 'any' | 'continuous_only';
+export type SessionProgressionPolicy = 'continuous_only';
 
 export interface SessionRequirements {
   progressionPolicy: SessionProgressionPolicy;

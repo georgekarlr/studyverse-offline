@@ -243,8 +243,8 @@ ${configBlock}
     }
   };
 
-  ${useHost ? buildGuestCleanupHostScript() : ''}
-  ${inline ? buildGuestAssetRuntimeScript({tokenExpr:'__token', manifest:inline.manifest}) : ''}
+  ${useHost ? buildGuestCleanupHostScript(compiled.requiresWorkerBlob) : ''}
+  ${inline ? buildGuestAssetRuntimeScript({tokenExpr:'__token', manifest:inline.manifest,basis:resolvedGraph.requiredBundleIds.includes('basis')}) : ''}
   ${inline ? `{
     const block = document.getElementById('studyverse-inline-assets');
     __installInlineAssets(JSON.parse(block.textContent));
