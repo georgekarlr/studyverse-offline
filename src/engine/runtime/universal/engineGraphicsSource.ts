@@ -322,14 +322,19 @@ export function engineGraphicsSource(motion:boolean) {
       postEvent=listen(postEvent,active,'postrender',rendered);
       endEvent=listen(endEvent,timed,'frameend',endFrame);
     };
-    // Resizes and effect changes share one native draw. Leave manual
-    // applications and explicit requests made by the game alone.
+    // Loop changes, resizes and effects share one pending draw. Explicit
+    // native requests can satisfy it before the next deadline.
     let resizeEvent, pendingRedraw=false;
-    function redraw(){
-      if (!held || app.xr?.active || !(binding.onDemand || binding.idle)) return;
-      pendingRedraw=binding.idle || hostPaused || pageHidden || device.contextLost;
+    function requestDraw(immediate=false){
+      pendingRedraw=held && !app.xr?.active && (binding.idle || hostPaused || pageHidden ||
+        device.contextLost || (!immediate && capped && !binding.due));
       if (!pendingRedraw && !app.renderNextFrame) app.renderNextFrame=true;
     }
+    function redraw(){
+      // A resized or restored back buffer needs a fresh image immediately.
+      if (held && !app.xr?.active && (binding.onDemand || binding.idle)) requestDraw(true);
+    }
+    binding.requestDraw=requestDraw;
     binding.redraw=redraw;
     binding.syncPresentation=function(){
       const hold=!app.xr?.active && (hostPaused || binding.idle || binding.staging || binding.onDemand ||
@@ -343,12 +348,12 @@ export function engineGraphicsSource(motion:boolean) {
       }
       if (held && (binding.onDemand || (binding.idle && resizeEvent))) {
         resizeEvent ??= device.on?.('resizecanvas',redraw);
-        if (pendingRedraw) redraw();
+        if (pendingRedraw) requestDraw();
       } else if (resizeEvent) {
         resizeEvent.off();
         resizeEvent=null;
-        pendingRedraw=false;
       }
+      if (!held) pendingRedraw=false;
     };
     binding.resetDeadline=function(){
       binding.due=true;
@@ -371,6 +376,7 @@ export function engineGraphicsSource(motion:boolean) {
           if (binding.due) nextDue=(!nextDue || tickTime-nextDue>=period ? tickTime : nextDue)+period;
         }
       }
+      if (pendingRedraw && binding.due) requestDraw();
       if (!binding.collect) return;
       binding.ticked=true;
       binding.time=tickTime;
@@ -463,6 +469,7 @@ export function engineGraphicsSource(motion:boolean) {
       }
     }
     function rendered(){
+      pendingRedraw=false;
       if (endEvent) presented=true;
       // PlayCanvas records this timestamp before every render, even when
       // the project renders manually between native update ticks.

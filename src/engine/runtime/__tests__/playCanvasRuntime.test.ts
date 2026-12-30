@@ -333,6 +333,76 @@ test('Particle suspension covers native additions and removals, preserving UI an
   app.destroy();runCleanups();
 });
 
+test('First particle activation during suspension respects autoplay, manual pause and ownership',t=>{
+  const {sdk,create,applyGraphics,setHidden,runCleanups}=nativeAppTest();
+  const app=create({particles:true});
+  t.after(()=>{app.destroy();runCleanups();});
+  const parent=new Entity('pool',app);
+  parent.enabled=false;
+  app.root.addChild(parent);
+  function effect(root=app.root,enabled=false,autoPlay=true){
+    const e=new Entity('effect',app);
+    root.addChild(e);
+    e.addComponent('particlesystem',{numParticles:2,loop:true,enabled,autoPlay});
+    return e.particlesystem!;
+  }
+  const component=effect(), child=effect(parent,true), both=effect(parent);
+  const manual=effect(parent,true), stopped=effect(parent,true,false), ui=effect(parent,true);
+  const removed=effect(parent,true), released=effect(parent,true);
+  manual.pause();
+  const systems=app.systems.list.slice();
+  const release=sdk.registerGameplayMotion({particles:[component,child,both,manual,stopped,removed]});
+  applyGraphics('high',{},false,true);
+  const extra=sdk.registerGameplayMotion({particles:[released,child]});
+  removed.entity.removeComponent('particlesystem');
+  extra();
+  component.enabled=both.enabled=true;
+  parent.enabled=true;
+  const effects=[component,child,both,manual,stopped,ui,released];
+  const advanced=()=>effects.map(c=>c.emitter!.simTimeTotal>0);
+  setHidden(true);
+  applyGraphics('high');
+  for(let i=0;i<60;i++) app.update(1/60);
+  assert.deepEqual(advanced(),[false,false,false,false,false,true,true]);
+  setHidden(false);
+  app.update(1/60);
+  assert.deepEqual(advanced(),[true,true,true,false,false,true,true]);
+  assert.deepEqual(app.systems.list,systems);
+  release();
+});
+
+test('Dormant particles and shadows share one hierarchy observer and release it independently',t=>{
+  const {sdk,create,applyGraphics,runCleanups}=nativeAppTest();
+  const app=create({particles:true});
+  t.after(()=>{app.destroy();runCleanups();});
+  const count=app.systems.list.length;
+  const actor=new Entity('lamp',app);
+  actor.enabled=false;
+  app.root.addChild(actor);
+  actor.addComponent('light',{type:'directional',castShadows:true,shadowResolution:2048});
+  actor.addComponent('particlesystem',{numParticles:2});
+  const light=actor.light!, effect=actor.particlesystem!;
+  const shadows=sdk.registerGraphicsEffects({shadowLights:[light]});
+  const release=sdk.registerGameplayMotion({particles:[effect]});
+  applyGraphics('performance',{},false,true);
+  assert.equal(app.systems.list.length,count+1);
+  const clone=actor.clone();
+  assert.deepEqual(Object.keys(clone.c).sort(),['light','particlesystem']);
+  clone.destroy();
+  actor.enabled=true;
+  app.update(1/60);
+  assert.equal(effect.emitter!.simTimeTotal,0);
+  assert.equal(light.shadowResolution,512);
+  actor.enabled=false;
+  assert.equal(light.shadowResolution,2048);
+  shadows();
+  assert.equal(app.systems.list.length,count);
+  actor.enabled=true;
+  assert.equal(effect.isPlaying(),false);
+  release();
+  assert.equal(effect.isPlaying(),true);
+});
+
 test('Particle play and resume wait for the last hold and preserve manual pause and stop',()=>{
   const {sdk,create,applyGraphics,runCleanups}=nativeAppTest();
   const app=create({particles:true});
@@ -2283,6 +2353,110 @@ test('Native motion keeps its original position in the update phases across prep
   assert.equal(subscribe.mock.callCount(),0);
   assert.equal(unsubscribe.mock.callCount(),0);
   loop.dispose();app.destroy();runCleanups();
+});
+
+test('Native presentation caps hold with every-update callbacks, on-demand and continuous siblings',t=>{
+  const {sdk,create,applyGraphics,runCleanups}=nativeAppTest();
+  const app=create();
+  t.after(()=>{app.destroy();runCleanups();});
+  applyGraphics('performance',{fps:'30',dynamic:'off'});
+  let draws=0,updates=0,ticks=0;
+  app.on('postrender',()=>draws++);
+  const loop=sdk.createLoop(()=>{updates++;return true;},{adaptive:false,requestRender:true,emitTelemetry:false});
+  const sibling=sdk.createLoop(()=>{ticks++;},{emitTelemetry:false});
+  loop.start(app);
+  for (let i=0;i<240;i++){
+    if (i===120) sibling.start(app);
+    app.tick(1000+i*1000/120);
+  }
+  assert.deepEqual([updates,ticks,draws],[240,30,60]);
+  loop.dispose();sibling.dispose();
+});
+
+test('Capped on-demand requests persist to the next draw, including one-off native draws',t=>{
+  const {sdk,app,applyGraphics,runCleanups}=performanceApp();
+  t.after(()=>{app.fire('destroy');runCleanups();});
+  applyGraphics('high',{fps:'30',dynamic:'off'});
+  let dirty=false;
+  const opts={requestRender:true,adaptive:false,emitTelemetry:false};
+  const a=sdk.createLoop(()=>dirty,opts), b=sdk.createLoop(()=>dirty,opts);
+  a.start(app);b.start(app);
+  const step=(changed=false)=>{dirty=changed;app.step(1000/120);};
+  step();step(true);step(true);step();
+  assert.equal(app.draws,0);
+  step();
+  assert.equal(app.draws,1);
+  step(true);
+  app.renderNextFrame=true;
+  step();step();step();
+  assert.equal(app.draws,2);
+  step(true);
+  a.pause();b.pause();
+  step();step();
+  assert.equal(app.draws,2);
+  b.resume();step();
+  assert.equal(app.draws,3);
+  step(true);
+  applyGraphics('high',{fps:'unlimited',dynamic:'off'});
+  step();step();
+  assert.equal(app.draws,4);
+  applyGraphics('high',{fps:'30',dynamic:'off'});
+  const continuous=sdk.createLoop(()=>{});
+  continuous.start(app);
+  step();step(true);
+  continuous.dispose();
+  step();step();
+  assert.equal(app.draws,5);
+  step();
+  assert.equal(app.draws,6);
+  step(true);app.graphicsDevice.fire('resizecanvas');
+  step();
+  assert.equal(app.draws,7);
+  step();step();
+  assert.equal(app.draws,7,'the resize already presented the pending change');
+  a.dispose();b.dispose();
+});
+
+test('Redundant pause and resume preserve the running clock, fixed steps and input edges',t=>{
+  const {sdk,app,runCleanups}=performanceApp();
+  t.after(()=>{app.fire('destroy');runCleanups();});
+  let elapsed=0,steps=0,taps=0,edge=1;
+  const loop=sdk.createLoop((dt:number)=>{elapsed+=dt;},{
+    adaptive:false,fixedDt:1/60,input:()=>{const bits=edge;edge=0;return bits;},
+    simulate:(_dt:number,actions:number)=>{steps++;taps+=actions;}
+  });
+  loop.start(app);
+  for(let i=0;i<61;i++){loop.resume();app.step(1000/60);}
+  assert.deepEqual([Math.round(elapsed*1000),steps,taps],[1000,60,1]);
+  loop.pause();loop.pause();app.step(100);
+  loop.resume();app.step(100);app.step(1000/60);
+  assert.equal(steps,61);
+  loop.dispose();
+});
+
+test('Visibility status and notifications follow each loop setting and the host hold',t=>{
+  const {sdk,app,setHidden,restorePage,applyGraphics,runCleanups}=performanceApp();
+  t.after(()=>{app.fire('destroy');runCleanups();});
+  const changes:boolean[]=[];
+  const main=sdk.createLoop(()=>false);
+  const background=sdk.createLoop(()=>false,{pauseOnHidden:false,onVisibilityChange:(hidden:boolean)=>changes.push(hidden)});
+  main.start(app);background.start(app);
+  function check(loop:typeof main,active:boolean){
+    const stats=loop.getStats();
+    assert.deepEqual([loop.isRunning(),stats.running,stats.paused],[active,active,!active]);
+  }
+  setHidden(true);
+  check(main,false);check(background,true);
+  applyGraphics('high',{},false,true);
+  check(main,false);check(background,false);
+  restorePage(false);
+  check(main,false);check(background,false);
+  main.pause();applyGraphics('high');
+  check(main,false);check(background,true);
+  main.resume();check(main,true);
+  main.dispose();background.dispose();
+  setHidden(true);
+  assert.deepEqual(changes,[true,false]);
 });
 
 test('Multiple simulation loops share a visibility snapshot across ticks, tab switches and cached page restores',()=>{

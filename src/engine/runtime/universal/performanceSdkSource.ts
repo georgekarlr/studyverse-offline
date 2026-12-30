@@ -1,9 +1,7 @@
 import {GRAPHICS_MODES} from './profileSource';
-import { ADVANCED_GRAPHICS_SOURCE } from './advancedGraphicsSource';
 
 // Emitted inside the isolated game SDK. No renderer or engine dependency.
 export const PERFORMANCE_SDK_SOURCE = String.raw`
-  ${ADVANCED_GRAPHICS_SOURCE}
   ${GRAPHICS_MODES}
   var graphicsMode = 'auto', graphicsScale = 1, graphicsInitialized = false;
   var adaptiveLoops=0, hostPaused=false;

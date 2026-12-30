@@ -21,12 +21,40 @@ export function motionSource(physics:boolean,registered:boolean,guard:boolean) {
   `;
 }
 
+// PlayCanvas creates the emitter on first enable. Wait only for that
+// transition, then capture the real playback state, including manual
+// pauses and autoPlay:false. Dormant components need no hierarchy listener
+// until the component itself is enabled under a disabled parent.
+const PARTICLE_HOLD_SOURCE=String.raw`
+    function stopWaiting(state){
+      state.enabledEvent?.off();
+      state.releaseHierarchy?.();
+      state.enabledEvent=state.releaseHierarchy=null;
+    }
+    function holdParticle(){
+      const component=this.component;
+      if (!this.watching || !component) return;
+      if (!component.emitter) {
+        if (!component.enabled)
+          this.enabledEvent ??= component.on('set_enabled',holdParticle,this);
+        else if (!component.entity.enabled)
+          this.releaseHierarchy ??= observeHierarchy(binding,component.entity,holdParticle,this);
+        return;
+      }
+      stopWaiting(this);
+      this.held=component.isPlaying();
+      if (this.held) component.pause();
+    }
+`;
+
 // Registration explicitly separates gameplay effects from menu effects.
 // No per-frame polling, component registry edits or replacement update loop.
-export const GAMEPLAY_MOTION_SOURCE = String.raw`
+export function gameplayMotionSource(particles:boolean) {
+  return String.raw`
   function gameplayMotion(binding) {
     const entries=new Map(), systems=new Map(), soundSlots=new Map();
     let suspended=binding.paused;
+    ${particles ? PARTICLE_HOLD_SOURCE : ''}
     // PlayCanvas passes our state as the event scope. These shared callbacks
     // are attached only while suspended, including for late registrations.
     function hold(item){
@@ -52,11 +80,7 @@ export const GAMEPLAY_MOTION_SOURCE = String.raw`
         if (state.held) component.playing=false;
         return;
       }
-      if (state.kind==='particlesystem') {
-        state.held=component.isPlaying();
-        if (state.held) component.pause();
-        return;
-      }
+      ${particles ? "if (state.kind==='particlesystem') return holdParticle.call(state);" : ''}
       component.on('play',hold,state);
       component.on('resume',hold,state);
       if (state.kind==='sound') {
@@ -74,10 +98,11 @@ export const GAMEPLAY_MOTION_SOURCE = String.raw`
         if (restore && held) component.playing=true;
         return;
       }
-      if (state.kind==='particlesystem') {
+      ${particles ? `if (state.kind==='particlesystem') {
+        stopWaiting(state);
         if (restore && held) component.resume();
         return;
-      }
+      }` : ''}
       component.off('play',hold,state);
       component.off('resume',hold,state);
       if (state.kind==='sound') {
@@ -181,10 +206,12 @@ export const GAMEPLAY_MOTION_SOURCE = String.raw`
     function release(){while (releases.length) releases.pop()();}
     try {
       for (const animation of animations) add(animation,'anim');
-      for (const particle of particles) add(particle,'particlesystem');
+      ${particles ? "for (const particle of particles) add(particle,'particlesystem');" :
+        "if (particles.length) throw Error('Import ParticleSystemComponentSystem to register particles.');"}
       for (const sprite of sprites) add(sprite,'sprite');
       for (const sound of sounds) add(sound?.component ?? sound,'sound',sound?.component ? sound.slots : undefined);
       return release;
     } catch (error) {release();throw error;}
   }
 `;
+}

@@ -252,10 +252,80 @@ test('Offline PlayCanvas links exactly the requested APIs and native rigid bodie
   const withGlb=await build(base,managed,models,modelApi);
   assert.equal(typeof withGlb.pc.ContainerHandler,'function');
 
+  await t.test('Named camera, shadow and callback imports omit independent native effects',async()=>{
+    const effects='registerPlayCanvasApp,registerGraphicsEffects';
+    const cameras=['CameraFrame','CameraComponentSystem'];
+    const lights=['LightComponentSystem'];
+    for (const features of [[],cameras,lights,[...cameras,...lights]]) {
+      const camera=features.includes('CameraFrame'), shadow=features.includes('LightComponentSystem');
+      const {pc,script,load}=await build([...base,'Entity',...features],effects);
+      const sdk=load('__builtin:studyverse/sdk');
+      assert.equal(script.includes('function cameraAA('),camera);
+      assert.equal(script.includes('function directCamera('),camera);
+      assert.equal(script.includes('function commitCamera('),camera);
+      assert.equal(script.includes('function shadowScheduler('),shadow);
+      assert.equal(script.includes('function observeHierarchy('),shadow);
+      assert.equal(script.includes('function manageEffect('),camera || shadow);
+      assert.equal(pc.TONEMAP_LINEAR!==undefined,camera);
+      assert.equal(pc.SHADOWUPDATE_THISFRAME!==undefined,shadow);
+      const device=new pc.NullGraphicsDevice();
+      Object.defineProperty(device,'deviceType',{value:'webgl2'});
+      const app=new pc.AppBase(device.canvas);
+      app.init(Object.assign(new pc.AppOptions(),{graphicsDevice:device,devtools:false,
+        componentSystems:features.filter(name=>name.endsWith('System')).map(name=>pc[name])}));
+      sdk.registerPlayCanvasApp(app);
+      const entity=new pc.Entity('scene',app);
+      app.root.addChild(entity);
+      const frame=camera && new pc.CameraFrame(app,entity.addComponent('camera'));
+      const light=shadow && entity.addComponent('light',{type:'directional',castShadows:true});
+      const callbacks=sdk.registerGraphicsEffects({shadows(){},antiAliasing(){}});
+      callbacks();
+      if (camera || shadow) {
+        const release=sdk.registerGraphicsEffects({cameraFrame:frame,shadowLights:light ? [light] : []});
+        entity.enabled=false;
+        entity.enabled=true;
+        release();
+        if (frame) frame.destroy();
+      } else {
+        assert.throws(()=>sdk.registerGraphicsEffects({shadowLights:[{}]}),/LightComponentSystem/);
+      }
+      app.destroy();
+    }
+    const fullSdk=buildGuestSdkFactoryCode(effects.split(','));
+    assert.match(fullSdk,/function shadowScheduler/);
+    assert.match(fullSdk,/function cameraAA/);
+  });
+
+  await t.test('Packaged particle holds use native activation without importing shadows',async()=>{
+    const {pc,script,load}=await build([...base,'Entity','ParticleSystemComponentSystem'],
+      'registerPlayCanvasApp,registerGameplayMotion,createLoop');
+    assert.doesNotMatch(script,/function shadowScheduler|function cameraAA/);
+    const sdk=load('__builtin:studyverse/sdk');
+    const device=new pc.NullGraphicsDevice();
+    Object.defineProperty(device,'deviceType',{value:'webgl2'});
+    device.disableParticleSystem=false;
+    const app=new pc.AppBase(device.canvas);
+    app.init(Object.assign(new pc.AppOptions(),{graphicsDevice:device,devtools:false,
+      componentSystems:[pc.ParticleSystemComponentSystem]}));
+    sdk.registerPlayCanvasApp(app);
+    const actor=new pc.Entity('pool',app);
+    const p=actor.addComponent('particlesystem',{numParticles:2});
+    const loop=sdk.createLoop(()=>{});
+    loop.start(app);
+    loop.pause();
+    const release=sdk.registerGameplayMotion({particles:[p]});
+    app.root.addChild(actor);
+    app.update(1/60);
+    assert.equal(p.emitter.simTimeTotal,0);
+    loop.resume();app.update(1/60);
+    assert.ok(p.emitter.simTimeTotal>0);
+    release();loop.dispose();app.destroy();
+  });
+
   // Test the actual named SDK and engine exports in the linked sandbox.
   const guarded=await build([...base,'Script','ScriptComponentSystem','Entity','AnimComponentSystem'],
     'registerPlayCanvasApp,createLoop,isGameplayPaused,registerGameplayMotion');
-  assert.doesNotMatch(guarded.script,/studyversePause|studyverseShadow|function evictIdle|binding.physicsScale/);
+  assert.doesNotMatch(guarded.script,/studyverseHierarchy|function holdParticle|function evictIdle|binding.physicsScale/);
   const game=guarded.load('__builtin:studyverse/sdk'), engine=guarded.pc;
   const gpuDevice=new engine.NullGraphicsDevice();
   Object.defineProperty(gpuDevice,'deviceType',{value:'webgl2'});
@@ -621,7 +691,7 @@ test('Offline PlayCanvas links exactly the requested APIs and native rigid bodie
       assert.equal(app.loader.getHandler(name),undefined);
     assert.ok(app.loader.getHandler('texture'));
     assert.ok(app.loader.getHandler(scene==='sprites' ? 'sprite' : 'render'));
-    assert.doesNotMatch(script,/studyversePause|studyverseShadow|function syncMotion|function gameplayMotion|function evictIdle|function sweepMemory/);
+    assert.doesNotMatch(script,/studyverseHierarchy|function syncMotion|function gameplayMotion|function evictIdle|function sweepMemory/);
     app.destroy();
   }
 });

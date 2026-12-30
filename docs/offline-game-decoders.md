@@ -20,7 +20,7 @@ The game sandbox supplies one external package, `playcanvas`. The optional `stud
 | Application presets | Copy a native PlayCanvas starter from Details in the JavaScript editor and edit its imports. |
 | A separate browser frame loop | For new projects, start the application once and attach a capped SDK loop with `loop.start(app)`. |
 
-SDK 7.0.0 rejects earlier SDK locks. Rebuild projects with the current SDK and PlayCanvas packages.
+SDK 8.0.0 rejects earlier SDK locks. Rebuild projects with the current SDK and PlayCanvas packages.
 
 The 3D starters include texture and render handlers. For declared GLB models, `StudyVerseAssets.loadModel` installs the native container handler on first use and keeps a handler supplied by the game. For direct registry loads, add `ContainerHandler` to the named imports and `options.resourceHandlers`. Sprite starters include the texture, atlas and sprite handlers. Add JSON, binary, material and cubemap handlers only when required.
 
@@ -101,11 +101,13 @@ Start the application once. Call `loop.start(app)` for capped gameplay callbacks
 
 Use `observeViewport(app, onResize, {maxDpr, maxDimension})` with a CSS-sized canvas. PlayCanvas sets the buffer dimensions. The callback reports the actual size for layout and input. Dispose the observer to restore the original resolution mode.
 
-For on-demand rendering, leave automatic rendering enabled at setup and pass `requestRender: true` to every active loop. Return `false` on idle ticks. The SDK combines changes to canvas size, scene resolution, registered shadows and CameraFrame anti-aliasing into one PlayCanvas draw. Device restoration also requests a draw. Paused loops defer this draw until resumed. For manual rendering, set `app.autoRender = false` before starting the loop and set `app.renderNextFrame = true` when you need a redraw.
+For on-demand rendering, leave automatic rendering enabled at setup and pass `requestRender: true` to every active loop. Set `adaptive: false` for callbacks on every native update, even with a frame cap. Managed draw requests between deadlines share one pending draw. Return `false` on idle ticks to leave any earlier request intact. An explicit `app.renderNextFrame` draw can satisfy it early. The SDK combines changes to canvas size, scene resolution, registered shadows and CameraFrame anti-aliasing into one PlayCanvas draw. Device restoration also requests a draw. Paused loops defer this draw until resumed. For manual rendering, set `app.autoRender = false` before starting the loop and set `app.renderNextFrame = true` when you need a redraw.
 
 During `await loop.prepare(app, stage, signal)`, PlayCanvas continues to tick and compile shaders. When no other loop is active, automatic draws, guarded gameplay, rigid-body simulation and registered effects pause together. UI effects continue updating. Request a loading screen refresh with `app.renderNextFrame = true`. Completion, cancellation and errors release the hold. A manually rendered app stays manual.
 
-Loops share a visibility snapshot updated on tab switches and cached page restores. Use `onVisibilityChange(hidden)` for notifications. With `pauseOnHidden: false`, a loop stays attached while hidden. Browser limits on background updates still apply.
+Loops share a visibility snapshot updated on tab switches and cached page restores. Use `onVisibilityChange(hidden)` for notifications with either visibility setting. With `pauseOnHidden: false`, a loop stays attached while hidden. Browser limits on background updates still apply. Both `loop.isRunning()` and `loop.getStats()` reflect the loop setting, host suspension and local pauses. Repeating `pause()` or `resume()` without changing state preserves timing and queued input.
+
+Use named PlayCanvas imports of `CameraFrame` for managed camera passes and `LightComponentSystem` for managed shadows. The offline build includes each only when selected with `registerGraphicsEffects`. Custom `shadows` and `antiAliasing` callbacks work without either import. A PlayCanvas namespace import retains both paths.
 
 On registered cameras, Performance disables depth of field and screen-space ambient occlusion and limits bloom to two standard-quality blur levels. Performance also caps `cameraFrame.volumetricFog` at `scale = 0.25`, `steps = 12` and `localSteps = 6`, preserving smaller values. Battery Saver and automatic relief disable all four optional effects. Balanced, High, Ultra and the final release restore the original values. Set `postProcessing: false` on all owners of a camera to leave those effects under game control.
 
@@ -156,7 +158,7 @@ function trackActor(actor) {
 }
 ```
 
-Register gameplay effects after configuring each actor or clone. Include only the components that exist. Leave menu effects unregistered. The SDK pauses playing animations with `anim.playing` and running emitters with `pause()`. On resume, it restores only the effects it held. To change playback during a hold, release the registration, set the desired native state and register it again synchronously before the next update. This includes assigning a track that starts automatically. Set the intended playback state on a new clone before registering it. Release the registration on teardown.
+Register gameplay effects after configuring each actor or clone. Include only the components that exist. Leave menu effects unregistered. The SDK pauses playing animations with `anim.playing` and running emitters with `pause()`. A registered emitter first enabled during a hold also waits, including when an inactive parent is enabled. On resume, the SDK restores only the effects it held. To change playback during a hold, release the registration, set the desired native state and register it again synchronously before the next update. This includes assigning a track that starts automatically. Set the intended playback state on a new clone before registering it. Release the registration on teardown.
 
 Register gameplay sprites with `registerGameplayMotion({ sprites: [actor.sprite] })`. A registered clip started or resumed during suspension stays paused until play resumes. Sprite and sound playback listeners are attached only during suspension.
 

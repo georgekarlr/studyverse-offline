@@ -10,8 +10,10 @@ import { WORLD_STREAMING_SOURCE } from './worldStreamingSource';
 import { GAME_MODE_SOURCE, PREWARM_SOURCE } from './gameModeSource';
 import { MEMORY_PRESSURE_SOURCE, TRACKED_RESOURCE_SOURCE } from './memoryPressureSource';
 import { APPLICATION_SOURCE } from './applicationSource';
-import { MANAGED_EFFECTS_SOURCE } from './advancedGraphicsSource';
-import { GAMEPLAY_MOTION_SOURCE, motionSource } from './gameplayMotionSource';
+import { playCanvasFeatures, type PlayCanvasFeatures } from '../playCanvasFeatures';
+import { advancedGraphicsSource, managedEffectsSource } from './advancedGraphicsSource';
+import { gameplayMotionSource, motionSource } from './gameplayMotionSource';
+import { HIERARCHY_SOURCE } from './hierarchySource';
 import { engineGraphicsSource } from './engineGraphicsSource';
 import { PERFORMANCE_SDK_SOURCE, WASM_SIMD_SOURCE } from './performanceSdkSource';
 import {
@@ -35,7 +37,11 @@ export function buildGuestSdkFactoryCode(imports?: readonly string[],engineImpor
   for (const name of needed) {
     for (const dependency of dependencies[name] ?? []) needed.add(dependency);
   }
-  const source = Array.from(needed, name => services[name]).join('');
+  const features=playCanvasFeatures(imports,engineImports);
+  const source = Array.from(needed, name => {
+    const service=services[name];
+    return typeof service==='function' ? service(features) : service;
+  }).join('');
   const fields = names.map(name => name === 'reportGraphicsDiagnostic' ? 'reportGraphicsDiagnostic:emitSdkDiagnostic' : name);
   const base = `function(module,exports,__require){
   'use strict';
@@ -80,8 +86,10 @@ export function buildGuestSdkFactoryCode(imports?: readonly string[],engineImpor
   const core = `${base}
   ${budgetSource}
   ${GAME_MODE_SOURCE}
+  ${advancedGraphicsSource(features)}
   ${PERFORMANCE_SDK_SOURCE}
   ${NATIVE_PERFORMANCE_SOURCE}
+  ${features.hierarchy ? HIERARCHY_SOURCE : ''}
   ${motion}
   ${BACKGROUND_SOURCE}
   ${engineGraphicsSource(!!motion)}
@@ -219,7 +227,8 @@ function guestFunction(name:UniversalSdkExportName,fn:Function,cleanup=false) {
 
 // Empty entries are already provided by the host bridge. Keeping the map
 // exhaustive makes a missing service a build error when the contract grows.
-const services: Record<UniversalSdkExportName, string> = {
+type ServiceSource=string | ((features:PlayCanvasFeatures)=>string);
+const services: Record<UniversalSdkExportName, ServiceSource> = {
   SDK_VERSION: '',
   detectCapabilities: String.raw`
   // Only projects that request capabilities need snapshots. Read the
@@ -282,9 +291,9 @@ const services: Record<UniversalSdkExportName, string> = {
       return __loadTexture(app,path,{...options,basis:__require('__builtin:basis').openBasis});
     }
   `,
-  registerGraphicsEffects: MANAGED_EFFECTS_SOURCE,
+  registerGraphicsEffects: managedEffectsSource,
   isGameplayPaused: 'function isGameplayPaused(){return activeBinding?.paused ?? true;}\n',
-  registerGameplayMotion: GAMEPLAY_MOTION_SOURCE,
+  registerGameplayMotion: features=>gameplayMotionSource(features.particles),
   prewarmShaders: PREWARM_SOURCE,
   supportsWasmSimd: WASM_SIMD_SOURCE,
   createWorldStreamer: WORLD_STREAMING_SOURCE,
@@ -306,7 +315,7 @@ const services: Record<UniversalSdkExportName, string> = {
       return value;
     }
     var simulation=typeof opts.simulate==='function' ? createFixedStep(function(step){
-      if (running && !disposed && !suspended()) opts.simulate(step,takeActions());
+      if (isRunning()) opts.simulate(step,takeActions());
     },{fixedDt:opts.fixedDt,maxSubSteps:opts.maxSubSteps,maxFrameDt:Math.min(nativeLimit,.25)}) : null;
     var slowFrameMs = Number(opts.slowFrameMs) ? Math.max(18,Math.min(250,Number(opts.slowFrameMs))) : 0;
     var slowFrameBurstLimit = Math.max(1, Math.min(30, Math.floor(Number(opts.slowFrameBurstLimit) || 5)));
@@ -393,13 +402,17 @@ const services: Record<UniversalSdkExportName, string> = {
         worstFrameIntervalMs: stats?.worstFrameIntervalMs ?? null,
         cpuSubmissionMs: binding?.native.prep ?? null,
         gpuElapsedMs: frameApp ? gpuFrameTime(frameApp) : null,
-        paused: paused || hostPaused,
-        running: running && !hostPaused && !paused && !disposed,
+        paused: hostPaused || suspended(),
+        running: isRunning(),
         elapsed: elapsed
       };
     }
     function suspended() {
       return paused || (pauseOnHidden && pageHidden);
+    }
+    // A host hold stops execution without changing which loops own the scene.
+    function isRunning() {
+      return running && !disposed && !hostPaused && !suspended();
     }
     // Capture both edges even when down and up occur before the next
     // PlayCanvas snapshot. No event objects are retained or polled per frame.
@@ -413,10 +426,10 @@ const services: Record<UniversalSdkExportName, string> = {
         const map=handlers[name];
         if (!device || typeof map!=='function') return;
         inputHandles.push(device.on(name,event=>{
-          if (!running || disposed || hostPaused || suspended() || frameApp.timeScale===0 ||
+          if (!isRunning() || frameApp.timeScale===0 ||
               frameApp.graphicsDevice?.contextLost || event?.event?.repeat) return;
           const bits=map(event);
-          if (running && !disposed && !hostPaused && !suspended()) actions|=bits;
+          if (isRunning()) actions|=bits;
         }));
       }
       listen(frameApp.keyboard,'keydown');
@@ -436,7 +449,7 @@ const services: Record<UniversalSdkExportName, string> = {
       clearActions();
     }
     function frame(value) {
-      if (!running || disposed || hostPaused || suspended()) return;
+      if (!isRunning()) return;
       const first=firstUpdate;
       const delta=first ? 0 : Math.min(nativeLimit,Math.max(0,value));
       firstUpdate=false;
@@ -444,7 +457,7 @@ const services: Record<UniversalSdkExportName, string> = {
       // Carry optional action bits to exactly one simulation step or draw.
       if (input) {
         const bits=input(delta);
-        if (!running || disposed || suspended()) return;
+        if (!isRunning()) return;
         actions|=bits;
       }
       if (frameApp.timeScale===0) actions=pendingTime=0;
@@ -452,7 +465,7 @@ const services: Record<UniversalSdkExportName, string> = {
       if (simulation) {
         if (first) simulation.reset();
         if (delta>0) simulation.update(delta);
-        if (!running || disposed || suspended()) return;
+        if (!isRunning()) return;
       }
       if (adaptive && !binding.due) return;
       const dt=Math.min(nativeLimit,pendingTime);
@@ -467,7 +480,7 @@ const services: Record<UniversalSdkExportName, string> = {
           }
         } else consecutiveSlowFrames=0;
       }
-      if (!running || disposed || suspended()) return;
+      if (!isRunning()) return;
       elapsed += dt;
       var draw;
       const alpha=simulation?.getAlpha(), drawActions=simulation ? 0 : takeActions();
@@ -477,13 +490,12 @@ const services: Record<UniversalSdkExportName, string> = {
         try {draw=tick(dt,elapsed,current.mark,alpha,drawActions);}
         finally {current.end();}
       } else draw=tick(dt,elapsed,idleMark,alpha,drawActions);
-      if (opts.requestRender===true && draw!==false && running && !disposed && frameApp && !suspended())
-        frameApp.renderNextFrame=true;
+      if (clock.requestRender && draw!==false && isRunning()) binding.requestDraw();
     }
     // The host suspends all clocks without changing which ones the game
     // paused. Release only our event handles and leave native UI updates live.
     function syncEvents() {
-      if (hostPaused || !running || disposed || suspended()) cancel();
+      if (!isRunning()) cancel();
       else if (!updateEvent) {
         bindInput();
         updateEvent=frameApp.on('update',frame);
@@ -494,7 +506,7 @@ const services: Record<UniversalSdkExportName, string> = {
       clock.reset();
     }
     function notifyVisibility(){opts.onVisibilityChange(pageHidden);}
-    if (pauseOnHidden && typeof opts.onVisibilityChange==='function')
+    if (typeof opts.onVisibilityChange==='function')
       visibilityObservers.add(notifyVisibility);
     async function prepare(app,stage,signal) {
       const owner=!disposed && !preparing && !running && typeof stage==='function' && bindingFor(app);
@@ -552,10 +564,12 @@ const services: Record<UniversalSdkExportName, string> = {
       destroyEvent=frameApp=binding=null;
     }
     function pause() {
+      if (disposed || paused) return;
       paused = true;
       syncSchedule();
     }
     function resume() {
+      if (disposed || !paused) return;
       paused = false;
       syncSchedule();
     }
@@ -574,7 +588,7 @@ const services: Record<UniversalSdkExportName, string> = {
       pause: pause,
       resume: resume,
       getStats: getStats,
-      isRunning: function() { return running && !hostPaused && !paused && !disposed; },
+      isRunning,
       dispose: dispose
     });
   }

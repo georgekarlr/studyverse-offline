@@ -2,6 +2,7 @@ import type { LocalEngineBundle } from './localEngineBundle';
 import { isGlbAsset } from './assets/assetLayout';
 import type { AssetDescriptorEntry } from './assets/scopedAssetBroker';
 import { ENGINE_INDEX } from './playCanvasPackage.js';
+import { playCanvasFeatures } from './playCanvasFeatures';
 import type { ResolvedModuleGraph } from './universal/moduleGraphResolver';
 
 interface EngineIndex {
@@ -33,9 +34,6 @@ const services = {
     'PIXELFORMAT_DXT5','PIXELFORMAT_SRGBA8','PIXELFORMAT_DXT5_SRGBA','PIXELFORMAT_ASTC_4x4','PIXELFORMAT_ASTC_4x4_SRGB',
     'PIXELFORMAT_ETC2_RGBA','PIXELFORMAT_ETC2_SRGBA',
   ],
-  registerGraphicsEffects: [
-    'SHADOWUPDATE_NONE','SHADOWUPDATE_THISFRAME','SHADOWUPDATE_REALTIME','GAMMA_SRGB','TONEMAP_LINEAR',
-  ],
 };
 
 function requiredExports(graph: ResolvedModuleGraph, entries: EngineIndex['entries'],manifest?:readonly AssetDescriptorEntry[]) {
@@ -44,7 +42,17 @@ function requiredExports(graph: ResolvedModuleGraph, entries: EngineIndex['entri
   const uses = (name: string) => !graph.sdkImports || graph.sdkImports.includes(name);
   if (uses('registerPlayCanvasApp')) {
     for (const name of managed) names.add(name);
-    if (uses('registerGraphicsEffects')) {
+    const features=playCanvasFeatures(graph.sdkImports,graph.playCanvasImports);
+    if (features.camera) {
+      names.add('GAMMA_SRGB');
+      names.add('TONEMAP_LINEAR');
+    }
+    if (features.shadows) {
+      names.add('SHADOWUPDATE_NONE');
+      names.add('SHADOWUPDATE_THISFRAME');
+      names.add('SHADOWUPDATE_REALTIME');
+    }
+    if (features.hierarchy) {
       names.add('Component');
       names.add('ComponentSystem');
     }
