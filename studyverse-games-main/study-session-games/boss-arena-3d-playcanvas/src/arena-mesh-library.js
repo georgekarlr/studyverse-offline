@@ -1,0 +1,2 @@
+export const BASE_NAMES=Object.freeze(["helmet","chest","shoulder","greave","guardianCrown","guardianPlate","plinth","crystal","templeShaft","heroFauld","guardianMask","armorRib","ball","facet","spike","ring","floor","low_ball","low_ring","energyArc","engravedSeal","templeFiligree","crystalMount","heroEyes","heroHeadTrim","guardianEyes","guardianHorns","familiarEyes","wispEyes"]);
+export const DETAIL_NAMES=Object.freeze(["helmet","chest","shoulder","greave","guardianCrown","guardianPlate","crystal"]);

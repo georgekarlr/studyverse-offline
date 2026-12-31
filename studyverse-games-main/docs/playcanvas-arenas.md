@@ -1,0 +1,43 @@
+# PlayCanvas games in StudyVerse Offline
+
+All eight projects on `main` use PlayCanvas. Import one complete game folder at a time. Existing installations keep their own graphics and saves. Each game includes its own offline assets.
+
+## Choose your game
+
+| Game and import folder | StudyVerse category | Session setup |
+| --- | --- | --- |
+| [Car Parking 3D – PlayCanvas](../standard-study-games/car-parking-3d-playcanvas) | Standard Study Games | Multiple Choice with 2–24 options |
+| [Cargo Crane 3D – PlayCanvas](../standard-study-games/cargo-crane-3d-playcanvas) | Standard Study Games | Matching |
+| [Maze Quest 3D – PlayCanvas](../standard-study-games/maze-3d-playcanvas) | Standard Study Games | Multiple Choice with 2–30 options |
+| [Boss Arena 3D – PlayCanvas](../study-session-games/boss-arena-3d-playcanvas) | Study Session Games | Completion or Mastery with Check After Answering |
+| [Breakwater Rush 3D](../study-session-games/breakwater-rush-3d-playcanvas) | Study Session Games | Completion or Mastery with Check After Answering |
+| [Crystal Arena 3D – PlayCanvas](../standard-study-games/crystal-arena-3d-playcanvas) | Standard Study Games | Multiple Select |
+| [Crystal Arena 3D Session – PlayCanvas](../study-session-games/crystal-arena-3d-playcanvas) | Study Session Games | Standard, Completion or Mastery |
+| [Crystal Boss Arena 3D – PlayCanvas](../study-session-games/crystal-boss-arena-3d-playcanvas) | Study Session Games | Completion or Mastery with Check After Answering |
+
+## Install and play
+
+1. While connected, open **Games** in StudyVerse Offline and select the category in the table.
+2. Create a new local project and choose **Import from GitHub**. Enter [StudyVerse Games](https://github.com/georgekarlr/studyverse-games) and select **main**.
+3. Select the complete folder linked above. The two Crystal Arena folders share the same final name, so check the parent category. Save as a separate game and let StudyVerse prepare the PlayCanvas package and offline assets.
+4. Choose the title shown in the table when configuring study. Start with automatic graphics.
+
+## How to play
+
+**Car Parking, Cargo Crane and Maze Quest** — See the [controls and answer submission guide](playcanvas-standard-games.md).
+
+**Breakwater Rush 3D** — Clear eight obstacles to unlock a question. After feedback, choose **Next run** for a new course. See the [installation, course and controls guide](breakwater-rush-3d.md).
+
+**Boss Arena** — Move with the stick, WASD or arrows. Use Attack, Space or F to strike. Watch the guardian's warnings, dodge its attacks and answer questions to progress. The camera menu offers Crystal follow, classic follow and other views. Use **Display → Frame stability by action** to inspect slow frames around skills, blink and summons.
+
+**Crystal Arena, Standard** — Use the stick, WASD or arrows to approach a golem. Use Attack or R to land five hits and select its crystal. Open the selected crystals to review the answers and confirm submission. Use StudyVerse's own exit control if the in-game exit option is unavailable.
+
+**Crystal Arena, Session** — Open the question, gather the matching crystals and follow the prompts for the active item type. Use the marked holders when shown. Interact with the central energy crystal to check your response or finish the session when eligible.
+
+**Crystal Boss Arena** — See the [duel controls and study guide](crystal-boss-arena-playcanvas.md).
+
+## Graphics and recovery
+
+Update StudyVerse Offline before importing these editions. They require the platform with SDK 4.0.0 and PlayCanvas 2.25.0. Reimport each game you want to update. Existing local copies keep their previous code. WebGPU cameras use reversed depth to keep distant surfaces distinct. WebGL 2 uses standard depth. The game selects the graphics path automatically. For slower devices try 30 FPS, lower resolution and shadows off. Anti-aliasing uses PlayCanvas multisampling where supported. Turn it off to release the extra render targets. Study text stays at screen resolution. Materials and lighting can look different from the original editions.
+
+Boss Arena shows engine render time on the CPU. Both Crystal Arena games show scene preparation time and recent frame intervals. GPU timing appears in Crystal Arena when the platform supplies it. The frame rate measures presented frames. A frame limit can reduce this number even when input and simulation run more often. On a graphics interruption, allow the game to recover. If the recovery message persists, reopen the game with graphics acceleration enabled.

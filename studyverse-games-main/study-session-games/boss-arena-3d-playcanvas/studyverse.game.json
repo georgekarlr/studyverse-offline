@@ -1,0 +1,26 @@
+{
+  "game_type": "study_session",
+  "name": "Boss Arena 3D – PlayCanvas",
+  "bundle_name": null,
+  "description": "Persistent 3D fantasy arena with continuous study questions. PlayCanvas edition with offline assets and JavaScript gameplay.",
+  "framework": "vanilla",
+  "entry_file": "src/main.js",
+  "supported_types": [
+    "flashcard",
+    "multiple_choice",
+    "multiple_select",
+    "fill_blank",
+    "short_answer",
+    "matching",
+    "ordering"
+  ],
+  "session_requirements": {
+    "progressionPolicy": "continuous_only",
+    "allowedEncounterModes": [
+      "completion",
+      "mastery"
+    ],
+    "defaultEncounterMode": "completion",
+    "requiredCheckMode": "after_answering"
+  }
+}

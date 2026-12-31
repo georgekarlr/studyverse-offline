@@ -1,0 +1,52 @@
+.ca-encounter,.ca-study,.ca-joystick,.ca-actions,.ca-status{position:absolute;z-index:5}.ca-encounter{top:var(--safe-top);left:var(--safe-left);width:min(145px,35%);background:#111d28c9;border:1px solid #b69ac15c;border-radius:8px;padding:6px 8px;color:#d5bce9;pointer-events:none}.ca-encounter div{display:flex;justify-content:space-between;gap:4px;align-items:center;font-size:10px}.ca-encounter div+div{margin-top:5px}.ca-encounter strong{font-size:10px;font-weight:600;color:#d5bce9;text-align:right}.ca-study{right:var(--safe-right);top:var(--safe-top);display:flex;align-items:center;gap:5px;max-width:62%;min-width:0}.ca-study button{font-size:12px;flex:none}.ca-study .ca-selected{min-width:0;max-width:180px;flex:0 1 auto;overflow:hidden;padding:5px}.ca-selected [data-selected-strip]{display:flex;align-items:center;gap:4px;overflow-x:auto;scrollbar-width:thin;max-width:100%}.ca-letter,.ca-empty{min-width:24px;height:28px;display:grid;place-items:center;flex:none;border-radius:5px;padding:0 3px}.ca-letter{background:#25465b;border:1px solid #8bcfe6;color:#d2f6ff;font-weight:750}.ca-empty{color:#95acba}.ca-study [data-ui=settings]{font-size:20px;padding:4px 10px}
+.ca-joystick{bottom:var(--safe-bottom);left:var(--safe-left);width:clamp(76px,21vw,126px);aspect-ratio:1;border:1px solid #b9a77d99;border-radius:50%;background:radial-gradient(circle,#72879733 0 29%,#172632bd 30% 32%,#182430b0 33% 69%,#9c987b66 70%);touch-action:none;display:grid;place-items:center}.ca-stick{width:38%;aspect-ratio:1;border-radius:50%;border:1px solid #ddceb0;background:radial-gradient(circle at 35% 30%,#9aabb3,#4a626d 55%,#233640);pointer-events:none}
+.ca-actions{bottom:var(--safe-bottom);right:var(--safe-right);display:grid;gap:5px;justify-items:end}.ca-abilities{display:grid;grid-template-columns:auto auto;align-items:end;gap:6px}.ca-game .ca-skill{border-radius:50%;width:clamp(44px,12vw,68px);height:clamp(44px,12vw,68px);padding:0;display:grid;place-content:center;font-size:10px;line-height:1.05}.ca-skill span{font-size:22px}.ca-game .ca-blink{grid-column:2;border-color:#ba96e0;color:#d4b7f2}.ca-game .ca-dash{grid-column:1;border-color:#86c7e2;color:#b5e9fa}
+.ca-status{bottom:calc(var(--safe-bottom) + 4px);left:50%;transform:translateX(-50%);margin:0;max-width:max(100px,calc(100% - 290px));font-size:11px;text-align:center;color:#d6e3ea;background:#101b25b3;border-radius:6px;padding:5px 8px;pointer-events:none}
+@media(max-width:480px){.ca-study{max-width:61%;gap:3px}.ca-study button{padding:6px;font-size:11px}.ca-study .ca-selected{max-width:88px}.ca-encounter{padding:5px;width:35%}.ca-status{bottom:calc(var(--safe-bottom) + 155px);max-width:75%;width:max-content}.ca-abilities{gap:4px}}
+@media(max-height:420px) and (min-width:481px){.ca-joystick{width:82px}.ca-game .ca-skill{width:44px;height:44px}.ca-status{max-width:38%}}
+@media(prefers-reduced-motion:reduce){.ca-game *{animation:none!important;transition:none!important}}
+
+.ca-game .ca-skill{position:relative;isolation:isolate;--ca-cooldown:0%}.ca-game .ca-skill::before{content:"";position:absolute;inset:2px;border-radius:50%;background:conic-gradient(#080e18b3 var(--ca-cooldown),transparent 0);pointer-events:none;z-index:-1}.ca-game .ca-skill[data-ui=dash]:disabled,.ca-game .ca-skill[data-ui=blink]:disabled{opacity:.78}.ca-skill .ca-cooldown{position:absolute;right:-1px;top:-3px;min-width:18px;height:18px;padding:1px 3px;border-radius:9px;background:#101a25;border:1px solid currentColor;color:#f2e5c4;font-size:11px;line-height:14px;text-align:center}.ca-skill .ca-cooldown:empty{display:none}
+
+.ca-interaction{justify-self:end;max-width:160px;padding:4px 8px;background:#101c28e8;border:1px solid #b8a17a88;border-radius:6px;color:#e6d4ac;font-size:11px;text-align:right;pointer-events:none;white-space:normal} .ca-actions{grid-template-rows:auto auto}.ca-world-label[data-tone=target]{border-color:#f3de9e;background:#314c54;color:#fff4c8}.ca-world-label[data-tone=core]{border-color:#b8a17a;background:#172632;color:#e5d5b3;font-size:10px}.ca-world-label{pointer-events:none}
+
+.ca-encounter .ca-wave-meter{height:3px;margin-top:4px!important;border-radius:3px;background:#44374f;overflow:hidden;display:block}.ca-wave-meter span{display:block;height:100%;width:0;background:#ac83d3}.ca-wave-meter span[data-phase=warning]{background:#e4b579}.ca-wave-meter span[data-phase=active]{background:#d2a9f5}.ca-encounter [data-wave-status][data-phase=warning]{color:#f0cd92}.ca-encounter [data-wave-status][data-phase=active]{color:#dfbdfa}
+
+.ca-encounter [data-tower-status][data-phase=warning]{color:#f0cd92}.ca-tower-meter span{background:#c18c52}.ca-tower-meter span[data-phase=warning]{background:#f0cd92}
+
+/* Preserve four corners; measure available safe area rather than assume screen size. */
+.ca-game{--ca-joy:clamp(82px,20vw,124px);--ca-skill-size:clamp(48px,11vw,66px);--ca-top-width:calc(100% - var(--safe-left) - var(--safe-right));--ca-status-width:min(146px,calc(var(--ca-top-width)*.39))}
+.ca-game[data-control-size=compact]{--ca-joy:clamp(76px,18vw,100px);--ca-skill-size:44px;}
+.ca-game[data-control-size=large]{--ca-joy:clamp(94px,24vw,146px);--ca-skill-size:clamp(54px,14vw,76px);}
+.ca-encounter{width:var(--ca-status-width);max-width:var(--ca-status-width)}.ca-study{max-width:calc(var(--ca-top-width) - var(--ca-status-width) - 6px);gap:4px}.ca-study button{min-width:44px;min-height:44px}.ca-study [data-ui=settings]{display:grid;place-items:center;padding:5px}.ca-study .ca-selected{min-width:44px;max-width:clamp(44px,28vw,220px)}.ca-selected [data-selected-strip]{touch-action:pan-x;overscroll-behavior-x:contain;scrollbar-width:thin}.ca-letter,.ca-empty{min-width:26px;height:30px}
+.ca-joystick{width:var(--ca-joy);max-width:calc(var(--ca-top-width)*.43);max-height:calc(100% - var(--safe-top) - var(--safe-bottom) - 88px)}.ca-game .ca-skill{width:var(--ca-skill-size);height:var(--ca-skill-size);min-width:44px;min-height:44px}.ca-interaction{max-width:145px} .ca-game .ca-skill:not(:disabled):active,.ca-selected:not(:disabled):active{filter:brightness(1.25)}
+.ca-game[data-contrast=true] .ca-encounter,.ca-game[data-contrast=true] .ca-study button,.ca-game[data-contrast=true] .ca-interaction,.ca-game[data-contrast=true] .ca-world-label,.ca-game[data-contrast=true] .ca-status{background:#08121c;color:#fff;border-color:#dfebf2}.ca-game[data-contrast=true] .ca-world-label{font-size:14px;font-weight:900}.ca-game[data-contrast=true] .ca-world-label[data-tone=target]{background:#243e43;border:2px solid #f6dc93}.ca-game[data-contrast=true]
+@media(max-width:480px){.ca-status{bottom:calc(var(--safe-bottom) + var(--ca-skill-size) + var(--ca-skill-size) + 48px);width:max-content;max-width:86%;font-size:11px}.ca-study .ca-selected{max-width:80px}.ca-encounter{padding:5px 6px}.ca-encounter strong{font-size:10px}.ca-abilities{gap:4px}}
+@media(max-width:340px){.ca-game{--ca-status-width:calc(var(--ca-top-width)*.34)}.ca-encounter{padding:4px}.ca-encounter div{font-size:9px;gap:2px}.ca-encounter strong{font-size:9px}.ca-study{gap:3px}.ca-study .ca-selected{max-width:62px}.ca-study button{padding:4px;font-size:10px}}
+@media(max-height:420px) and (min-width:481px){.ca-game,.ca-game[data-control-size=large],.ca-game[data-control-size=compact]{--ca-joy:82px;--ca-skill-size:44px;}.ca-status{max-width:36%;bottom:var(--safe-bottom)}.ca-actions{gap:3px}.ca-interaction{padding:2px 5px}}
+
+/* Keep the triangular three-button action layout and existing top-right visual language. */
+.ca-game .ca-blink{grid-column:2;grid-row:1}.ca-game .ca-dash{grid-column:1;grid-row:1}.ca-game .ca-attack{grid-column:1;grid-row:2;border-color:#9de4f4;color:#d5f6ff}.ca-game .ca-attack[data-ready=true]{background:#244759;box-shadow:0 0 0 2px #8bcfe633}.ca-study [data-ui=info]{display:grid;place-items:center;padding:5px}.ca-world-label{white-space:nowrap}.ca-study{flex-wrap:wrap;justify-content:flex-end}.ca-study .ca-selected{min-width:44px}.ca-interaction{max-width:175px}
+
+/* Action fingers are independent of the joystick's captured pointer. */
+.ca-game .ca-abilities button{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+
+/* Eight shared static atlas cells. Text, control hit areas and cooldowns stay live. */
+.ca-art-ready .ca-art{display:block;width:22px;height:22px;margin-inline:auto;background:var(--ca-art) no-repeat 0 var(--ca-art-y)/100% 800%;pointer-events:none}
+.ca-art-info{--ca-art-y:0%}.ca-art-settings{--ca-art-y:14.2857143%}.ca-art-dash{--ca-art-y:28.5714286%}.ca-art-blink{--ca-art-y:42.8571429%}.ca-art-attack{--ca-art-y:57.1428571%}
+.ca-art-ready .ca-joystick{background:transparent var(--ca-art) no-repeat 0 71.4285714%/100% 800%;border:0}
+.ca-art-ready .ca-stick{background:transparent var(--ca-art) no-repeat 0 85.7142857%/100% 800%;border:0}
+.ca-game.ca-art-ready .ca-skill,.ca-game.ca-art-ready .ca-attack[data-ready=true]{background:transparent var(--ca-art) no-repeat 0 100%/100% 800%;box-shadow:none}
+.ca-game.ca-art-ready .ca-attack[data-ready=true]{border-color:#a7e8f5}
+.ca-game.ca-art-ready .ca-skill::before{z-index:0;opacity:.6;pointer-events:none}
+.ca-game.ca-art-ready .ca-cooldown{z-index:1}
+.ca-game:not(.ca-art-ready) .ca-joystick,.ca-game:not(.ca-art-ready) .ca-actions,.ca-game:not(.ca-art-ready) .ca-study{visibility:hidden;pointer-events:none}
+
+/* Selected-letter review button; three action buttons, no separate submit control. */
+.ca-study .ca-selected{display:flex;align-items:center;min-height:44px;min-width:44px;border:1px solid #b8a17a99;border-radius:8px;background:#142432;color:#d2f6ff;touch-action:pan-x}.ca-study .ca-selected:not(:disabled){border-color:#8bcfe6;cursor:pointer}.ca-study .ca-selected:disabled{cursor:default}
+.ca-game .ca-attack{grid-column:1 / -1;grid-row:2;justify-self:end;width:clamp(58px,14vw,78px);height:clamp(58px,14vw,78px)}
+.ca-game[data-control-size=compact] .ca-attack{width:54px;height:54px}
+.ca-game[data-control-size=large] .ca-attack{width:clamp(66px,16vw,90px);height:clamp(66px,16vw,90px)}
+@media(max-height:420px) and (min-width:481px){.ca-game .ca-attack,.ca-game[data-control-size=large] .ca-attack{width:54px;height:54px}}
+.ca-game.ca-art-ready .ca-skill{background:transparent var(--ca-art) no-repeat 0 100%/100% 800%;box-shadow:none}
+.ca-game.ca-art-ready .ca-attack[data-ready=true]{border-color:#a7e8f5;background:transparent var(--ca-art) no-repeat 0 100%/100% 800%}

@@ -1,0 +1,7 @@
+.game-shell .camera-mode,.game-shell .input-mode{min-height:44px;border:1px solid #86b7ce;border-radius:9px;background:#20394be8;color:#e8f5ff;font:700 12px system-ui;padding:6px 10px;touch-action:manipulation}
+.game-shell .camera-mode{min-width:44px}.game-shell .input-mode{pointer-events:auto}.game-shell .steering-wheel{width:clamp(112px,min(30vw,31vh),164px);aspect-ratio:1;display:grid;place-items:center;touch-action:none;border-radius:50%;background:#0e2029c9;border:1px solid #80939e;user-select:none}.steering-wheel[aria-disabled=true]{opacity:.5}
+#wheel-rim{width:90%;height:90%;border:13px solid #3e5563;border-radius:50%;display:flex;align-items:center;justify-content:space-around;background:linear-gradient(transparent 43%,#829aa8 44% 56%,transparent 57%);box-shadow:inset 0 0 0 2px #9fb5c0,0 0 0 2px #b6c8d0;color:#e1edf3;font-weight:900;pointer-events:none}
+.pedals{display:flex;gap:5px;pointer-events:auto}.pedals button{min-height:48px;min-width:44px;padding:4px 8px;border:1px solid #b1c5cb;border-radius:9px;background:#1e3a46;color:#fff;font:700 11px system-ui;touch-action:none;user-select:none}.pedals button.is-held{background:#327a67;border-color:#a4f1ce}
+.game-shell .is-hidden{display:none!important}
+@media(max-width:430px){.game-shell .camera-mode{padding:4px;font-size:11px}.game-shell .game-mark h1{max-width:74px}.game-shell .input-mode{font-size:11px}.pedals button{padding:4px;font-size:10px}}
+@media(max-height:420px){.game-shell .input-mode{min-height:36px}.game-shell .steering-wheel{width:104px}.pedals button{min-height:44px}}

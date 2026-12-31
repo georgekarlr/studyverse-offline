@@ -1,0 +1,26 @@
+{
+  "game_type": "study_session",
+  "name": "Crystal Arena 3D Session – PlayCanvas",
+  "bundle_name": null,
+  "description": "Persistent crystal collection arena with seven question-specific study encounters. PlayCanvas edition with offline assets and JavaScript gameplay.",
+  "framework": "vanilla",
+  "entry_file": "src/main.js",
+  "supported_types": [
+    "flashcard",
+    "multiple_choice",
+    "multiple_select",
+    "fill_blank",
+    "short_answer",
+    "matching",
+    "ordering"
+  ],
+  "session_requirements": {
+    "progressionPolicy": "any",
+    "allowedEncounterModes": [
+      "standard",
+      "completion",
+      "mastery"
+    ],
+    "defaultEncounterMode": "standard"
+  }
+}

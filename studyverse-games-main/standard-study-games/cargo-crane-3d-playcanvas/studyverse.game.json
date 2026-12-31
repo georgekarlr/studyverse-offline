@@ -1,0 +1,11 @@
+{
+  "name": "Cargo Crane 3D – PlayCanvas",
+  "bundle_name": "Standard Study Games 3D – PlayCanvas",
+  "description": "Operate a crane and deliver cargo to matching answer bays. PlayCanvas edition with offline models and JavaScript gameplay.",
+  "game_type": "standard_study",
+  "framework": "vanilla",
+  "supported_types": [
+    "matching"
+  ],
+  "entry_file": "main.js"
+}

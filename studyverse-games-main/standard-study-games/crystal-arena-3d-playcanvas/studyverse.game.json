@@ -1,0 +1,11 @@
+{
+  "name": "Crystal Arena 3D – PlayCanvas",
+  "bundle_name": null,
+  "description": "Collect and select answer crystals in a celestial arena. PlayCanvas edition with offline assets and JavaScript gameplay.",
+  "game_type": "standard_study",
+  "framework": "vanilla",
+  "supported_types": [
+    "multiple_select"
+  ],
+  "entry_file": "src/main.js"
+}

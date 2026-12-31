@@ -1,0 +1,11 @@
+{
+  "name": "Car Parking 3D – PlayCanvas",
+  "bundle_name": "Standard Study Games 3D – PlayCanvas",
+  "description": "Drive into a numbered bay to submit a multiple-choice answer. PlayCanvas edition with offline models and JavaScript gameplay.",
+  "game_type": "standard_study",
+  "framework": "vanilla",
+  "supported_types": [
+    "multiple_choice"
+  ],
+  "entry_file": "main.js"
+}

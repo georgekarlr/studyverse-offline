@@ -1,0 +1,37 @@
+/* Circular digital stick and responsive perspective scene. Existing modal/HUD theme retained. */
+#world{position:absolute;inset:0;display:block;width:100%;height:100%;pointer-events:none}
+.bay-targets{position:absolute;inset:0;pointer-events:none}
+.bay-target{position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;min-width:44px;min-height:44px;padding:4px 9px;border:1px solid #c4e2ff;border-radius:10px;color:#f5fbff;background:#193650e8;font-weight:900;font-size:clamp(.8rem,2vw,1rem);pointer-events:auto;touch-action:manipulation;box-shadow:0 3px 8px #06132180}
+.bay-target.is-near{border-color:#fde68a;background:#5a4924ed}.bay-target.is-ready{border-color:#9efad8;background:#0b765f}
+.bay-target:focus-visible,.joystick:focus-visible,.brake-button:focus-visible{outline:3px solid #facc15;outline-offset:2px}
+.joystick-wrap{display:flex;flex-direction:column;align-items:center;gap:4px;pointer-events:auto}
+.joystick{position:relative;width:clamp(120px,min(34vw,35vh),178px);aspect-ratio:1;border-radius:50%;border:2px solid #c4e5ff90;background:radial-gradient(circle,#193f646b 0 28%,#1b3850b8 29% 31%,#102b45ba 32% 68%,#abcce24d 69% 70%,#0b1e36d6 71%);box-shadow:0 4px 15px #06121a80,inset 0 0 14px #0e253d;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;cursor:grab}
+.joystick[aria-disabled=true]{opacity:.46;cursor:default}
+.joy-arrow{position:absolute;display:grid;place-items:center;width:28%;height:28%;font-weight:900;font-size:clamp(1.2rem,3vw,1.75rem);color:#d6e9ff;pointer-events:none;line-height:1;text-shadow:0 1px 4px #09243c}
+.joy-up{top:1%;left:36%}.joy-down{bottom:1%;left:36%}.joy-left{left:1%;top:36%}.joy-right{right:1%;top:36%}
+.joy-arrow.is-held{color:#86f9d7;text-shadow:0 0 8px #4cfbdc}
+.joystick-thumb{position:absolute;left:50%;top:50%;width:34%;aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle at 36% 30%,#87d7ff,#3f83b4 46%,#204764 84%);border:2px solid #c7edff;box-shadow:0 4px 12px #061321b0;pointer-events:none}
+.joystick-caption{font-size:.59rem;font-weight:800;letter-spacing:.08em;color:#e6f6ff;text-shadow:0 1px 3px #071023}
+.brake-button{min-height:44px;width:100%;padding:7px 10px;border:1px solid #ffd6bb;border-radius:12px;background:#7b3a3abd;color:#fff1e8;touch-action:none;user-select:none;-webkit-user-select:none;font-weight:800}
+.brake-button.is-held{background:#c44c41;box-shadow:0 0 0 2px #fff1e8}
+.assist-picker{display:grid;gap:7px;margin:14px 0;color:#dceeff;font-size:.85rem}
+.assist-picker>div{display:flex;gap:7px;flex-wrap:wrap}
+.assist-picker select,.assist-picker button{min-height:44px;min-width:0;border:1px solid #91b8d6;border-radius:10px;background:#152f4b;color:#f3fbff;padding:8px;flex:1 1 110px;font:inherit}
+@media(max-height:420px){.joystick{width:clamp(112px,32vh,145px)}.joystick-caption{display:none}.parking-actions{gap:3px}.brake-button,.reset-button{min-height:44px}.park-button{min-height:48px}}
+@media(max-width:360px){.joystick{width:120px}.game-mark h1{font-size:.65rem}}
+
+/* Gameplay selection policy: suppress accidental drag/long-press selection.
+   Keep study content copyable; do not change touch-action, scroll or focus. */
+.game-shell,
+.game-shell button,
+.game-shell .joystick {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.game-shell .modal-question,
+.game-shell .option-text {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}

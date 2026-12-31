@@ -1,0 +1,32 @@
+/* Fullscreen game surface, edge-anchored UI and host safe-area support. */
+:root{--safe-top:max(env(safe-area-inset-top,0px),var(--studyverse-safe-top,0px));--safe-bottom:max(env(safe-area-inset-bottom,0px),var(--studyverse-safe-bottom,0px));--safe-left:max(env(safe-area-inset-left,0px),var(--studyverse-safe-left,0px));--safe-right:max(env(safe-area-inset-right,0px),var(--studyverse-safe-right,0px))}
+html,body{width:100%;height:100%;overflow:hidden}
+.game-shell{position:relative;width:100%;height:100vh;height:100dvh;min-height:0;overflow:hidden;isolation:isolate}
+.game-shell::after{display:none}
+.lot-viewport{position:absolute!important;inset:0!important;width:100%;height:100%;min-height:0;overflow:hidden;touch-action:none;z-index:1}
+.sr-only,.game-shell .status-toast p,.game-shell .status-toast.is-quiet{position:absolute!important;width:1px!important;height:1px!important;min-width:0!important;min-height:0!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;clip-path:inset(50%)!important;white-space:nowrap!important;border:0!important;transform:none!important;box-shadow:none!important;pointer-events:none!important}
+.game-shell .hud{position:absolute;inset:calc(var(--safe-top) + 6px) calc(var(--safe-right) + 6px) auto calc(var(--safe-left) + 6px);z-index:15;display:flex;justify-content:space-between;align-items:flex-start;gap:6px;min-height:0;padding:0;background:none;border:0;pointer-events:none}
+.game-shell .game-controls{position:absolute;z-index:18;inset:auto 0 0;display:flex;justify-content:space-between;align-items:flex-end;gap:8px;padding:0 calc(var(--safe-right) + 6px) calc(var(--safe-bottom) + 6px) calc(var(--safe-left) + 6px);pointer-events:none}
+.game-shell .joystick-wrap,.game-shell .parking-actions{pointer-events:auto}
+.game-shell .modal-backdrop{padding:calc(var(--safe-top) + 8px) calc(var(--safe-right) + 8px) calc(var(--safe-bottom) + 8px) calc(var(--safe-left) + 8px);background:#07121cba;backdrop-filter:none;-webkit-backdrop-filter:none}
+.game-shell .question-dialog{max-height:100%;width:min(520px,100%);background:#142630;border:1px solid #8aa6b7;border-radius:12px;box-shadow:0 12px 32px #0007}
+.game-shell .modal-header{padding:10px 12px;align-items:center;gap:8px}
+.game-shell .modal-header h2{font-size:1.05rem}
+.game-shell .modal-eyebrow{font-size:.61rem;letter-spacing:.04em;margin:0 0 3px}
+.game-shell .modal-scroll{padding:12px;overflow:auto}
+.game-shell .modal-question{font-size:clamp(.95rem,2.4vw,1.12rem);line-height:1.45;margin:0 0 15px}
+.game-shell .option-list{gap:6px;margin-bottom:12px}
+.game-shell .option-list li{padding:8px;background:#1e3441;border-color:#7698aa66;border-radius:8px;gap:9px}
+.game-shell .option-number{width:28px;min-height:28px;background:#284b5e;border-radius:6px}
+.game-shell .option-text{font-size:.9rem}
+.game-shell .modal-note{background:#203745;border:1px solid #7898ad44;padding:8px;margin:0 0 10px;border-radius:7px}
+.game-shell details{margin:10px 0;border:1px solid #7898ad55;border-radius:8px;padding:0 9px;background:#192e39}
+.game-shell details summary{min-height:44px;display:flex;align-items:center;gap:7px;cursor:pointer;font-size:.85rem;font-weight:700;list-style:none}
+.game-shell details summary::before{content:'›';font-size:1.1rem}
+.game-shell details[open] summary::before{content:'⌄'}
+.game-shell details summary:focus-visible{outline:2px solid #facc15;outline-offset:-2px}
+.game-shell details[open]{padding-bottom:10px}
+.game-shell .resume-button{min-height:44px;margin:0 12px 12px;padding:8px;border-radius:8px}
+.game-shell .modal-session-actions{display:grid;gap:5px}
+.game-shell .modal-session-actions .session-button{margin:0;min-height:44px}
+@media(max-height:360px){.game-shell .modal-header{padding:5px 9px}.game-shell .modal-scroll{padding:8px}.game-shell .resume-button{margin:0 8px 8px}}

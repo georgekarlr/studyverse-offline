@@ -1,0 +1,108 @@
+/* Celestial Sanctum surface system. Layout, simulation and study styling are separate.
+   All effects are local vector art and gradients; no external image or font requests. */
+.ba-celestial-materials{--brass:#b59b6a;--rim-light:#e4d3ab;--rim-dark:#524731;--obsidian:#101827;--muted-metal:#687786}
+.ba-celestial-materials .ba-ux-meter{filter:drop-shadow(0 1px 2px #000b)}
+.ba-celestial-materials .ba-ux-track{height:7px;border:1px solid #ac9879;background:linear-gradient(180deg,#070b13,#243040);border-radius:2px;box-shadow:inset 0 1px 2px #000c,0 0 0 1px #03070b70}
+.ba-celestial-materials .ba-ux-fill{position:relative;border-radius:1px;background:linear-gradient(180deg,#b1edbd 0%,#52c38b 30%,#25704f 100%);box-shadow:inset 0 1px 0 #ffffff30}
+.ba-celestial-materials .ba-ux-meter.guardian .ba-ux-fill{background:linear-gradient(180deg,#ead3fc,#bd75df 32%,#763898)}
+.ba-celestial-materials .ba-ux-meter.hero.caution .ba-ux-fill{background:linear-gradient(180deg,#ffdc91,#c78a38)}
+.ba-celestial-materials .ba-ux-meter.hero.low .ba-ux-fill{background:linear-gradient(180deg,#ffc6bc,#b34853)}
+.ba-celestial-materials .ba-ux-meter.completion .ba-ux-track{height:5px;border-color:#b59b6a}
+.ba-celestial-materials .ba-ux-meter.completion .ba-ux-fill{background:linear-gradient(180deg,#ffecc2,#c49a50)}
+.ba-celestial-materials .ba-ux-meter.completion.complete .ba-ux-fill{background:linear-gradient(180deg,#e8ffd2,#86be65)}
+.ba-celestial-materials .ba-ux-meter.hero.protected .ba-ux-track{border-color:#b1efff;box-shadow:0 0 5px #81dfff99}
+.ba-celestial-materials .ba-ux-meter.guardian.protected .ba-ux-track{border-color:#e0c7ff;box-shadow:0 0 5px #c6a7ff99}
+.ba-celestial-materials .ba-ux-dot{border-radius:1px;transform:skewX(-12deg);background:#2a3440;border:1px solid #7a715f}
+.ba-celestial-materials .ba-ux-dot.filled{background:#a9eaff;border-color:#b7e9ff}
+.ba-celestial-materials .ba-guardian-aegis .ba-icon{width:13px;height:13px;filter:none}
+.ba-celestial-materials .ba-guardian-aegis-track{background:#131c28;outline:1px solid #7c725b}
+.ba-celestial-materials .ba-controls button.ba-round-control{
+ border:2px solid transparent;
+ background:radial-gradient(ellipse at 35% 18%,#39485e,#151f2f 56%,#080e19 100%) padding-box,conic-gradient(from 35deg,#8d7b59,#e3d4ae,#736247,#332d24,#ad9668,#e8d8b4,#8d7b59) border-box;
+ box-shadow:inset 0 0 0 2px #080e19, inset 0 0 0 3px #e3d4ae22,0 3px 8px #0009;
+ color:#e7d9bd;
+}
+.ba-celestial-materials .ba-controls button.ba-round-control .ba-icon{width:51%;height:51%;filter:drop-shadow(0 1px 1px #000a)}
+.ba-celestial-materials .ba-controls button.ba-round-control .ba-gem-icon{width:64%;height:64%}
+.ba-celestial-materials .ba-skill-bar button.ba-skill{
+ border:2px solid transparent;
+ background:radial-gradient(ellipse at 32% 19%,color-mix(in srgb,var(--tone) 28%,#1b2534),#172333 47%,#0a111e 86%) padding-box,conic-gradient(from 25deg,#746344,#e8d6ad,#827054,#3e362b,#ad9668,#d4c3a1,#746344) border-box;
+ box-shadow:inset 0 0 0 2px #080d17,inset 0 0 0 3px #ead5ad2a,0 3px 8px #0009;
+}
+.ba-celestial-materials .ba-skill-bar button.ba-skill::before{inset:3px;opacity:.78;mask:radial-gradient(farthest-side,transparent calc(100% - 2px),#000 calc(100% - 1px))}
+.ba-celestial-materials .ba-skill-bar button.ba-skill.ready{border-color:transparent;box-shadow:inset 0 0 0 2px #0b1420,inset 0 0 8px color-mix(in srgb,var(--tone) 19%,transparent),0 2px 7px #000a}
+.ba-celestial-materials .ba-skill-bar button.ba-skill.cooling{border-color:transparent;background:radial-gradient(ellipse at 40% 24%,#263140,#0b1320 75%) padding-box,linear-gradient(145deg,#a59d86,#37342f 65%,#827357) border-box}
+.ba-celestial-materials .ba-skill-bar button.ba-skill.cooling .ba-icon{opacity:.24;filter:saturate(.6)}
+.ba-celestial-materials .ba-skill-bar button.ba-skill.active{border-color:transparent;box-shadow:inset 0 0 0 2px #0a1524,inset 0 0 10px color-mix(in srgb,var(--tone) 28%,transparent),0 0 5px var(--tone)}
+.ba-celestial-materials .ba-skill-bar button.ba-skill.protected{background:radial-gradient(ellipse at 35% 25%,#6cacc5,#152637 70%) padding-box,linear-gradient(150deg,#d5f7ff,#719cb1,#eddfb7) border-box}
+.ba-celestial-materials .ba-skill-bar .ba-orb-number{color:#f8f5eadf;font-weight:700;text-shadow:0 1px 2px #05080e,0 0 5px #05080e}
+.ba-celestial-materials .ba-orb-activity{inset:8px}
+.ba-celestial-materials .ba-skill-bar button.ba-primary-action{
+ border:2px solid transparent;
+ background:radial-gradient(ellipse at 32% 18%,#507e9b,#1c3850 48%,#101b2b 83%) padding-box,conic-gradient(from 30deg,#bca171,#fff0c9,#967c52,#44382a,#bda16d,#f5e3bb,#bca171) border-box;
+ box-shadow:inset 0 0 0 3px #0a1625,inset 0 0 0 4px #d8c49c55,0 4px 10px #000b
+}
+.ba-celestial-materials .ba-skill-bar button.ba-primary-action.casting{border-color:#e6c88f;color:#fff0c7}
+.ba-celestial-materials .ba-skill-bar button.ba-primary-action.queued{box-shadow:inset 0 0 0 3px #0a1625,0 0 7px #e6c88f99}
+.ba-celestial-materials .ba-stick{border:2px solid #b7a17c9e;background:radial-gradient(circle,#1526387a 0%,#1423348c 50%,#0b1422c2 72%,#283344a0 74%,#101a288a 82%);box-shadow:inset 0 0 0 3px #030910a0,inset 0 0 0 4px #cfba8b29,0 3px 9px #0007}
+.ba-celestial-materials .ba-thumb{border:2px solid #d7c298b0;background:radial-gradient(circle at 35% 24%,#b3c3cc,#617c8e 37%,#30495e 68%,#192638 100%);box-shadow:inset 0 0 0 2px #1723339c,0 2px 6px #0009}
+.ba-celestial-materials .ba-stick.engaged{border-color:#c7e7f3b0}
+.ba-celestial-materials .ba-stick.engaged .ba-thumb{background:radial-gradient(circle at 35% 24%,#d4e6ec,#719db8 40%,#344f67 100%)}
+/* Menu and information only; leave the standard StudyVerse question UI unchanged. */
+.ba-celestial-materials .ba-world-panel,.ba-celestial-materials .ba-camera-panel{border:1px solid #ac956d;border-radius:12px;background:linear-gradient(150deg,#263343,#131d2d 35%,#0d1724);box-shadow:inset 0 0 0 3px #101622,inset 0 0 0 4px #b59b6a38,0 12px 32px #000a}
+.ba-celestial-materials .ba-world-panel .ba-info-header,.ba-celestial-materials .ba-camera-panel header{background:#182435;border-bottom:1px solid #ac956d66}
+.ba-celestial-materials .ba-info-header h2,.ba-celestial-materials .ba-camera-panel header strong{color:#f0ddba;letter-spacing:.015em}
+.ba-celestial-materials .ba-world-panel .ba-info-section,.ba-celestial-materials .ba-world-panel .ba-arena-details,.ba-celestial-materials .ba-world-panel .ba-ux-field,.ba-celestial-materials .ba-world-panel .ba-ux-toggle,.ba-celestial-materials .ba-world-panel .ba-difficulty-setting{background:#0c1725;border-color:#a9946b44;border-radius:8px}
+.ba-celestial-materials .ba-world-panel .ba-difficulty-setting .ba-ux-field{background:none;border:0}
+.ba-celestial-materials .ba-world-panel .ba-info-section h3,.ba-celestial-materials .ba-world-panel summary{color:#e5d3b1}
+.ba-celestial-materials .ba-world-panel .ba-info-icon{border-color:#b59b6a;background:radial-gradient(circle at 35% 25%,#38526b,#101a2a 78%);box-shadow:inset 0 0 0 2px #0b121d}
+.ba-celestial-materials .ba-world-panel button.ba-ux-primary,.ba-celestial-materials .ba-camera-panel button{background:linear-gradient(150deg,#3c5367,#21364c 60%,#142333);border-color:#c5ab7e;color:#fff1d7;box-shadow:inset 0 1px 0 #ffffff17}
+.ba-celestial-materials .ba-world-panel select,.ba-celestial-materials .ba-camera-panel select{border-color:#998565;background:#142437;color:#f1e7d5}
+.ba-celestial-materials .ba-world-panel input[type=range],.ba-celestial-materials .ba-world-panel input[type=checkbox],.ba-celestial-materials .ba-camera-panel input[type=range]{accent-color:#d7bb84}
+.ba-celestial-materials .ba-world-panel button:focus-visible,.ba-celestial-materials .ba-camera-panel button:focus-visible{outline:2px solid #c4eaff;outline-offset:2px}
+
+/* Mastery remains gold but has a distinctive segmented inlay, not extra labels. */
+.ba-celestial-materials .ba-ux-meter.completion.mastery:not(.complete) .ba-ux-fill{background:repeating-linear-gradient(90deg,#e6b95e 0 7px,#ffe4a1 7px 9px,#977341 9px 10px)}
+.ba-celestial-materials .ba-ux-charge.near-ready .ba-ux-dot.filled{box-shadow:0 0 7px #f6d38c;filter:brightness(1.15)}
+
+.ba-celestial-materials .ba-ux-charge .ba-ux-dot{width:7px;height:7px;clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%);border-radius:0}
+.ba-celestial-materials .ba-ux-charge .ba-ux-dot.filled{background:linear-gradient(135deg,#fff0b8,#d4a252 70%,#98652e)}
+.ba-celestial-materials .ba-ux-charge.shielded .ba-ux-dot.filled{background:linear-gradient(135deg,#f7dfac,#b88d50 70%,#785832)}
+
+.ba-celestial-materials .ba-meter-caption{color:#f3e6ce}
+.ba-celestial-materials .ba-meter-caption>span:last-child{color:#fff5dc}
+.ba-celestial-materials .ba-skill.active .ba-orb-state{color:#b9f2fb}
+.ba-celestial-materials .ba-skill.energy-display .ba-orb-state{color:#f5d498}
+.ba-celestial-materials .ba-skill.energy-display .ba-icon{opacity:.20}
+.ba-celestial-materials .ba-menu-tab{background:linear-gradient(150deg,#26374a,#101b2b);border-color:#78694f;color:#d7c9ae}
+.ba-celestial-materials .ba-menu-tab[aria-pressed=true]{background:linear-gradient(150deg,#4b5966,#28374a);border-color:#cfb27a;color:#fff1d3}
+
+/* Shared prebuilt atlas: fifteen equal cells. Live rings and values remain CSS. */
+.ba-root .ba-icon{background-image:var(--ba-art);background-size:100% 1500%;background-position:0 var(--ba-art-y);background-repeat:no-repeat;aspect-ratio:1;filter:none}
+.ba-root.ba-celestial-materials .ba-stick,.ba-root.ba-celestial-materials .ba-stick.engaged{background:transparent var(--ba-art) no-repeat 0 78.5714286%/100% 1500%;box-shadow:none;border:0}
+.ba-root.ba-celestial-materials .ba-thumb,.ba-root.ba-celestial-materials .ba-stick.engaged .ba-thumb{background:transparent var(--ba-art) no-repeat 0 85.7142857%/100% 1500%;box-shadow:none;border:0}
+.ba-root.ba-celestial-materials button.ba-round-control,.ba-root.ba-celestial-materials .ba-skill-bar button.ba-skill,.ba-root.ba-celestial-materials .ba-skill-bar button.ba-skill.cooling,.ba-root.ba-celestial-materials .ba-skill-bar button.ba-skill.protected,.ba-root.ba-celestial-materials .ba-skill-bar button.ba-skill.active{background:transparent var(--ba-art) no-repeat 0 92.8571429%/100% 1500%;box-shadow:none;border:1px solid transparent}
+.ba-root.ba-celestial-materials .ba-skill-bar button.ba-primary-action{background:transparent var(--ba-art) no-repeat 0 100%/100% 1500%;box-shadow:none}
+.ba-root.ba-celestial-materials .ba-hud-right .ba-settings button{background:#172536;border-color:#a9956f}
+.ba-root .ba-load-notice{position:absolute;z-index:12;left:50%;top:50%;transform:translate(-50%,-50%);width:min(86%,300px);display:grid;gap:10px;padding:16px;background:#142332;border:1px solid #ac956d;border-radius:10px;color:#f4e4c4;text-align:center}
+.ba-load-notice p{margin:0;font-size:14px}.ba-load-notice progress{width:100%;height:6px;accent-color:#d7bb84}
+.ba-root.ba-loading .ba-ux-hud,.ba-root.ba-loading .ba-controls{visibility:hidden;pointer-events:none}
+.ba-root.ba-loading:has(.ba-overlay:not([hidden])) .ba-load-notice{display:none}
+
+/* Pre-authored HUD surfaces. Keep live state, focus, labels and accessibility in DOM. */
+.ba-root.ba-celestial-materials .ba-ux-meter{filter:none}
+.ba-root.ba-celestial-materials .ba-ux-track{background:var(--ba-hud-art) no-repeat 0 0/100% 1100%;box-shadow:none}
+.ba-root.ba-celestial-materials .ba-ux-fill{width:100%;transform-origin:left center;transition:transform .14s linear;background:var(--ba-hud-art) no-repeat 0 10%/100% 1100%;box-shadow:none}
+.ba-root.ba-celestial-materials .ba-ux-meter.guardian .ba-ux-fill{background-position:0 20%}
+.ba-root.ba-celestial-materials .ba-ux-meter.hero.caution .ba-ux-fill{background-position:0 30%}
+.ba-root.ba-celestial-materials .ba-ux-meter.hero.low .ba-ux-fill{background-position:0 40%}
+.ba-root.ba-celestial-materials .ba-ux-meter.completion .ba-ux-fill{background-position:0 50%}
+.ba-root.ba-celestial-materials .ba-ux-meter.completion.complete .ba-ux-fill{background-position:0 60%}
+.ba-root.ba-celestial-materials .ba-ux-meter.completion.mastery:not(.complete) .ba-ux-fill{background:var(--ba-hud-art) no-repeat 0 100%/100% 1100%}
+.ba-root.ba-celestial-materials .ba-ux-charge .ba-ux-dot,.ba-root.ba-celestial-materials .ba-ux-charge .ba-ux-dot.filled,.ba-root.ba-celestial-materials .ba-ux-charge.shielded .ba-ux-dot.filled{background:var(--ba-hud-art) no-repeat 0 70%/100% 1100%;transform:none;clip-path:none;border:0;box-shadow:none;filter:none}
+.ba-root.ba-celestial-materials .ba-ux-charge .ba-ux-dot.filled{background-position:0 80%}
+.ba-root.ba-celestial-materials .ba-ux-charge.shielded .ba-ux-dot.filled{background-position:0 90%}
+@media(prefers-reduced-motion:reduce){.ba-root.ba-celestial-materials .ba-ux-fill{transition:none}}
+
+/* Explicit reduced-motion toggle retains precedence over animated meter presentation. */
+.ba-root.ba-reduced-motion .ba-ux-fill{transition:none!important}

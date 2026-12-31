@@ -1,0 +1,26 @@
+{
+  "game_type": "study_session",
+  "name": "Breakwater Rush 3D",
+  "bundle_name": null,
+  "description": "Race eight of twenty harbor obstacles and dodge drone attacks to unlock each study question.",
+  "framework": "vanilla",
+  "entry_file": "src/main.js",
+  "supported_types": [
+    "flashcard",
+    "multiple_choice",
+    "multiple_select",
+    "fill_blank",
+    "short_answer",
+    "matching",
+    "ordering"
+  ],
+  "session_requirements": {
+    "progressionPolicy": "continuous_only",
+    "allowedEncounterModes": [
+      "completion",
+      "mastery"
+    ],
+    "defaultEncounterMode": "completion",
+    "requiredCheckMode": "after_answering"
+  }
+}

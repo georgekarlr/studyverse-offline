@@ -1,0 +1,24 @@
+html,body,#game-root{height:100%;margin:0;overflow:hidden;background:#070d18;color:#f5f7ff}*{box-sizing:border-box}
+.ba-root{position:relative;width:100%;height:100%;min-height:220px;overflow:hidden;background:#070d18;font-family:system-ui,sans-serif}
+.ba-scene{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;user-select:none;-webkit-user-select:none}
+.ba-hud{position:absolute;top:clamp(54px,9vh,76px);left:12px;right:12px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;pointer-events:none;user-select:none}
+.ba-stat{padding:9px 12px;background:#07111ee0;border:1px solid #7899bd70;border-radius:12px;min-width:0}
+.ba-stat strong,.ba-stat small{display:block;overflow-wrap:anywhere}.ba-stat strong{font-size:clamp(12px,2.4vw,15px)}.ba-stat small{font-size:11px;color:#c7dcf1}
+.ba-track{height:8px;background:#26374b;border-radius:20px;margin:6px 0;overflow:hidden}.ba-fill{height:100%;background:linear-gradient(90deg,#2772a8,#77e3fb);border-radius:20px}.ba-guardian{background:linear-gradient(90deg,#7754d4,#ef9dff)}
+.ba-controls{position:absolute;left:12px;right:12px;bottom:max(12px,env(safe-area-inset-bottom));display:flex;align-items:flex-end;justify-content:space-between;gap:12px;pointer-events:none;user-select:none;-webkit-user-select:none}
+.ba-stick{width:clamp(84px,19vw,136px);aspect-ratio:1;display:grid;place-items:center;border:2px solid #8ebff7a0;border-radius:50%;background:#0c1927b5;touch-action:none;pointer-events:auto}
+.ba-thumb{width:42%;aspect-ratio:1;border-radius:50%;border:1px solid #cae4ff;background:#729bc3cc;pointer-events:none}
+.ba-actions{display:grid;grid-template-columns:repeat(2,minmax(74px,1fr));gap:8px;pointer-events:auto}
+.ba-root button,.ba-root select,.ba-root input[type=text]{min-height:44px;border-radius:10px;border:1px solid #547295;background:#142d48;color:#fff;padding:9px 12px;font:inherit;max-width:100%}
+.ba-root button{cursor:pointer;font-weight:650;touch-action:manipulation}.ba-root button:disabled{opacity:.45;cursor:default}.ba-root button:focus-visible,.ba-root input:focus-visible,.ba-root select:focus-visible{outline:2px solid #a2e6ff;outline-offset:2px}
+.ba-actions button:first-child{background:linear-gradient(150deg,#267ec7,#284574);border-color:#a9d9ff}.ba-actions button{font-size:12px}
+.ba-settings{position:absolute;top:calc(clamp(54px,9vh,76px) + 106px);right:12px;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;max-width:calc(100% - 24px);font-size:12px}.ba-settings button{font-size:12px}
+.ba-overlay{position:absolute;inset:0;z-index:10;display:grid;place-items:center;padding:12px;background:#040912d9;overflow:auto}.ba-overlay[hidden]{display:none}
+.ba-panel{width:min(100%,560px);max-height:100%;overflow:auto;padding:clamp(14px,4vw,26px);border-radius:16px;border:1px solid #7798bd;background:#112238;box-shadow:0 14px 40px #0009;display:grid;gap:12px;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text;overscroll-behavior:contain}
+.ba-panel h2,.ba-panel p{margin:0}.ba-panel p{white-space:pre-wrap;line-height:1.5}
+.ba-form{display:grid;gap:10px}.ba-form label{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px;border:1px solid #45617d;border-radius:9px;min-height:44px}.ba-form label span{min-width:0;overflow-wrap:anywhere}.ba-form input[type=text],.ba-form select{width:min(60%,260px)}.ba-form input[type=checkbox],.ba-form input[type=radio]{width:21px;height:21px;flex:none;accent-color:#68c5ff}.ba-form ol{padding:0;display:grid;gap:8px;list-style:none}.ba-form li{display:flex;align-items:center;gap:6px}.ba-form li span{flex:1;min-width:0}.ba-form li button{flex:none}
+@media(max-height:470px) and (orientation:landscape){.ba-hud{top:48px;left:8px;right:8px;gap:8px}.ba-stat{padding:5px 8px}.ba-settings{top:130px;right:8px}.ba-controls{bottom:8px;left:8px;right:8px}.ba-stick{width:82px}.ba-actions{gap:5px}.ba-actions button{padding:6px 9px}}
+@media(max-width:360px){.ba-hud{gap:6px;left:6px;right:6px}.ba-stat{padding:6px}.ba-actions{grid-template-columns:repeat(2,minmax(60px,1fr));gap:5px}.ba-controls{left:7px;right:7px;gap:5px}}
+
+.ba-keyboard-hint{display:none;position:absolute;right:0;bottom:100%;margin-bottom:7px;max-width:100%;padding:5px 8px;border-radius:7px;background:#07111ee0;color:#d0e4f7;font-size:11px;line-height:1.35;pointer-events:none;text-align:right}
+@media(hover:hover) and (pointer:fine) and (min-width:480px){.ba-keyboard-hint{display:block}}

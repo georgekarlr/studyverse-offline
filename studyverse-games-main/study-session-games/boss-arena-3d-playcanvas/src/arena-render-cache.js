@@ -1,0 +1,2 @@
+// Exact fixed-size numeric key; no strings, hash collisions or per-call arrays.
+export function createRenderKey(size){const previous=new Float64Array(size);let valid=false;return {matches(...values){if(values.length!==size)throw Error('Invalid presentation key.');let same=valid;for(let i=0;i<size;i++){if(previous[i]!==values[i])same=false;previous[i]=values[i];}valid=true;return same;},reset(){valid=false;}};}

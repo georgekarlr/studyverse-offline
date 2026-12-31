@@ -1,0 +1,26 @@
+{
+  "game_type": "study_session",
+  "name": "Crystal Boss Arena 3D – PlayCanvas",
+  "bundle_name": null,
+  "description": "PlayCanvas edition. Duel the Crown Warden in a compact crystal arena. Dodge fireballs from three towers and the Warden’s volleys, chain five crystal strikes to open a study question, then shatter the crown. Supports Completion and Mastery.",
+  "framework": "vanilla",
+  "entry_file": "src/main.js",
+  "supported_types": [
+    "flashcard",
+    "multiple_choice",
+    "multiple_select",
+    "fill_blank",
+    "short_answer",
+    "matching",
+    "ordering"
+  ],
+  "session_requirements": {
+    "progressionPolicy": "continuous_only",
+    "allowedEncounterModes": [
+      "completion",
+      "mastery"
+    ],
+    "defaultEncounterMode": "completion",
+    "requiredCheckMode": "after_answering"
+  }
+}

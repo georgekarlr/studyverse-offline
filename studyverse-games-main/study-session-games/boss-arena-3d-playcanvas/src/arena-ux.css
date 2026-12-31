@@ -1,0 +1,261 @@
+/* Compact MOBA-inspired arena chrome; the Standard study panel is separate. */
+.ba-root{container-type:size;container-name:arena;--orb-size:clamp(50px,8.4cqw,76px);--primary-size:clamp(58px,10cqw,90px);--orb-gap:clamp(4px,1cqw,9px)}
+.ba-ux-sr{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important}
+.ba-root [hidden]{display:none!important}
+.ba-root .ba-ux-hud{position:absolute;top:max(8px,env(safe-area-inset-top,0px));left:max(8px,env(safe-area-inset-left,0px));right:max(8px,env(safe-area-inset-right,0px));display:grid;grid-template-columns:1fr 1fr;align-items:start;gap:10px;pointer-events:none;user-select:none}
+.ba-ux-meter{width:100%;min-width:0;filter:drop-shadow(0 1px 2px #000b)}
+.ba-ux-meter.hero{width:clamp(78px,26cqw,220px);max-width:100%;justify-self:start}
+.ba-hud-right{width:clamp(92px,28cqw,230px);max-width:100%;justify-self:end;display:grid;gap:4px}
+.ba-ux-track{height:7px;background:#07101ccc;border:1px solid #b4cbd77a;border-radius:6px;overflow:hidden}
+.ba-ux-fill{display:block;height:100%;background:linear-gradient(90deg,#299c70,#9de9b2);border-radius:5px;transition:width .14s linear}
+.ba-ux-meter.guardian .ba-ux-fill{background:linear-gradient(90deg,#a65ada,#f1a4db)}
+.ba-ux-meter.completion .ba-ux-track{height:5px;border-color:#dcc58d8a}
+.ba-ux-meter.completion .ba-ux-fill{background:linear-gradient(90deg,#b48a36,#ffe3a1)}
+.ba-ux-meter.completion.complete .ba-ux-fill{background:#d5f8b0}
+.ba-hud-meta{display:flex;justify-content:flex-end;align-items:center;gap:6px;min-height:10px}
+.ba-ux-charge{display:flex;align-items:center;gap:3px}
+.ba-ux-dot{width:9px;height:3px;border-radius:5px;background:#43566c;box-shadow:0 1px 2px #0008}
+.ba-ux-dot.filled{background:#95e9ff;box-shadow:0 0 5px #38bdf888}
+.ba-encounter-status{display:flex;align-items:center;justify-content:flex-end}
+.ba-encounter-signal{width:13px;height:13px;line-height:12px;border-radius:50%;border:1px solid #f8d185;color:#ffe2a0;background:#1c1a25b5;font-weight:750;font-size:10px;text-align:center}
+.ba-root .ba-controls{position:absolute;left:max(8px,env(safe-area-inset-left,0px));right:max(8px,env(safe-area-inset-right,0px));bottom:max(10px,env(safe-area-inset-bottom,0px));display:flex;align-items:flex-end;justify-content:space-between;gap:8px;pointer-events:none}
+.ba-left-dock{display:grid;justify-items:start;gap:7px;min-width:0;pointer-events:none}
+.ba-root .ba-left-dock .ba-settings{position:static;display:flex;flex-wrap:wrap;justify-content:flex-start;gap:4px;max-width:100%;pointer-events:none}
+.ba-root .ba-stick{border:1px solid #9ab8d8a0;background:radial-gradient(circle,#263f5a82 0%,#0b182785 65%,#0b1827b5 100%);box-shadow:inset 0 0 0 6px #ffffff08,0 3px 12px #02061755;pointer-events:auto}
+.ba-root .ba-thumb{border:1px solid #b5cdefb0;background:radial-gradient(circle at 35% 25%,#a0c8ecbb,#365677c9);box-shadow:0 2px 7px #0007}
+.ba-ux-dock{display:grid;justify-items:end;gap:6px;min-width:0;pointer-events:none;flex:none}
+.ba-root .ba-ux-dock .ba-actions{display:flex;justify-content:flex-end;gap:5px;pointer-events:none;width:auto}
+.ba-ability-controls{display:grid;justify-items:end;pointer-events:none}
+.ba-root .ba-skill-bar{--skill-base:clamp(50px,8.4cqw,76px);--orb-size:max(44px,min(calc(var(--skill-base) * var(--skill-scale,1)),calc(var(--primary-size) - 3px),calc((100cqw - 130px - var(--primary-size))/2)));display:grid;grid-template-columns:var(--orb-size) var(--orb-size) var(--primary-size);grid-template-rows:var(--orb-size) var(--primary-size);align-items:end;justify-items:center;gap:var(--orb-gap);pointer-events:none}
+.ba-icon{width:56%;height:56%;display:block;flex:none;filter:drop-shadow(0 1px 2px #0009)}
+.ba-root button.ba-round-control{position:relative;display:grid;place-items:center;isolation:isolate;flex:none;min-width:0;width:44px;height:44px;min-height:44px;aspect-ratio:1;padding:0;border-radius:50%;border:1px solid #a5bfdf99;background:radial-gradient(circle at 38% 28%,#314b6bdc,#101d30e0 70%);color:#e3efff;box-shadow:inset 0 0 0 3px #ffffff09,0 3px 9px #0006;pointer-events:auto;touch-action:manipulation}
+.ba-root button.ba-round-control:active:not(:disabled){filter:brightness(1.25);transform:scale(.96)}
+.ba-root button.ba-round-control:disabled{opacity:.76;cursor:default}
+/* Direct pointer activation supports simultaneous joystick, camera and ability touches. */
+.ba-root .ba-skill-bar button{touch-action:none;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
+.ba-root .ba-skill-bar button.ba-skill{width:var(--orb-size);height:var(--orb-size);min-height:44px;--tone:#7dc9f6;--ring-angle:360deg;color:var(--tone);border-color:#6c8aa6aa;background:radial-gradient(circle at 38% 25%,#284866d9,#101e30e3 76%);overflow:hidden}
+.ba-root .ba-skill-bar button[data-skill=blink]{--tone:#acb8ff;grid-column:1;grid-row:1}
+.ba-root .ba-skill-bar button[data-skill=dash]{--tone:#7dd3fc;grid-column:1;grid-row:2}
+.ba-root .ba-skill-bar button[data-skill=barrier]{--tone:#94e9fa;grid-column:2;grid-row:1}
+.ba-root .ba-skill-bar button[data-skill=heal]{--tone:#a9efb7;grid-column:2;grid-row:2}
+.ba-root .ba-skill-bar button[data-skill=awakening]{--tone:#f8d68a;grid-column:3;grid-row:1}
+.ba-root .ba-skill-bar button.ba-skill::before{content:'';position:absolute;inset:2px;border-radius:50%;background:conic-gradient(var(--tone) var(--ring-angle),#15223599 0);mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 2px));pointer-events:none;opacity:.85}
+.ba-root .ba-skill-bar button.ba-skill.ready{border-color:var(--tone)}
+.ba-root .ba-skill-bar button.ba-skill.locked{opacity:.62}
+.ba-root .ba-skill-bar button.ba-skill.cooling .ba-icon{opacity:.28}
+.ba-root .ba-skill-bar button.ba-skill.active{border-color:var(--tone);box-shadow:inset 0 0 12px #7dd3fc35,0 0 8px var(--tone);opacity:1}
+.ba-root .ba-skill-bar button.ba-skill.protected{background:radial-gradient(circle,#6dbbe6a0,#101e30e3)}
+.ba-orb-number{position:absolute;inset:0;display:grid;place-items:center;font-weight:750;font-size:clamp(19px,4.7cqw,31px);font-variant-numeric:tabular-nums;line-height:1;color:#f4f8ffcc;text-shadow:0 1px 4px #000c;pointer-events:none}
+.ba-root .ba-skill-bar button.ba-primary-action{grid-column:3;grid-row:2;width:var(--primary-size);height:var(--primary-size);min-height:58px;background:radial-gradient(circle at 40% 30%,#408fafd9,#143653ed 72%);border:2px solid #93d7fa;box-shadow:inset 0 0 0 4px #172e49aa,0 4px 12px #02061788;color:#e3f7ff}
+.ba-root .ba-skill-bar button.ba-primary-action.casting{border-color:#f2d895;color:#fff1c9}
+.ba-root .ba-skill-bar button.ba-primary-action.queued{box-shadow:inset 0 0 0 4px #172e49aa,0 0 9px #e9ce85a0}
+.ba-root .ba-left-dock button[data-control=info]{color:#d7e8fd}
+.ba-root .ba-actions button[data-control=finish]{color:#f6d58d}
+.ba-root .ba-actions button[data-control=study]{color:#9de9b2}
+.ba-ux-muted{font-size:12px;line-height:1.4;color:#b4c6da}
+.ba-ux-menu-options{display:grid;gap:10px}
+.ba-ux-field,.ba-ux-toggle{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 12px;border:1px solid #89a7ca38;background:#0e1c30;border-radius:12px;font-size:14px}
+.ba-ux-toggle input{width:20px;height:20px;accent-color:#6366f1}
+.ba-ux-field input[type=range]{width:min(48%,180px);accent-color:#6366f1}
+.ba-ux-menu-footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px}
+.ba-root button.ba-ux-primary{background:linear-gradient(135deg,#4f46e5,#6366f1,#0284c7);border-color:#8ab4f455}
+.ba-root.ba-reduced-motion *{transition:none!important;animation:none!important}
+@media(prefers-reduced-motion:reduce){.ba-root .ba-ux-fill{transition:none}.ba-root button.ba-round-control:active:not(:disabled){transform:none}}
+.ba-root .ba-overlay:not([hidden]) .ba-panel{animation:ba-panel-enter .18s ease-out}
+@keyframes ba-panel-enter{from{opacity:.65;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){.ba-root .ba-overlay:not([hidden]) .ba-panel{animation:none}}
+.ba-camera-panel{position:absolute;z-index:5;top:8px;right:8px;width:min(290px,calc(100% - 16px));max-height:calc(100% - 16px);overflow:auto;overscroll-behavior:contain;padding:12px;display:grid;gap:8px;border:1px solid #8aa9ca88;border-radius:12px;background:#101e31f5;color:#eef4ff;box-shadow:0 8px 30px #0006;font-size:12px;pointer-events:auto}
+.ba-camera-panel header{display:flex;justify-content:space-between;align-items:center;gap:8px}.ba-camera-panel label{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px;align-items:center}.ba-camera-panel input[type=range],.ba-camera-panel select{grid-column:1/-1;width:100%;min-width:0;accent-color:#7dd3fc}.ba-camera-panel output{font-variant-numeric:tabular-nums;color:#b9d8ff}.ba-camera-panel p{margin:0;font-size:11px;color:#b4c6da;line-height:1.35}.ba-camera-panel button{min-height:44px}.ba-camera-panel input[type=range]{min-height:28px}
+.ba-arena-details{border:1px solid #89a7ca38;background:#0e1c30;border-radius:12px;padding:10px 12px;font-size:13px}.ba-arena-details summary{cursor:pointer;min-height:32px;line-height:32px;font-weight:650}.ba-arena-details p{color:#b4c6da}.ba-detail-list{margin:6px 0 0;display:grid;gap:4px}.ba-detail-list>div{display:flex;justify-content:space-between;gap:8px}.ba-detail-list dt,.ba-detail-list dd{margin:0}
+.ba-info-guide{display:grid;gap:10px;font-size:13px;color:#dce7f6}.ba-info-section{display:grid;gap:7px;padding:10px 12px;background:#0e1c30;border:1px solid #89a7ca38;border-radius:10px}.ba-info-section h3{margin:0;font-size:14px;color:#f5f7ff}.ba-info-section p{margin:0;line-height:1.45}.ba-info-legend{display:flex;align-items:center;gap:8px}.ba-info-swatch{width:26px;height:5px;border-radius:6px;background:#70cfa1;flex:none}.ba-info-swatch.guardian{background:#d08eea}.ba-info-swatch.completion{background:#f5d486}.ba-info-skill{display:grid;grid-template-columns:38px minmax(0,1fr);gap:9px;align-items:center;padding:5px 0}.ba-info-icon{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;color:#a7d6f7;background:#203651;border:1px solid #789bb9}.ba-info-icon .ba-icon{width:22px;height:22px}.ba-info-skill strong{display:block;margin-bottom:2px}
+@container arena (max-width:480px){
+ .ba-root .ba-controls{gap:5px;left:6px;right:6px;bottom:max(8px,env(safe-area-inset-bottom,0px))}
+ .ba-root .ba-left-dock .ba-settings{display:grid;grid-template-columns:repeat(2,44px);gap:4px}
+ .ba-root .ba-ux-hud{left:7px;right:7px}
+}
+@container arena (min-width:481px) and (max-height:470px){
+ .ba-root .ba-left-dock .ba-settings{flex-wrap:nowrap}
+ .ba-root .ba-skill-bar{--skill-base:clamp(50px,14cqh,66px);--primary-size:clamp(58px,17cqh,76px)}
+}
+
+.ba-info-header{display:flex;justify-content:space-between;align-items:center;gap:10px;position:sticky;top:0;z-index:1;background:#112238;padding:3px 0 8px}.ba-info-header h2{font-size:18px}.ba-info-header button{flex:none}
+
+/* Readable feedback at the existing edges, without restoring HUD labels. */
+.ba-ux-meter.hero.caution .ba-ux-fill{background:linear-gradient(90deg,#ac7a32,#f8cf78)}
+.ba-ux-meter.hero.low .ba-ux-fill{background:linear-gradient(90deg,#bb4858,#f2a1a2)}
+.ba-ux-meter.hero.protected .ba-ux-track{border-color:#b1efff;box-shadow:0 0 5px #81dfff99}
+.ba-ux-meter.guardian.protected .ba-ux-track{border-color:#e0c7ff;box-shadow:0 0 5px #c6a7ff99}
+.ba-encounter-status.preparing .ba-encounter-signal{box-shadow:0 0 4px #ffe4a477}
+.ba-root .ba-stick.engaged{border-color:#b7dbff;box-shadow:inset 0 0 0 6px #9dc9fc12,0 0 8px #7eb9e740}
+.ba-root .ba-stick.engaged .ba-thumb{background:radial-gradient(circle at 35% 25%,#c4e0f6dd,#527da5dd)}
+.ba-root .ba-skill-bar button.ba-skill{background:radial-gradient(circle at 35% 22%,color-mix(in srgb,var(--tone) 24%,#172941) 0%,#142339e8 62%,#0a1528e8 100%);box-shadow:inset 0 0 0 3px #cce5ff0b,0 3px 9px #02061766}
+.ba-root .ba-skill-bar button.ba-skill.ready{box-shadow:inset 0 0 0 3px #ffffff0b,0 0 6px color-mix(in srgb,var(--tone) 32%,transparent)}
+.ba-root .ba-skill-bar button.ba-skill.cooling{background:radial-gradient(circle at 40% 25%,#26364bcb,#0c1828e3)}
+.ba-root .ba-skill-bar button.ba-skill.cooling .ba-icon{opacity:.23}
+.ba-root .ba-skill-bar button.ba-skill.locked:not(.cooling) .ba-icon{opacity:.48}
+.ba-root .ba-skill-bar button.ba-skill.active{border-color:var(--tone);box-shadow:inset 0 0 10px color-mix(in srgb,var(--tone) 32%,transparent),0 0 7px var(--tone);opacity:1}
+.ba-orb-activity{position:absolute;inset:7px;border-radius:50%;background:conic-gradient(var(--tone) var(--active-angle,0deg),transparent 0);mask:radial-gradient(farthest-side,transparent calc(100% - 2px),#000 calc(100% - 1px));pointer-events:none}
+.ba-root .ba-skill-bar .ba-orb-number{color:#f7fbffdf;text-shadow:0 1px 3px #030814,0 0 6px #030814b0;z-index:1}
+.ba-root .ba-round-control:focus-visible{outline-offset:3px}
+.ba-root .ba-left-dock .ba-settings button:disabled{opacity:.5}
+.ba-root .ba-panel .ba-info-header{margin-top:-3px;padding:5px 0 10px;border-bottom:1px solid #7894b338}
+.ba-root .ba-info-header button{min-width:80px}
+.ba-difficulty-setting{display:grid;gap:4px;padding:9px;background:#182943;border:1px solid #849ac052;border-radius:12px}
+.ba-difficulty-setting .ba-ux-field{padding:0;background:none;border:0;flex-wrap:wrap}
+.ba-difficulty-setting .ba-ux-field select{flex:1 1 155px;max-width:100%;min-height:44px}
+.ba-difficulty-setting p{margin:2px 0 0}
+.ba-root .ba-ux-menu-options .ba-ux-toggle{min-height:48px}
+.ba-root .ba-ux-menu-footer{justify-content:flex-start;padding-top:6px}
+.ba-camera-panel{top:max(8px,env(safe-area-inset-top,0px));right:max(8px,env(safe-area-inset-right,0px));gap:9px}
+.ba-camera-panel header{position:sticky;top:0;background:#101e31;z-index:1;padding-bottom:5px}
+.ba-camera-panel input[type=range]{min-height:44px;touch-action:pan-y}
+.ba-camera-panel label>output{font-weight:650}
+@media(prefers-reduced-motion:reduce){.ba-root button.ba-round-control:active:not(:disabled){transform:none}}
+.ba-root.ba-reduced-motion button.ba-round-control:active:not(:disabled){transform:none}
+
+/* Tiny label-free guardian protection indicator, beside the study charge dots. */
+.ba-guardian-aegis{display:flex;align-items:center;gap:3px;color:#f5d58b}
+.ba-guardian-aegis.active{color:#d2b1ff}
+.ba-guardian-aegis .ba-icon{width:13px;height:13px}
+.ba-guardian-aegis-track{width:21px;height:3px;border-radius:5px;background:#465268;overflow:hidden;box-shadow:0 1px 2px #0008}
+.ba-guardian-aegis-fill{display:block;height:100%;width:100%;transform:scaleX(0);transform-origin:left center;background:currentColor;border-radius:5px}
+
+/* Session-local controller preferences. Insets are capped in short frames. */
+.ba-root .ba-controls{opacity:var(--control-opacity,1)}
+.ba-root .ba-left-dock{margin-bottom:min(var(--joystick-lift,0px),5cqh)}
+.ba-root .ba-ux-dock{margin-bottom:min(var(--ability-lift,0px),5cqh)}
+.ba-root.ba-left-handed .ba-controls{flex-direction:row-reverse}
+.ba-root.ba-left-handed .ba-left-dock{justify-items:end}
+.ba-root.ba-left-handed .ba-left-dock .ba-settings{justify-content:flex-end}
+.ba-root.ba-left-handed .ba-ux-dock,.ba-root.ba-left-handed .ba-ability-controls{justify-items:start}
+.ba-root.ba-left-handed .ba-skill-bar{direction:rtl}
+.ba-root.ba-left-handed .ba-skill-bar button{direction:ltr}
+.ba-root.ba-left-handed .ba-ux-dock .ba-actions{justify-content:flex-start}
+.ba-control-setting-rows{display:grid;gap:9px;padding-top:8px}
+.ba-control-range{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px;color:#e5edf8}
+.ba-control-range output{font-variant-numeric:tabular-nums;color:#b5dafa;font-weight:600}
+.ba-control-range input{grid-column:1/-1;width:100%;min-height:44px;accent-color:#7dd3fc;touch-action:pan-y}
+.ba-control-settings .ba-ux-field{flex-wrap:wrap}
+.ba-root .ba-overlay:not([hidden]){animation:ba-overlay-enter .16s ease-out}
+@keyframes ba-overlay-enter{from{opacity:0}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){.ba-root .ba-overlay:not([hidden]){animation:none}}
+
+/* Only an explicit retry remains after visual victory; no guest results panel. */
+.ba-root .ba-actions .ba-finish-retry{pointer-events:auto;min-height:44px;max-width:100%;padding:8px 14px;border:1px solid #c5ab7e;background:linear-gradient(150deg,#3c5367,#21364c 60%,#142333);color:#fff1d7;border-radius:10px;box-shadow:0 2px 7px #0008}
+
+/* Bound position edits to the available frame; keep compact screens unchanged. */
+.ba-root .ba-left-dock{margin-inline-start:max(0px,min(var(--joystick-inset,0px),calc((100cqw - 340px)/4)))}
+.ba-root .ba-ux-dock{margin-inline-end:max(0px,min(var(--ability-inset,0px),calc((100cqw - 340px)/4)))}
+.ba-root.ba-left-handed .ba-left-dock{margin-inline-start:0;margin-inline-end:max(0px,min(var(--joystick-inset,0px),calc((100cqw - 340px)/4)))}
+.ba-root.ba-left-handed .ba-ux-dock{margin-inline-end:0;margin-inline-start:max(0px,min(var(--ability-inset,0px),calc((100cqw - 340px)/4)))}
+.ba-root .ba-event-cue{position:absolute;top:max(34px,calc(env(safe-area-inset-top,0px) + 28px));left:50%;transform:translateX(-50%);max-width:70%;padding:4px 10px;border-radius:12px;font-size:clamp(10px,2.6cqw,13px);font-weight:600;text-align:center;color:#ffedb6;background:#132238d9;border:1px solid #bfa36870;pointer-events:none;z-index:2}
+.ba-root .ba-graphics-notice{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);max-width:86%;width:max-content;padding:12px;border-radius:12px;background:#17273aee;border:1px solid #c5ab7e;color:#f8ebce;font-size:13px;text-align:center;z-index:4}
+.ba-root .ba-graphics-notice button{min-height:44px;margin-top:6px;padding:6px 12px;border:1px solid #c5ab7e;border-radius:9px;background:#233c55;color:#fff1d7}
+.ba-root .ba-event-cue[hidden],.ba-root .ba-graphics-notice[hidden]{display:none!important}
+
+/* Keep existing two-corner HUD; numbers clarify the shield/charge state without a top bar. */
+.ba-root .ba-hud-right{width:clamp(124px,32cqw,240px)}
+.ba-root .ba-hud-meta{flex-wrap:wrap;column-gap:5px;row-gap:4px;justify-content:flex-end;min-width:0}
+.ba-root .ba-guardian-aegis,.ba-root .ba-ux-charge{flex:none;white-space:nowrap;gap:3px}
+.ba-root .ba-aegis-time,.ba-root .ba-charge-count{font-size:10px;font-weight:750;line-height:13px;font-variant-numeric:tabular-nums;text-shadow:0 1px 3px #000;min-width:14px;text-align:right}
+.ba-root .ba-aegis-time{color:currentColor}
+.ba-root .ba-charge-count{color:#f5d89a;margin-inline-start:2px}
+.ba-root .ba-ux-charge.shielded .ba-charge-count{color:#e2d7f1}
+.ba-root .ba-ux-charge.shielded .ba-ux-dot:not(.filled){opacity:.65}
+.ba-root .ba-ux-charge .ba-ux-dot{width:7px;height:7px;flex:none}
+.ba-root .ba-guardian-aegis.recharging .ba-icon{opacity:.8}
+.ba-root .ba-event-cue{top:max(56px,calc(env(safe-area-inset-top,0px) + 48px));max-width:min(86%,340px);font-size:clamp(11px,2.7cqw,13px);line-height:1.3}
+.ba-root .ba-settings-group{display:grid;gap:9px;padding:11px;border:1px solid #a58d644f;border-radius:12px;background:#101e2d88}
+.ba-root .ba-settings-group>h3{font-size:13px;color:#f3dca9;margin:0}
+.ba-root .ba-ux-menu-options{gap:12px}
+.ba-root .ba-graphics-notice{max-height:90%;overflow:auto;overscroll-behavior:contain}
+@container arena (max-width:360px){
+ .ba-root .ba-hud-right{width:min(100%,140px)}
+ .ba-root .ba-hud-meta{column-gap:4px}
+ .ba-root .ba-aegis-time,.ba-root .ba-charge-count{font-size:9px}
+ .ba-root .ba-guardian-aegis-track{width:16px}
+ .ba-root .ba-event-cue{top:max(64px,calc(env(safe-area-inset-top,0px) + 56px))}
+}
+
+/* Optional detailed presentation, preserving compact defaults and touch targets. */
+.ba-root .ba-meter-caption,.ba-root .ba-aegis-label,.ba-root .ba-phase-label{display:none}
+.ba-root.ba-detailed-hud .ba-meter-caption{display:flex;justify-content:space-between;gap:4px;font-size:10px;line-height:1.3;font-weight:700;text-shadow:0 1px 3px #000;min-width:0;margin-bottom:3px}
+.ba-root.ba-detailed-hud .ba-meter-caption>span{min-width:0;overflow-wrap:anywhere}
+.ba-root.ba-detailed-hud .ba-meter-caption>span:last-child{font-variant-numeric:tabular-nums;flex:none}
+.ba-root.ba-detailed-hud .ba-aegis-label,.ba-root.ba-detailed-hud .ba-phase-label{display:inline;font-size:10px;font-weight:650;text-shadow:0 1px 3px #000}
+.ba-root.ba-detailed-hud .ba-hud-right{width:clamp(145px,34cqw,250px)}
+.ba-root.ba-detailed-hud .ba-event-cue{top:max(105px,calc(env(safe-area-inset-top,0px) + 97px))}
+.ba-root .ba-encounter-status{gap:4px}
+.ba-root .ba-orb-state{position:absolute;bottom:12%;left:0;right:0;text-align:center;font-size:clamp(8px,1.7cqw,10px);font-weight:750;line-height:1;color:#f0e4cc;pointer-events:none;z-index:1;text-shadow:0 1px 3px #000}
+.ba-root .ba-skill.active .ba-orb-number,.ba-root .ba-skill.energy-display .ba-orb-number{padding-bottom:10px;font-size:clamp(16px,3.8cqw,25px)}
+.ba-root .ba-skill.energy-display .ba-orb-number{font-size:clamp(12px,3cqw,21px)}
+.ba-root .ba-menu-sections,.ba-root .ba-menu-content{display:grid;gap:10px;min-width:0}
+.ba-root .ba-menu-nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.ba-root .ba-menu-tab{padding:6px 4px;font-size:12px;min-width:0;overflow-wrap:anywhere}
+.ba-root .ba-menu-tab[aria-pressed=true]{border-color:#d8ba82;background:#314358;color:#fff1d3;box-shadow:inset 0 -2px #d8ba82}
+.ba-root .ba-session-overview{display:grid;gap:8px;padding:11px;border:1px solid #a58d644f;border-radius:10px;background:#0d1725}
+.ba-root .ba-session-overview-title{display:flex;justify-content:space-between;gap:8px;color:#e9d3a7;font-size:13px}
+.ba-root .ba-overview-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.ba-root .ba-overview-metric{display:grid;gap:3px;min-width:0;padding:7px;border:1px solid #8192aa3b;border-radius:7px;background:#18263a}
+.ba-root .ba-overview-metric span{font-size:10px;color:#b9c9dd;overflow-wrap:anywhere}
+.ba-root .ba-overview-metric strong{font-size:14px;color:#eae3d4;font-variant-numeric:tabular-nums}
+.ba-root .ba-control-presets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.ba-root .ba-control-presets button{font-size:11px;padding:6px;overflow-wrap:anywhere}
+.ba-root .ba-guide-section summary{font-weight:700;cursor:pointer;color:#e5d3b1;min-height:44px;padding-block:10px}
+.ba-root .ba-guide-section[open]>summary{border-bottom:1px solid #9f8d6744;margin-bottom:8px}
+.ba-root .ba-guide-section>p,.ba-root .ba-guide-section>div{margin-top:6px}
+.ba-root .ba-ux-menu-footer{justify-content:space-between;align-items:center;border-top:1px solid #a58d644f;padding-top:10px}
+.ba-root .ba-exit-action{border-color:#a46c75;background:#3c2533;color:#f9d9df}
+.ba-root .ba-panel{scrollbar-gutter:stable;scroll-padding-top:62px}
+.ba-root .ba-panel:not(.ba-study-panel) .ba-info-header{margin:0;top:0}
+.ba-root .ba-controls{isolation:isolate}
+.ba-root .ba-actions button.ba-finish-retry{width:max-content}
+@container arena (max-width:360px){
+ .ba-root .ba-menu-nav{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .ba-root .ba-control-presets{grid-template-columns:1fr}
+ .ba-root .ba-overview-metrics{gap:4px}
+ .ba-root .ba-overview-metric{padding:5px}
+ .ba-root .ba-overview-metric strong{font-size:12px}
+ .ba-root.ba-detailed-hud .ba-meter-caption,.ba-root.ba-detailed-hud .ba-aegis-label,.ba-root.ba-detailed-hud .ba-phase-label{font-size:9px}
+ .ba-root .ba-controls{left:max(6px,env(safe-area-inset-left,0px));right:max(6px,env(safe-area-inset-right,0px))}
+}
+@container arena (max-height:320px){
+ .ba-root.ba-detailed-hud .ba-aegis-label,.ba-root.ba-detailed-hud .ba-phase-label{display:none}
+ .ba-root.ba-detailed-hud .ba-event-cue{top:max(82px,calc(env(safe-area-inset-top,0px) + 74px))}
+ .ba-root .ba-overlay{padding:6px}
+ .ba-root .ba-panel{padding:10px}
+}
+
+/* Compact edge panels; native action targets remain at least 44px. */
+.ba-root .ba-ux-hud{top:calc(max(env(safe-area-inset-top,0px),var(--studyverse-safe-top,0px)) + 6px);left:calc(max(env(safe-area-inset-left,0px),var(--studyverse-safe-left,0px)) + 6px);right:calc(max(env(safe-area-inset-right,0px),var(--studyverse-safe-right,0px)) + 6px);gap:8px}
+.ba-root .ba-hud-left,.ba-root .ba-hud-right{width:clamp(138px,38cqw,182px);max-width:100%;display:grid;gap:4px;min-width:0}
+.ba-root .ba-hud-left{justify-self:start;width:clamp(100px,28cqw,170px)}.ba-root .ba-hud-right{justify-self:end}
+.ba-root .ba-hud-left .ba-ux-meter.hero{width:100%}
+.ba-root .ba-hud-right .ba-settings{position:static;display:flex;justify-content:flex-end;gap:3px;max-width:100%;pointer-events:none}
+.ba-root .ba-hud-right .ba-settings button{width:44px;height:44px;border-radius:9px;pointer-events:auto;background:#172536ed;border-color:#a9956f}
+.ba-root .ba-event-cue,.ba-root.ba-detailed-hud .ba-event-cue{position:static;transform:none;max-width:100%;width:auto;padding:4px 6px;margin:0;border-radius:6px;font-size:10px;line-height:1.25;text-align:left;background:#152536ee;overflow-wrap:anywhere;pointer-events:none}
+.ba-root.ba-detailed-hud .ba-hud-right{width:clamp(138px,36cqw,205px)}
+.ba-root .ba-skill-bar{--skill-base:clamp(44px,7.6cqw,64px);--primary-size:clamp(58px,9cqw,78px);--orb-gap:4px}
+.ba-root .ba-overlay{background:#07101ac9;backdrop-filter:none;-webkit-backdrop-filter:none}
+.ba-root .ba-panel.ba-world-panel{background:#142332;max-width:520px;border-radius:12px}
+.ba-root .ba-keyboard-hint{display:none}
+@container arena (max-width:340px){.ba-root .ba-hud-right{width:138px}.ba-root .ba-hud-left{width:100px}.ba-root .ba-hud-right .ba-settings{gap:2px}.ba-root .ba-event-cue{font-size:9px}}
+@container arena (max-height:360px){.ba-root .ba-skill-bar{--skill-base:44px;--primary-size:58px}}
+
+/* The menu now lives outside the lower controller dock. Preserve host safe areas. */
+.ba-root .ba-controls{left:calc(max(env(safe-area-inset-left,0px),var(--studyverse-safe-left,0px)) + 6px);right:calc(max(env(safe-area-inset-right,0px),var(--studyverse-safe-right,0px)) + 6px);bottom:calc(max(env(safe-area-inset-bottom,0px),var(--studyverse-safe-bottom,0px)) + 6px)}
+.ba-root .ba-hud-right .ba-settings{flex-wrap:wrap}
+.ba-root .ba-hud-right .ba-settings button:disabled{pointer-events:none}
+
+/* Movement dock owns its responsive size; keep the existing action dock reserved.
+   Container-relative dimensions also cover the embedded StudyVerse viewport. */
+.ba-root .ba-left-dock{
+ --ba-joystick-size:clamp(96px,24cqw,148px);
+ flex:0 1 auto;
+ width:min(var(--ba-joystick-size),max(44px,calc((100cqh - max(env(safe-area-inset-top,0px),var(--studyverse-safe-top,0px)) - max(env(safe-area-inset-bottom,0px),var(--studyverse-safe-bottom,0px)))*.4 - min(var(--joystick-lift,0px),5cqh))));
+ grid-template-columns:minmax(0,1fr);
+ min-width:0;
+}
+.ba-root .ba-stick{width:100%;min-width:0;max-width:100%;height:auto;aspect-ratio:1}
+@container arena (max-height:470px){.ba-root .ba-left-dock{--ba-joystick-size:100px}}
+@container arena (max-height:360px){.ba-root .ba-left-dock{--ba-joystick-size:94px}}

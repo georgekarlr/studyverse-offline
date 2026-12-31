@@ -1,0 +1,44 @@
+import {DECOR} from '../../scenery-data.js';
+import {towerPosition} from '../gameplay/arena-hazards.js';
+import {CAST_COMBO} from '../gameplay/attack-combo.js';
+import {MAX_WAVE} from './asset-manifest.js';
+import {createHeroPlayback} from './animation-playback.js';
+const white=[1,1,1];
+const TINT={ice:[.29,.78,.96],violet:[.56,.34,.79],gold:[.72,.54,.29]};
+const cycle=(x,n)=>((x%n)+n)%n/n,clamp=x=>Math.max(0,Math.min(1,x));
+const radiusKey=r=>String(r).replace('.','p');
+function object(mesh,x=0,y=0,z=0,angle=0,sx=1,sy=1,sz=1,extra={}){return {mesh,x,y,z,angle,sx,sy,sz,color:white,glow:0,...extra};}
+// Only whole-object placement remains live. No fixed subobject assembly.
+export function createTemple(layout){
+ const r=layout.radius,c=[object('platform'+radiusKey(r))];
+ for(const [mesh,dx,dz,offset,angle] of DECOR){
+  const distance=r+offset;
+  c.push(object(mesh,dx*distance,0,dz*distance,angle));
+ }
+ c.push(object('goldRing',0,0,0,0,3,1,3),object('collectionRing',0,0,0,0,layout.waveRadius,1,layout.waveRadius),object('goldRing',0,0,0,0,r-.15,1,r-.15));
+ const tower=towerPosition(layout);c.push(object('tower',tower.x,0,tower.z),object('startRing',layout.start.x,0,layout.start.z),object('altar'));return c;
+}
+export function createAssetPresentation(){
+ const heroPlayback=createHeroPlayback();
+ return {frame(view,reduced,visuals){const c=[],add=(...a)=>c.push(object(...a)),p=view.player,t=view.elapsed;
+  add('shadow',p.x,.008,p.z,0,.52,1,.34);add('hero',p.x,0,p.z,p.heading,1,1,1,{hero:heroPlayback.frame(view,reduced)});
+  for(const crystal of visuals){
+   const aimed=view.attackTarget?.id===crystal.id,g=view.crystals[crystal.slot];
+   if(crystal.owner==='world'){add('shadow',g.x,.008,g.z,0,.55,1,.48);add('golem',g.x,0,g.z,g.heading||0,1,1,1,{golem:{gait:g.gait||0,reduced,flash:g.flash}});if(aimed)add('target',g.x,0,g.z);}
+   add('answerCrystal',crystal.x,crystal.y,crystal.z,crystal.angle,crystal.sx,crystal.sy,crystal.sz,{glow:aimed?.35:0});
+   if(!reduced&&crystal.transition)add('transfer',crystal.x,crystal.y,crystal.z,0,1,1,1,{time:crystal.transition});
+  }
+  for(const e of p.effects){add(e.kind+'Effect'+(reduced?'Reduced':''),e.x,0,e.z,0,1,1,1,{time:clamp(1-e.remaining/e.life)});}
+  if(!reduced&&p.skill==='dash')add('dashTrail',p.x,0,p.z,p.heading);
+  const pulse=view.pulse;if(pulse){const f=reduced?1:pulse.progress,color=TINT[CAST_COMBO[pulse.combo]?.color||'ice'];add('pulse',pulse.from.x+(pulse.to.x-pulse.from.x)*f,0,pulse.from.z+(pulse.to.z-pulse.from.z)*f,0,1,1,1,{color});add('pulseImpact',pulse.to.x,0,pulse.to.z,0,1,1,1,{time:f,color});}
+  const h=view.hazards;if(h){
+   const w=h.wave;if(w){if(w.warning){add('waveWarning',0,0,0,0,1,1,1,{clip:reduced?'reduced':'base',time:cycle(t*8,Math.PI*2)});add('waveBoundary',0,0,0,0,view.layout.waveRadius,1,view.layout.waveRadius);}else add(reduced?'waveReduced':'wave',0,0,0,0,1,1,1,{time:clamp(w.radius/MAX_WAVE)});}
+   if(h.orbWarning)add('towerWarning',h.tower.x,0,h.tower.z);
+   for(const o of h.orbs){add('shadow',o.x,.015,o.z,0,.40,1,.40);add(reduced?'fireballReduced':'fireball',o.x,0,o.z,Math.atan2(o.dx,o.dz),1,1,1,{time:cycle(t,4*Math.PI)});}
+   for(const e of h.effects)add('hazardImpact',e.x,0,e.z,0,1,1,1,{clip:reduced?'reduced':'base',time:clamp(1-e.left/e.life)});
+   if(view.recovery>0||p.protected)add('protection',p.x,0,p.z);
+  }
+  if(!reduced){add('ambientPerimeter'+radiusKey(view.layout.radius),0,0,0,0,1,1,1,{time:cycle(t,24),loop:true});add('ambientCore',0,0,0,0,1,1,1,{time:cycle(t,12),loop:true});}
+  return c;
+ }};
+}
