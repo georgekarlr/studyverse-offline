@@ -1,3 +1,4 @@
+import {withAnswerKeyboard} from './answerKeyboard';
 import {hasWasmAsset} from './assets/guestAssetRuntime';
 import {
   getGameIntegrationDescriptor,
@@ -78,7 +79,7 @@ export function applySandboxCsp(html: string, cspOptions?: SandboxCspOptions): s
 
 function finalizeSandboxedHtmlDocument(html: string, context: RuntimeContext, cspOptions?: SandboxCspOptions): string {
   // Inject viewport bridge first so CSP meta inserted right after <head> precedes all scripts.
-  return applySandboxCsp(injectViewportBridgeIntoHtml(html, context.token, context.allowedCapabilities.has('console_log')), cspOptions);
+  return applySandboxCsp(injectViewportBridgeIntoHtml(withAnswerKeyboard(html), context.token, context.allowedCapabilities.has('console_log')), cspOptions);
 }
 
 export function createRuntimeToken(): string {

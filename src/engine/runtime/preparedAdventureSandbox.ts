@@ -1,3 +1,4 @@
+import {withAnswerKeyboard} from './answerKeyboard';
 import { acceptsAssetBytes } from './universal/sandboxBootstrap';
 import {gameFrameName} from '../../runtime/gameMode';
 import {hasAppliedAdventureReceipt} from './adventureReceiptCheckpoint';
@@ -94,7 +95,7 @@ export function mountPreparedAdventureSandbox(
   frame.title = options.adventure.moduleName;
   frame.style.cssText = 'display:block;width:100%;height:100%;min-height:280px;border:0';
   frame.name = gameFrameName(!!options.onDiagnostic);
-  frame.srcdoc = srcdoc;
+  frame.srcdoc = withAnswerKeyboard(srcdoc);
 
   let mountPhase: MountPhase = 'loading';
   let loads = 0;

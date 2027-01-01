@@ -119,6 +119,7 @@ test('Standard Study captures bounded console output only in Live Test, independ
   const compiled_html=buildRunnableAppHtml({name:source.name,framework:source.framework,
     sourceCode:source.source_code,supportedType:'multiple_choice'});
   assert.doesNotMatch(compiled_html,/STUDYVERSE_CONSOLE|console\[level\]/);
+  assert.match(compiled_html,/data-sv-answer-keys/);
   const item=makeStudyQueue()[0].item.data;
   for (const module of [source,{...source,is_compiled_app:true,compiled_html}]) {
     for (const purpose of ['practice','preview'] as const) {
@@ -126,6 +127,7 @@ test('Standard Study captures bounded console output only in Live Test, independ
       const result=prepareStandardStudyRuntime({module,item,purpose,token});
       assert.ok(result.ok && result.prepared.transport!=='portable_package');
       const {srcDoc,context}=result.prepared;
+      assert.match(srcDoc,/data-sv-answer-keys/);
       const preview=purpose==='preview';
       assert.equal(context.allowedCapabilities.has('console_log'),preview);
       if (module===source) assert.equal(acceptsAssetBytes(srcDoc),false);
@@ -682,7 +684,7 @@ test('Session host binds the broker and posts inline data only for byte consumer
   for (const [call,expected] of [['getStats()',0],['readBytes("a.png")',1]] as const) {
     const messages:string[]=[];
     const source={postMessage(m:{type:string}){messages.push(m.type);}};
-    const frame=Object.assign(new EventTarget(),{contentWindow:source,style:{},setAttribute(){},remove(){}});
+    const frame=Object.assign(new EventTarget(),{contentWindow:source,srcdoc:'',style:{},setAttribute(){},remove(){}});
     global.document={createElement:()=>frame};
     const sourceCode='export function renderSession(ctx){StudyVerseAssets.'+call+';}';
     const srcdoc=buildSessionSandboxDocument({framework:'vanilla',entryFile:'main.js',sourceCode,
@@ -692,6 +694,8 @@ test('Session host binds the broker and posts inline data only for byte consumer
       token:'test',srcdoc,assetSource,assets,bindAssetStats(){brokers++;return ()=>{brokers--;};},
       session:{queue:makeStudyQueue(),supportedTypes:['multiple_choice'],moduleName:'Delivery',
         timerSeconds:6,checkMode:'after_answering',encounterMode:'completion'}});
+    assert.match(frame.srcdoc,/data-sv-answer-keys/);
+    assert.equal(acceptsAssetBytes(frame.srcdoc),!!expected);
     function send(type:string){
       bus.dispatchEvent(Object.assign(new Event('message'),{source,origin:'null',
         data:{version:SESSION_PROTOCOL_VERSION,type:'STUDYVERSE_SESSION_'+type,token:'test'}}));

@@ -1,3 +1,4 @@
+import {answerKeyboardSource} from './answerKeyboard';
 import { GUEST_MENU_SOURCE } from './universal/sandboxBootstrap';
 
 /** Standard exported documents also run as imported sandbox guests. Scope
@@ -21,6 +22,7 @@ export const standardStandaloneSetup=(managed:boolean)=>`
   ${managed ? GUEST_MENU_SOURCE : ''}
   var __standalonePresentation = window.parent === window && __token === '__STANDALONE__';
   if (__standalonePresentation) {
+    ${answerKeyboardSource()}
     var __docRoot = document.documentElement;
     __docRoot.classList.add('sv-standalone');
     var __menuOpen = document.createElement('button');

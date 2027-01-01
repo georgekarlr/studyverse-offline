@@ -1,3 +1,4 @@
+import {editAnswer,installAnswerKeyboard} from '../../engine/runtime/answerKeyboard';
 import { RunnableLaunch, sameLaunchModule, snapshotLaunchModule } from '../../engine/runtime/runnableLaunch';
 import { usePlayerDiagnostics } from '../games/usePlayerDiagnostics';
 import {useGamePerformance} from '../games/GamePerformance';
@@ -129,6 +130,10 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
   const studyButtonRef = useRef<HTMLButtonElement>(null);
   const menuButtonRef=useRef<HTMLButtonElement>(null);
   const overlayRef=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    if(immersive && state?.phase==='activity_active' && overlayRef.current)
+      return installAnswerKeyboard(overlayRef.current,editAnswer);
+  },[immersive,state?.phase]);
   const mountErrorRef=useRef<HTMLDivElement>(null);
   const closeMenu=()=>{if(menuRef.current?.open)menuRef.current.close();};
   const openMenu=()=>{const d=menuRef.current;if(d&&!d.open){setMenuOpen(true);d.showModal();}};

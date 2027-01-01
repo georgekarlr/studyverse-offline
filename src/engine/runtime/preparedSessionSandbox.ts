@@ -1,3 +1,4 @@
+import {withAnswerKeyboard} from './answerKeyboard';
 import { acceptsAssetBytes } from './universal/sandboxBootstrap';
 import {SESSION_PROTOCOL_VERSION} from './sessionProtocol.js';
 import {gameFrameName} from '../../runtime/gameMode';
@@ -77,7 +78,7 @@ export function mountPreparedSessionSandbox(host:HTMLElement,options:PreparedSes
   frame.title=options.session.moduleName;
   frame.style.cssText='display:block;width:100%;height:100%;min-height:240px;border:0';
   frame.name = gameFrameName(!!options.onDiagnostic);
-  frame.srcdoc=srcdoc;
+  frame.srcdoc=withAnswerKeyboard(srcdoc);
   let phase:Phase='loading',lastSecond:number|null=null,lastRevision=-1,loads=0,consoleCount=0,rejectionConsoleCount=0;
   let disposal:Promise<void>|undefined,resolveDisposal:(()=>void)|undefined;
   let disposalTimeout:number|undefined,clockTimer:number|undefined,startupTimeout:number|undefined;
