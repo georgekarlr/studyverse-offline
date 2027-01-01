@@ -10,7 +10,7 @@ import { getIndependentFrameworkContract } from '../../engine/runtime/independen
 import { getSessionFrameworkContract } from '../../engine/runtime/sessionFrameworkPolicy';
 import { listRegisteredPackages } from '../../engine/runtime/universal/packageRegistry';
 import { getUniversalAssetCapabilities } from '../../engine/runtime/assets/assetFormatRegistry';
-import { StudyItemSupportPicker } from './StudyItemSupportPicker';
+import { SessionItemSupport, StudyItemSupportPicker } from './StudyItemSupportPicker';
 import type { GameFrameworkId, StudyItemType } from '../../types/study';
 
 interface AiPromptGuideModalProps {
@@ -35,7 +35,7 @@ export function AiPromptGuideModal({
   const independent = integrationType === 'independent';
   const multiType = session || adventure;
   const framework: GameFrameworkId = 'vanilla';
-  const [sessionTypes, setSessionTypes] = useState<StudyItemType[]>(() => [
+  const [adventureTypes, setAdventureTypes] = useState<StudyItemType[]>(() => [
     ...(initialSupportedTypes?.length ? initialSupportedTypes : [initialSupportedType]),
   ]);
   const [supportedType, setSupportedType] = useState<StudyItemType>(initialSupportedType);
@@ -50,7 +50,7 @@ export function AiPromptGuideModal({
   useLayoutEffect(() => {
     if (open) {
       setSupportedType(initialSupportedType);
-      setSessionTypes([...(initialSupportedTypes?.length ? initialSupportedTypes : [initialSupportedType])]);
+      setAdventureTypes([...(initialSupportedTypes?.length ? initialSupportedTypes : [initialSupportedType])]);
       setCopied(false);
     }
   }, [open, initialSupportedType, initialSupportedTypes]);
@@ -72,9 +72,9 @@ export function AiPromptGuideModal({
       independent
         ? buildIndependentGameAiPrompt({ framework, gameConcept, visuals })
         : adventure
-        ? buildAdventureGameAiPrompt({ framework, supportedTypes: sessionTypes, gameConcept, visuals })
+        ? buildAdventureGameAiPrompt({ framework, supportedTypes: adventureTypes, gameConcept, visuals })
         : session
-        ? buildSessionGameAiPrompt({ framework, supportedTypes: sessionTypes, gameConcept, visuals })
+        ? buildSessionGameAiPrompt({ framework, gameConcept, visuals })
         : buildStudyVerseAiPrompt({
             framework,
             supportedType,
@@ -82,7 +82,7 @@ export function AiPromptGuideModal({
             visuals,
             profile,
           }),
-    [framework, supportedType, gameConcept, visuals, profile, session, adventure, independent, sessionTypes]
+    [framework, supportedType, gameConcept, visuals, profile, session, adventure, independent, adventureTypes]
   );
 
   useEffect(() => setCopied(false), [promptText]);
@@ -236,8 +236,10 @@ export function AiPromptGuideModal({
               <span className="font-semibold">Study item coupling</span>
               <p>No study items (study-free)</p>
             </div>
-          ) : multiType ? (
-            <div className="md:col-span-4 text-xs space-y-1"><span className="font-semibold">Supported study item types</span><p>{sessionTypes.map(t=>ITEM_CONTRACT_SPECS[t].label).join(', ')}</p></div>
+          ) : session ? (
+            <div className="md:col-span-4"><SessionItemSupport /></div>
+          ) : adventure ? (
+            <div className="md:col-span-4 text-xs space-y-1"><span className="font-semibold">Supported study item types</span><p>{adventureTypes.map(t=>ITEM_CONTRACT_SPECS[t].label).join(', ')}</p></div>
           ) : (
             <div className="md:col-span-4">
               <label
@@ -283,14 +285,31 @@ export function AiPromptGuideModal({
           <div className="px-5 py-3 border-b border-slate-200/70 dark:border-slate-800/80 text-xs text-slate-600 dark:text-slate-400">
             Independent runtime only. Runs without Study Sets, queues, answers, grading, or official learning records; optional checkpoints are persisted locally when allowed by the host.
           </div>
-        ) : multiType?<div className="px-5 py-3 space-y-2 border-b border-slate-200/70 dark:border-slate-800/80"><p className="text-xs font-semibold">Select supported item types</p><StudyItemSupportPicker selectedTypes={sessionTypes} onSelectType={type=>setSessionTypes(prev=>prev.includes(type)?prev.length===1?prev:prev.filter(t=>t!==type):[...prev,type])}/><p className="text-xs">{adventure ? 'Adventure runtime only. Private grading keys and durable saves stay owned by StudyVerse.' : 'Session runtime only. Private grading keys stay in StudyVerse.'}</p></div>:<div className="border-b border-slate-200/70 dark:border-slate-800/80 px-5 py-3 space-y-1.5">
-          <label htmlFor="ai-guide-profile" className="block text-xs font-semibold">Entry / Runtime Profile</label>
-          <select id="ai-guide-profile" value={profile} onChange={e=>setRequestedProfile(e.target.value as GamePromptProfile)} className="holo-input w-full rounded-xl px-3 py-2 text-xs">
-            <option value="framework">PlayCanvas with Vanilla JavaScript</option>
-            <option value="html_module">HTML interface only</option>
-          </select>
-          <p className="text-xs text-slate-500 dark:text-slate-400">PlayCanvas draws the scene and effects. HTML keeps controls and questions accessible. The HTML-only profile cannot import the game engine.</p>
-        </div>}
+        ) : session ? (
+          <p className="px-5 py-3 border-b border-slate-200/70 dark:border-slate-800/80 text-xs">
+            The prompt includes controls and answer formats for every study item type. StudyVerse handles grading.
+          </p>
+        ) : adventure ? (
+          <div className="px-5 py-3 space-y-2 border-b border-slate-200/70 dark:border-slate-800/80">
+            <p className="text-xs font-semibold">Select supported item types</p>
+            <StudyItemSupportPicker
+              selectedTypes={adventureTypes}
+              onSelectType={type => setAdventureTypes(prev => prev.includes(type)
+                ? prev.length === 1 ? prev : prev.filter(t => t !== type)
+                : [...prev, type])}
+            />
+            <p className="text-xs">Adventure runtime only. Private grading keys and durable saves stay owned by StudyVerse.</p>
+          </div>
+        ) : (
+          <div className="border-b border-slate-200/70 dark:border-slate-800/80 px-5 py-3 space-y-1.5">
+            <label htmlFor="ai-guide-profile" className="block text-xs font-semibold">Entry / Runtime Profile</label>
+            <select id="ai-guide-profile" value={profile} onChange={e=>setRequestedProfile(e.target.value as GamePromptProfile)} className="holo-input w-full rounded-xl px-3 py-2 text-xs">
+              <option value="framework">PlayCanvas with Vanilla JavaScript</option>
+              <option value="html_module">HTML interface only</option>
+            </select>
+            <p className="text-xs text-slate-500 dark:text-slate-400">PlayCanvas draws the scene and effects. HTML keeps controls and questions accessible. The HTML-only profile cannot import the game engine.</p>
+          </div>
+        )}
         {/* Live Contract Quick Reference */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border-b border-slate-200/70 dark:border-slate-800/80 px-5 py-3 bg-indigo-500/5 dark:bg-sky-500/8 text-xs shrink-0">
           <div className="space-y-0.5 min-w-0">

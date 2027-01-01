@@ -8,6 +8,7 @@ import {
   buildSessionGameAiPrompt,
   buildStudyVerseAiPrompt,
 } from '../aiPromptGuide';
+import { ACTIVE_STUDY_ITEM_TYPES } from '../../types/study';
 import { buildGameRenderingPrompt, gameVisuals } from '../runtime/gameRenderingPrompt';
 import { GAME_FRAMEWORKS, getFrameworkInfo } from '../frameworkCompiler';
 import { listRegisteredPackages } from '../runtime/universal/packageRegistry';
@@ -55,7 +56,6 @@ test('P12.01 & P12.02: AI Prompt Guide dynamically pulls live packages, SDK serv
   });
   const sessionPrompt = buildSessionGameAiPrompt({
     framework: 'vanilla',
-    supportedTypes: ['multiple_choice', 'fill_blank'],
     gameConcept: 'Boss Citadel Duel',
   });
   const adventurePrompt = buildAdventureGameAiPrompt({
@@ -94,6 +94,10 @@ test('P12.01 & P12.02: AI Prompt Guide dynamically pulls live packages, SDK serv
 
   assert.equal(standardHtml.includes('index.html'), true);
   assert.equal(standardHtml.includes('window.GameSDK.module.submitAnswer'), true);
+  const manifestTypes = sessionPrompt.match(/"supported_types": (\[[^\]]+\])/)?.[1];
+  assert.ok(manifestTypes);
+  assert.deepEqual(JSON.parse(manifestTypes), ACTIVE_STUDY_ITEM_TYPES);
+  for (const type of ACTIVE_STUDY_ITEM_TYPES) assert.ok(sessionPrompt.includes(`(${type})`));
   assert.equal(sessionPrompt.includes('requestDefeatReview'), true);
   assert.equal(sessionPrompt.includes('defeatPending'), true);
   assert.equal(adventurePrompt.includes('pendingReceipts'), true);

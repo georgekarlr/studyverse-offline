@@ -35,7 +35,7 @@ export const GAME_INTEGRATION_DESCRIPTORS: readonly GameIntegrationDescriptor[] 
     studyContext: 'session',
     minSupportedTypes: 1,
     maxSupportedTypes: null,
-    supportedTypePolicySummary: 'Supports one or more active study item types across a session.',
+    supportedTypePolicySummary: 'New session games include every active study item type.',
     ready: true,
   }),
   Object.freeze({

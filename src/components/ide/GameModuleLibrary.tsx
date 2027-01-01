@@ -247,7 +247,9 @@ export function GameModuleLibrary({
                   )}
                   {!protectedAsset && compatibility && !compatibility.compatible && (
                     <p className="text-[11px] text-amber-700 dark:text-amber-300">
-                      Legacy multi-type metadata stored intact; single-type IDE editing will prompt before changing.
+                      {sessionLibrary
+                        ? compatibility.warningMessage
+                        : 'This project supports several item types. The editor will ask before changing it to a single type.'}
                     </p>
                   )}
                 </div>

@@ -92,7 +92,6 @@ import type { FolderImport } from '../../services/githubFolderImport';
 import { buildOfflinePackageZipBlob, triggerBlobDownload } from '../../engine/runtime/offlinePackageArchive';
 import { triggerHtmlDownload, triggerJsonDownload } from '../../services/studyService';
 import {
-  isActiveStudyItemType,
   type CanonicalStudyItem,
   type GameFrameworkId,
   type GameModuleFile,
@@ -135,7 +134,7 @@ import {
 import { GameModuleLibrary } from '../ide/GameModuleLibrary';
 import { GameSetupStepper, GameSetupSteps, type IdeStep } from '../ide/GameSetupSteps';
 import { GameWorkspaceHeader } from '../ide/GameWorkspaceHeader';
-import { StudyItemSupportPicker } from '../ide/StudyItemSupportPicker';
+import { SessionItemSupport } from '../ide/StudyItemSupportPicker';
 import { AdventureAuthoringWorkspace } from '../ide/AdventureAuthoringWorkspace';
 import { IndependentAuthoringWorkspace } from '../ide/IndependentAuthoringWorkspace';
 import { GithubPushModal, type GithubPushAsset } from '../ide/GithubPushModal';
@@ -439,14 +438,20 @@ function SharedGameModulesIdeView({
   useEffect(() => {
     if (updateFocus) setTab('modules');
   }, [updateFocus]);
-  const [ideStep, setIdeStep] = useState<IdeStep>(initialBootstrap.ideStep);
+  // Only Standard Study has an item selection step. This also covers
+  // recovered checkpoints that were saved on the old selection screen.
+  const allItemTypes = policy.wizardMode === 'all_item_types';
+  const [standardStep, setIdeStep] = useState<IdeStep>(initialBootstrap.ideStep);
+  const ideStep = allItemTypes ? 'code' : standardStep;
   const [editingId, setEditingId] = useState<string | undefined>(initialBootstrap.editingId);
   const [framework, setFramework] = useState<GameFrameworkId>(initialBootstrap.framework);
   const [name, setName] = useState<string>(initialBootstrap.name);
   const [bundleName, setBundleName] = useState<string>(initialBootstrap.bundleName);
   const [description, setDescription] = useState<string>(initialBootstrap.description);
-  const [supportedTypes, setSupportedTypes] = useState<StudyItemType[]>(
-    initialBootstrap.supportedTypes
+  const [standardTypes, setSupportedTypes] = useState(initialBootstrap.supportedTypes);
+  const supportedTypes = useMemo(
+    () => allItemTypes ? [...policy.defaultSupportedTypes] : standardTypes,
+    [allItemTypes, policy, standardTypes]
   );
   const [sessionRequirements, setSessionRequirements] = useState<SessionRequirements | undefined>(
     initialBootstrap.sessionRequirements
@@ -495,7 +500,8 @@ function SharedGameModulesIdeView({
   );
   const [liveTestMode, setLiveTestMode] = useState<LiveTestMode>('window');
   const [liveTestWindowOpen, setLiveTestWindowOpen] = useState<boolean>(() =>
-    typeof window === 'undefined' ? true : window.innerWidth >= 1024
+    (!allItemTypes || initialBootstrap.files.length > 0) &&
+    (typeof window === 'undefined' || window.innerWidth >= 1024)
   );
   const [liveTestMinimized, setLiveTestMinimized] = useState(false);
   const [stageViewport, setStageViewport] = useState<GameDevicePreset>('full');
@@ -561,7 +567,6 @@ function SharedGameModulesIdeView({
   const [pendingGithubSessionConfirm, setPendingGithubSessionConfirm] = useState<{
     prepared: PreparedGithubFolderImport;
     name: string;
-    supportedTypes: StudyItemType[];
     sessionRequirements: SessionRequirements | undefined;
     error: string | null;
   } | null>(null);
@@ -1303,7 +1308,8 @@ function SharedGameModulesIdeView({
       setSelectedTestSource(
         `sample_${wizard.supportedTypes[0] ?? nextPolicy.defaultSupportedType}`
       );
-      setIdeStep('types');
+      if (nextPolicy.wizardMode === 'all_item_types') setLiveTestWindowOpen(false);
+      else setIdeStep('types');
     }
     setTab(routeGameId ? 'ide' : 'modules');
   }, [policyResult, editableSourceModules, applyProjectState, repo, protectedAssetIds]);
@@ -1534,7 +1540,12 @@ function SharedGameModulesIdeView({
     );
     setPersistedDraft(wizard.snapshot);
     setSelectedTestSource(`sample_${wizard.supportedTypes[0] ?? policy.defaultSupportedType}`);
-    setIdeStep('types');
+    if (policy.wizardMode === 'all_item_types') {
+      setMobilePane('files');
+      setLiveTestWindowOpen(false);
+    } else {
+      setIdeStep('types');
+    }
     setTestRunTick((t) => t + 1);
     setErrorMessage(null);
     setStatusMessage(null);
@@ -1617,7 +1628,9 @@ function SharedGameModulesIdeView({
       setTestRunTick((t) => t + 1);
       setErrorMessage(null);
       setStatusMessage(
-        `Imported "${parsed.name}" (${parsed.files.length} files) into IDE. Click Save Module to save.`
+        policy.id === 'study_session'
+          ? `Imported "${parsed.name}". Check all study item types in Live Test before saving.`
+          : `Imported "${parsed.name}" (${parsed.files.length} files) into IDE. Click Save Module to save.`
       );
       setTab('ide');
     },
@@ -1683,7 +1696,6 @@ function SharedGameModulesIdeView({
   const completeGithubImportSave = async (params: {
     prepared: PreparedGithubFolderImport;
     finalName: string;
-    finalTypes: StudyItemType[];
     finalSessionRequirements?: SessionRequirements;
   }) => {
     const startEpoch = contextEpochRef.current;
@@ -1691,7 +1703,7 @@ function SharedGameModulesIdeView({
       params.prepared.files.find((f) => f.path === params.prepared.entryFile)?.content ??
       params.prepared.files[0]?.content ??
       '';
-    const validatedTypes = policy.validateSupportedTypes(params.finalTypes);
+    const validatedTypes = policy.validateSupportedTypes(params.prepared.supportedTypes);
     const preparedAssets = await prepareGithubImportedAssets(
       params.prepared.assets,
       params.prepared.files.map((f) => f.path),
@@ -1824,7 +1836,6 @@ function SharedGameModulesIdeView({
       setPendingGithubSessionConfirm({
         prepared,
         name: prepared.name,
-        supportedTypes: [...prepared.supportedTypes],
         sessionRequirements: prepared.sessionRequirements,
         error: null,
       });
@@ -1833,7 +1844,6 @@ function SharedGameModulesIdeView({
     await completeGithubImportSave({
       prepared,
       finalName: prepared.name,
-      finalTypes: prepared.supportedTypes,
       finalSessionRequirements: prepared.sessionRequirements,
     });
   };
@@ -1951,18 +1961,8 @@ function SharedGameModulesIdeView({
   };
 
   const handleSelectSupportedType = (t: StudyItemType) => {
-    let nextTypes: StudyItemType[];
-    if (policy.wizardMode === 'single_item_type') {
-      nextTypes = [t];
-    } else {
-      const exists = supportedTypes.includes(t);
-      if (exists) {
-        if (supportedTypes.length === 1) return;
-        nextTypes = supportedTypes.filter((item) => item !== t);
-      } else {
-        nextTypes = policy.validateSupportedTypes([...supportedTypes, t]);
-      }
-    }
+    if (allItemTypes) return;
+    const nextTypes = [t];
     setSupportedTypes(nextTypes);
     setSelectedTestSource(`sample_${nextTypes[0] ?? policy.defaultSupportedType}`);
     if (!editingId && files.length === 0) {
@@ -3596,20 +3596,16 @@ function SharedGameModulesIdeView({
         />
       ) : (
         <div className="space-y-4">
-          <GameSetupStepper
-            ideStep={ideStep}
-            framework={framework}
-            frameworkLabel={activeFrameworkInfo.name}
-            supportedTypes={supportedTypes}
-            filesCount={files.length}
-            onSelectStep={(step) => {
-              if (step === 'code') {
-                handleProceedToCode();
-              } else {
-                setIdeStep(step);
-              }
-            }}
-          />
+          {!allItemTypes && (
+            <GameSetupStepper
+              ideStep={ideStep}
+              framework={framework}
+              frameworkLabel={activeFrameworkInfo.name}
+              supportedTypes={supportedTypes}
+              filesCount={files.length}
+              onSelectStep={step => step === 'code' ? handleProceedToCode() : setIdeStep(step)}
+            />
+          )}
 
           {ideStep !== 'code' ? (
             <GameSetupSteps
@@ -3626,7 +3622,6 @@ function SharedGameModulesIdeView({
               onProceedToCode={handleProceedToCode}
             />
           ) : (
-            /* Step 3: Unified Shared IDE Workbench */
             <div className="space-y-3 min-w-0">
               <div className="ide-project-toolbar holo-card rounded-2xl p-3.5 space-y-3">
                 <div className="ide-project-heading">
@@ -3664,20 +3659,24 @@ function SharedGameModulesIdeView({
                       </button>
 
                       <div className="ide-project-support">
-                        {policy.wizardMode === 'multiple_item_types'
-                          ? 'Study Item Support:'
-                          : 'Study Type:'}{' '}
-                        <strong className="text-slate-800 dark:text-slate-200">
-                          {supportedTypes.map(getItemTypeLabel).join(', ')}
-                        </strong>
+                        {allItemTypes ? <SessionItemSupport /> : (
+                          <>
+                            Study Type{' '}
+                            <strong className="text-slate-800 dark:text-slate-200">
+                              {getItemTypeLabel(primaryType)}
+                            </strong>
+                          </>
+                        )}
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => setIdeStep('types')}
-                        className="ide-project-change-type text-indigo-600 dark:text-sky-400 font-semibold hover:underline"
-                      >
-                        Change Type
-                      </button>
+                      {!allItemTypes && (
+                        <button
+                          type="button"
+                          onClick={() => setIdeStep('types')}
+                          className="ide-project-change-type text-indigo-600 dark:text-sky-400 font-semibold hover:underline"
+                        >
+                          Change Type
+                        </button>
+                      )}
                     </div>
                   </div>
 
@@ -4226,7 +4225,7 @@ function SharedGameModulesIdeView({
                 Confirm Session Game Metadata
               </h2>
               <p className="text-xs text-slate-600 dark:text-slate-400">
-                The selected folder does not declare all Session Game metadata. If the game has a manifest, cancel and choose the complete game folder rather than its source subfolder. Otherwise, confirm the supported item types and progression.
+                Check the project name and progression for this folder. Every session game must handle all study item types. Test each one before installing.
               </p>
             </header>
             <div className="app-top-layer-body p-4 sm:px-5 space-y-4" aria-busy={githubConfirmSaving}>
@@ -4251,26 +4250,7 @@ function SharedGameModulesIdeView({
               />
             </label>
 
-            <div className="space-y-1.5">
-              <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                Supported Study Item Types
-              </div>
-              <StudyItemSupportPicker
-                selectedTypes={pendingGithubSessionConfirm.supportedTypes}
-                onSelectType={(type) =>
-                  !githubConfirmSavingRef.current && setPendingGithubSessionConfirm((prev) => {
-                    if (!prev) return null;
-                    const exists = prev.supportedTypes.includes(type);
-                    const nextTypes = exists
-                      ? prev.supportedTypes.length > 1
-                        ? prev.supportedTypes.filter((t) => t !== type)
-                        : prev.supportedTypes
-                      : [...prev.supportedTypes, type];
-                    return { ...prev, supportedTypes: nextTypes, error: null };
-                  })
-                }
-              />
-            </div>
+            <SessionItemSupport />
 
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 space-y-1">
               <span>Session Progression Requirements</span>
@@ -4326,7 +4306,6 @@ function SharedGameModulesIdeView({
                       await completeGithubImportSave({
                         prepared: current.prepared,
                         finalName: current.name,
-                        finalTypes: current.supportedTypes,
                         finalSessionRequirements: current.sessionRequirements,
                       });
                       setPendingGithubSessionConfirm(null);

@@ -116,6 +116,7 @@ export function GameSetupSteps({
   onSelectSupportedType,
   onProceedToCode,
 }: GameSetupStepsProps) {
+  if (policy.wizardMode !== 'single_item_type') return null;
   const activeFrameworkInfo =
     policy.frameworks.find((fw) => fw.id === framework) ?? getFrameworkInfo(framework);
   const selectedTypes: readonly StudyItemType[] =
@@ -124,7 +125,6 @@ export function GameSetupSteps({
       : supportedType
       ? [supportedType]
       : [...policy.defaultSupportedTypes];
-  const isMultiType = policy.wizardMode === 'multiple_item_types';
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
@@ -193,7 +193,7 @@ export function GameSetupSteps({
             Step 1 of 2 · {activeFrameworkInfo.name}
           </div>
           <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">
-            {isMultiType ? 'Select Study Item Support' : 'Select Study Item Type'}
+            Select Study Item Type
           </h2>
           <p className="text-sm text-slate-600 dark:text-slate-400">
             {policy.step2Subtitle}

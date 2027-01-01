@@ -10,7 +10,6 @@ import {
   buildUniversalAssetCapabilityText,
   buildUniversalPackageCapabilityText,
 } from './runtime/sessionAiPromptArchitecture';
-import {validateSessionSupportedTypes} from './runtime/sessionAuthoring';
 import { getAdventureFrameworkContract } from './runtime/adventureFrameworkPolicy';
 import { validateAdventureSupportedTypes } from './runtime/adventureAuthoring';
 import { getIndependentFrameworkContract } from './runtime/independentFrameworkPolicy';
@@ -413,11 +412,10 @@ Provide an import-ready folder tree with full relative file paths and complete f
  * study-library items. The Study Item JSON guide intentionally differs. */
 export function buildSessionGameAiPrompt(opts: {
   framework: GameFrameworkId;
-  supportedTypes: readonly StudyItemType[];
   gameConcept?: string;
   visuals?: GameVisuals;
 }): string {
-  const types = validateSessionSupportedTypes(opts.supportedTypes);
+  const types = ACTIVE_STUDY_ITEM_TYPES;
   const contract = getSessionFrameworkContract('vanilla');
   const schemas = types
     .map((type) => {
@@ -459,9 +457,10 @@ export function buildSessionGameAiPrompt(opts: {
     'Default mode is Continuous Completion with Check After Answering; Continuous Mastery repeats missed items until host eligibility. Gate UI states strictly on host flags (`encounter.canAdvance`, `encounter.eligible`, `encounter.perfect`, `encounter.limitReached`, `encounter.paused`, `encounter.defeatPending`) rather than local counters. Session games always use continuous progression.',
     'StudyVerse owns queue selection, grading, correctness, partial credit, answer explanations, timers, progression, history, and official Finish & Review results. Never reconstruct answers, fake scores, touch parent DOM/storage, or invoke custom `postMessage` channels.',
     buildSessionArchitectureGuide('vanilla'),
-    '## Selected study item contracts — implement every selected type',
+    '## Required study item types',
+    'Implement controls and answer submission for every type below. Keep all types in the manifest and test them in one mixed session.',
     schemas,
-    'Validate every selected `item.item_type` defensively, use offered option/row IDs only, treat flashcard backs as deliberately public upon flip, and display a clean retry/fallback notice rather than replacing incompatible items with mock questions.',
+    'Validate each `item.item_type` defensively, use offered option/row IDs only, treat flashcard backs as deliberately public upon flip, and display a clean retry/fallback notice rather than replacing incompatible items with mock questions.',
     '## Import-ready folder, packages & metadata',
     'Include `studyverse.game.json` at the folder root alongside every full local source file (never partial stubs or missing relative imports). StudyVerse automatically generates deterministic dependency locks (`dependency_lock`) and validates attached binary assets on import.',
     '```json\n' + JSON.stringify(manifest, null, 2) + '\n```',

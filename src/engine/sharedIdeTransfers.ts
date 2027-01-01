@@ -14,6 +14,7 @@ import type { ProjectAssetSaveToken, StudyRepository } from '../persistence/repo
 import {
   ADVENTURE_STUDY_IDE_POLICY,
   INDEPENDENT_STUDY_IDE_POLICY,
+  SESSION_STUDY_IDE_POLICY,
   assertValidModuleAuthoringSupportedTypes,
   validateModuleAuthoringSupportedTypes,
   type GameIdePolicy,
@@ -216,7 +217,9 @@ export function buildEditableModuleJsonPayload(input: {
     description: input.description,
     game_type: input.policyId,
     framework: input.framework,
-    supported_types: [...input.supportedTypes],
+    supported_types: input.policyId === 'study_session'
+      ? SESSION_STUDY_IDE_POLICY.validateSupportedTypes(input.supportedTypes)
+      : [...input.supportedTypes],
     entry_file: input.entryFile,
     files: input.files.map((f) => ({ path: f.path, content: f.content })),
     source_code: input.sourceCode,
@@ -433,7 +436,7 @@ interface ParsedFolderManifest {
   description?: string;
   framework?: GameFrameworkId;
   supportedTypes?: StudyItemType[];
-  declaredSupportedTypes: boolean;
+  partialSessionTypes?: boolean;
   entryFile?: string;
   stateVersion?: number;
   sessionRequirements?: SessionRequirements;
@@ -454,7 +457,7 @@ function readOptionalFolderManifest(
     files.find((f) => normalizeFilePath(f.path) === 'studyverse.game.json') ??
     files.find((f) => normalizeFilePath(f.path).endsWith('.studyverse-module.json'));
   if (!manifestFile) {
-    return { declaredSupportedTypes: false, declaredSessionRequirements: false };
+    return { declaredSessionRequirements: false };
   }
   let parsed: Record<string, unknown>;
   try {
@@ -489,7 +492,7 @@ function readOptionalFolderManifest(
   }
 
   let supportedTypes: StudyItemType[] | undefined;
-  let declaredSupportedTypes = false;
+  let partialSessionTypes = false;
   if (parsed.supported_types !== undefined || parsed.supported_type !== undefined) {
     const rawList =
       parsed.supported_types !== undefined ? parsed.supported_types : [parsed.supported_type];
@@ -498,7 +501,8 @@ function readOptionalFolderManifest(
       throw new Error(check.error);
     }
     supportedTypes = check.supportedTypes;
-    declaredSupportedTypes = true;
+    partialSessionTypes = policy.id === 'study_session' && Array.isArray(rawList) &&
+      rawList.length < supportedTypes.length;
   }
 
   let sessionRequirements: SessionRequirements | undefined;
@@ -528,7 +532,7 @@ function readOptionalFolderManifest(
         : undefined,
     framework,
     supportedTypes,
-    declaredSupportedTypes,
+    partialSessionTypes,
     entryFile: typeof parsed.entry_file === 'string' ? normalizeFilePath(parsed.entry_file) : undefined,
     stateVersion,
     sessionRequirements,
@@ -667,7 +671,9 @@ export function prepareGithubFolderImport(
   let supportedTypes: StudyItemType[];
   if (policy.id === 'independent') {
     supportedTypes = [];
-  } else if (manifest.declaredSupportedTypes && manifest.supportedTypes) {
+  } else if (policy.id === 'study_session') {
+    supportedTypes = [...policy.defaultSupportedTypes];
+  } else if (manifest.supportedTypes) {
     supportedTypes = manifest.supportedTypes;
   } else {
     const inferred = inferStudyItemTypeFromFiles(project.files);
@@ -694,7 +700,7 @@ export function prepareGithubFolderImport(
       : {}),
     requiresSessionMetadataConfirmation:
       policy.id === 'study_session' &&
-      (!manifest.declaredSupportedTypes || !manifest.declaredSessionRequirements),
+      (manifest.partialSessionTypes === true || !manifest.declaredSessionRequirements),
   };
 }
 
@@ -822,6 +828,7 @@ export async function saveCategorySourceModule(
   universalAssets?: readonly UniversalDraftAsset[];
 }> {
   if (params.policyId === 'study_session') {
+    const supportedTypes = SESSION_STUDY_IDE_POLICY.validateSupportedTypes(params.supportedTypes);
     const hasAssetWork =
       (params.draftTextures?.length ?? 0) > 0 ||
       Boolean(params.expectedToken?.assetRevision) ||
@@ -846,7 +853,7 @@ export async function saveCategorySourceModule(
           description: params.description,
           game_type: 'study_session',
           framework: params.framework,
-          supported_types: params.supportedTypes,
+          supported_types: supportedTypes,
           session_requirements: params.sessionRequirements
             ? parseSessionRequirements(params.sessionRequirements)
             : undefined,
@@ -874,7 +881,7 @@ export async function saveCategorySourceModule(
         description: params.description,
         game_type: 'study_session',
         framework: params.framework,
-        supported_types: params.supportedTypes,
+        supported_types: supportedTypes,
         session_requirements: params.sessionRequirements
           ? parseSessionRequirements(params.sessionRequirements)
           : undefined,
@@ -935,7 +942,7 @@ export async function buildCategorySampleRunnableHtml(
       bundle_name: params.bundleName,
       description: params.description,
       framework: params.framework,
-      supportedTypes: [...params.supportedTypes],
+      supportedTypes: SESSION_STUDY_IDE_POLICY.validateSupportedTypes(params.supportedTypes),
       sessionRequirements:
         params.sessionRequirements ?? CONTINUOUS_ENCOUNTER_SESSION_REQUIREMENTS,
       files: params.files ?? [],

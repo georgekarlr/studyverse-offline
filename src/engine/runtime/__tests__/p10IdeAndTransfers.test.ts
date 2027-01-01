@@ -2,6 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { SessionItemSupport } from '../../../components/ide/StudyItemSupportPicker';
+import { GameSetupSteps } from '../../../components/ide/GameSetupSteps';
+import { getItemTypeLabel } from '../../studyItemLabels';
+import { createSessionSampleQueue, validateSessionSupportedTypes } from '../sessionAuthoring';
+import { CONTINUOUS_ENCOUNTER_SESSION_REQUIREMENTS } from '../sessionCompatibility';
 import { GameModuleLibrary } from '../../../components/ide/GameModuleLibrary';
 import { createPackageDependencyLock, resolveModuleGraph, transformUniversalModuleSource } from '../universal/moduleGraphResolver';
 import { LOCAL_PLAYCANVAS_VERSION } from '../localPackageBundles';
@@ -13,7 +18,9 @@ import { reviewGithubPullEntries } from '../../githubPullReview';
 import {
   buildEditableModuleJsonPayload,
   parseEditableModuleJsonImport,
+  prepareGithubFolderImport,
   prepareGithubImportedAssets,
+  saveCategorySourceModule,
   verifyProjectDependencyLock,
 } from '../../sharedIdeTransfers';
 import { STANDARD_STUDY_IDE_POLICY, SESSION_STUDY_IDE_POLICY } from '../../gameIdePolicy';
@@ -272,10 +279,88 @@ test('P10.05/P10.06: CAS universal assets allow Adventure and Independent launch
   assert.equal(repo.getSavedAdventureProject(advInstalled.id)?.installed, true);
 });
 
-test('new session authoring defaults to all active study item types',()=>{
-  assert.deepEqual(SESSION_STUDY_IDE_POLICY.defaultSupportedTypes, [...ACTIVE_STUDY_ITEM_TYPES]);
-  assert.deepEqual(STANDARD_STUDY_IDE_POLICY.defaultSupportedTypes,['multiple_choice']);
+test('Session editors include every item type and only Standard offers a type picker', () => {
+  const policy = SESSION_STUDY_IDE_POLICY;
+  assert.equal(policy.wizardMode, 'all_item_types');
+  assert.deepEqual(policy.defaultSupportedTypes, ACTIVE_STUDY_ITEM_TYPES);
+  const summary = renderToStaticMarkup(createElement(SessionItemSupport));
+  for (const type of ACTIVE_STUDY_ITEM_TYPES) assert.ok(summary.includes(getItemTypeLabel(type)));
+  assert.doesNotMatch(summary, /button|checkbox|aria-pressed/);
+  const noop = () => {};
+  const setup = (policy: typeof SESSION_STUDY_IDE_POLICY) => renderToStaticMarkup(
+    createElement(GameSetupSteps, {
+      policy, ideStep: 'types', framework: 'vanilla', editingId: undefined,
+      editableSourceModules: [], onStartNewGame: noop, onLoadModule: noop,
+      onImportModuleJson: noop, onSelectSupportedType: noop, onProceedToCode: noop,
+    })
+  );
+  assert.equal(setup(policy), '');
+  assert.match(setup(STANDARD_STUDY_IDE_POLICY), /Select Study Item Type/);
+  assert.deepEqual(STANDARD_STUDY_IDE_POLICY.validateSupportedTypes(['ordering']), ['ordering']);
+  assert.throws(() => STANDARD_STUDY_IDE_POLICY.validateSupportedTypes(['ordering', 'flashcard']));
 });
+
+test('Opening partial Session source expands its draft and sample queue without rewriting saved capabilities', () => {
+  const policy = SESSION_STUDY_IDE_POLICY;
+  const mod = { name: 'Practice', supported_types: ['matching' as const] };
+  const draft = policy.inspectStoredModuleForEditing(mod);
+  assert.ok(draft.warningMessage);
+  assert.deepEqual(draft.supportedTypes, ACTIVE_STUDY_ITEM_TYPES);
+  assert.deepEqual(policy.validateSupportedTypes(['matching']), ACTIVE_STUDY_ITEM_TYPES);
+  assert.deepEqual(createSessionSampleQueue(draft.supportedTypes).map(i => i.item.item_type), ACTIVE_STUDY_ITEM_TYPES);
+  assert.deepEqual(validateSessionSupportedTypes(mod.supported_types), ['matching']);
+  assert.throws(() => policy.validateSupportedTypes(['retired']));
+  assert.throws(() => policy.validateSupportedTypes(['matching', 'matching']));
+});
+
+test('Session JSON and GitHub imports cannot narrow item support, even when metadata is missing', () => {
+  const policy = SESSION_STUDY_IDE_POLICY;
+  const starter = policy.buildStarterProject('vanilla', ['ordering']);
+  const payload = buildEditableModuleJsonPayload({
+    policyId: policy.id, name: 'Practice', bundleName: '', description: '', framework: 'vanilla',
+    ...starter, sourceCode: starter.files.find(file => file.path === starter.entryFile)!.content,
+    supportedTypes: ['ordering'],
+    sessionRequirements: CONTINUOUS_ENCOUNTER_SESSION_REQUIREMENTS,
+  });
+  assert.deepEqual(payload.supported_types, ACTIVE_STUDY_ITEM_TYPES);
+  const partial = { ...payload, supported_types: ['ordering'] };
+  const imported = parseEditableModuleJsonImport(JSON.stringify(partial), policy);
+  assert.ok(imported.ok);
+  assert.deepEqual(imported.parsed.supportedTypes, ACTIVE_STUDY_ITEM_TYPES);
+
+  const fromFolder = (types?: readonly string[]) => prepareGithubFolderImport({
+    files: [
+      ...starter.files,
+      {path:'studyverse.game.json',content:JSON.stringify({
+        game_type: policy.id, supported_types: types, entry_file: starter.entryFile,
+        session_requirements: CONTINUOUS_ENCOUNTER_SESSION_REQUIREMENTS,
+      })},
+    ],
+    skipped: 0,
+  }, policy);
+  for (const types of [undefined, ['ordering'], ACTIVE_STUDY_ITEM_TYPES]) {
+    const folder = fromFolder(types);
+    assert.deepEqual(folder.supportedTypes, ACTIVE_STUDY_ITEM_TYPES);
+    assert.equal(folder.requiresSessionMetadataConfirmation, types?.length === 1);
+  }
+  const bare = prepareGithubFolderImport({files:starter.files,skipped:0}, policy);
+  assert.deepEqual(bare.supportedTypes, ACTIVE_STUDY_ITEM_TYPES);
+  assert.equal(bare.requiresSessionMetadataConfirmation, true);
+  assert.throws(() => fromFolder(['retired']));
+});
+
+test('Saving a Session starter with a stale choice persists the full catalog', async () => {
+  const sqlite = await OfflineSqliteDatabase.open({backend:new MemoryPersistenceBackend()});
+  const repo = new StudyRepository(sqlite, new MemoryContentObjectBackend());
+  const project = SESSION_STUDY_IDE_POLICY.buildStarterProject('vanilla', ['flashcard']);
+  const {module} = await saveCategorySourceModule(repo, {
+    policyId: 'study_session', name: 'Mixed session', bundleName: '', description: '',
+    framework: 'vanilla', supportedTypes: ['flashcard'], installed: false, expectedToken: null,
+    ...project, entryContent: project.files.find(file => file.path === project.entryFile)!.content,
+  });
+  assert.deepEqual(repo.getSavedSessionProject(module.id)?.supported_types, ACTIVE_STUDY_ITEM_TYPES);
+});
+
 test('sidebar migration preserves hide/show and retires collapsed mode',()=>{
   assert.deepEqual(parseSidebarPreference('{"mode":"collapsed","lastVisible":"collapsed"}'),{mode:'expanded'});
   const hidden=parseSidebarPreference('{"mode":"hidden","lastVisible":"collapsed"}');

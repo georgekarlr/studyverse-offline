@@ -42,7 +42,7 @@ export interface SharedGameIdePolicy {
   readonly id: 'standard_study' | 'study_session';
   readonly descriptor: GameIntegrationDescriptor;
   readonly headerSubtitle: string;
-  readonly wizardMode: 'single_item_type' | 'multiple_item_types';
+  readonly wizardMode: 'single_item_type' | 'all_item_types';
   readonly frameworks: readonly GameFrameworkInfo[];
   readonly defaultFramework: GameFrameworkId;
   readonly defaultSupportedType: StudyItemType;
@@ -92,6 +92,13 @@ function getSampleStudyItem(supportedType: StudyItemType): CanonicalStudyItem {
   return CANONICAL_SAMPLE_MAP.get(supportedType) ?? FALLBACK_SAMPLE_ITEM;
 }
 
+// Source projects always use the full catalog. Retain manifest validation
+// for imported metadata without changing installed or compiled games.
+function sessionProjectTypes(declared: unknown): StudyItemType[] {
+  validateSessionSupportedTypes(declared);
+  return [...ACTIVE_STUDY_ITEM_TYPES];
+}
+
 export function validateModuleAuthoringSupportedTypes(
   integrationType: GameIntegrationType,
   supportedTypes: unknown
@@ -105,7 +112,7 @@ export function validateModuleAuthoringSupportedTypes(
 
   if (integrationType === 'study_session') {
     try {
-      return { ok: true, supportedTypes: validateSessionSupportedTypes(supportedTypes) };
+      return { ok: true, supportedTypes: sessionProjectTypes(supportedTypes) };
     } catch (error) {
       return {
         ok: false,
@@ -276,16 +283,16 @@ export const SESSION_STUDY_IDE_POLICY: SharedGameIdePolicy = {
   id: 'study_session',
   descriptor: getGameIntegrationDescriptor('study_session'),
   headerSubtitle:
-    'Build a game for several questions. StudyVerse handles the timer, grading and progress.',
-  wizardMode: 'multiple_item_types',
+    'Build a game for all study item types. StudyVerse handles grading and progress.',
+  wizardMode: 'all_item_types',
   frameworks: SESSION_FRAMEWORKS,
   defaultFramework: 'vanilla',
-  defaultSupportedType: 'multiple_choice',
-  defaultSupportedTypes: [...ACTIVE_STUDY_ITEM_TYPES],
+  defaultSupportedType: ACTIVE_STUDY_ITEM_TYPES[0],
+  defaultSupportedTypes: ACTIVE_STUDY_ITEM_TYPES,
   defaultModuleName: 'Custom Session Game',
   defaultBundleName: '',
   defaultDescription: 'Custom continuous multi-item game built in the StudyVerse IDE.',
-  step2Subtitle: 'Choose one or more distinct active study item types that this game supports.',
+  step2Subtitle: 'Every session game includes all active study item types.',
   emptyStateDescription:
     'Import a GitHub folder or create a persistent multi-item game offline in the shared IDE.',
   installTargetLabel: 'Study Session',
@@ -299,17 +306,8 @@ export const SESSION_STUDY_IDE_POLICY: SharedGameIdePolicy = {
   },
   filePolicy: SESSION_IDE_FILE_POLICY,
 
-  validateSupportedTypes: validateSessionSupportedTypes,
-
-  buildStarterProject(framework, supportedTypes) {
-    const rawTypes: readonly StudyItemType[] = Array.isArray(supportedTypes)
-      ? supportedTypes.length > 0
-        ? supportedTypes
-        : ['multiple_choice']
-      : [supportedTypes as StudyItemType];
-    const validated = validateSessionSupportedTypes([...rawTypes]);
-    return createSessionStarter(validated, framework);
-  },
+  validateSupportedTypes: sessionProjectTypes,
+  buildStarterProject: createSessionStarter,
 
   getSampleItem: getSampleStudyItem,
 
@@ -318,20 +316,13 @@ export const SESSION_STUDY_IDE_POLICY: SharedGameIdePolicy = {
   },
 
   inspectStoredModuleForEditing(mod) {
-    const activeTypes = Array.from(new Set(mod.supported_types.filter(isActiveStudyItemType)));
-    if (activeTypes.length >= 1) {
-      return {
-        compatible: true,
-        primaryType: activeTypes[0],
-        supportedTypes: activeTypes,
-        warningMessage: null,
-      };
-    }
+    const complete = ACTIVE_STUDY_ITEM_TYPES.every(type => mod.supported_types.includes(type));
     return {
-      compatible: false,
-      primaryType: 'multiple_choice',
-      supportedTypes: ['multiple_choice'],
-      warningMessage: `"${mod.name}" has no active Study Item type metadata. Opening it in the IDE defaults the draft to Multiple Choice until you save.`,
+      compatible: complete,
+      primaryType: ACTIVE_STUDY_ITEM_TYPES[0],
+      supportedTypes: [...ACTIVE_STUDY_ITEM_TYPES],
+      warningMessage: complete ? null :
+        `“${mod.name}” was created for a subset of study items. Saving it in the editor will include all ${ACTIVE_STUDY_ITEM_TYPES.length} types. Check the game controls for each type in Live Test before saving.`,
     };
   },
 };

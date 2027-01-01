@@ -1,8 +1,22 @@
 import React from 'react';
 import {Check} from 'lucide-react';
 import {ITEM_TYPE_CATALOG} from '../../data/seedStudySet';
-import type {StudyItemType} from '../../types/study';
-import {ItemTypeIcon} from '../ui/ItemTypeIcon';
+import {ACTIVE_STUDY_ITEM_TYPES, type StudyItemType} from '../../types/study';
+import {getItemTypeLabel, ItemTypeIcon} from '../ui/ItemTypeIcon';
+
+/** Session games always cover the same catalog in the editor, guide and import review. */
+export function SessionItemSupport() {
+  return (
+    <div className="space-y-1 text-xs">
+      <strong className="text-slate-800 dark:text-slate-200">
+        All {ACTIVE_STUDY_ITEM_TYPES.length} study item types included
+      </strong>
+      <p className="text-slate-600 dark:text-slate-400">
+        {ACTIVE_STUDY_ITEM_TYPES.map(getItemTypeLabel).join(', ')}
+      </p>
+    </div>
+  );
+}
 
 /** Shared single/multi-selection surface; selection policy belongs to caller. */
 export function StudyItemSupportPicker({selectedTypes,onSelectType}:{selectedTypes:readonly StudyItemType[];onSelectType:(type:StudyItemType)=>void}){

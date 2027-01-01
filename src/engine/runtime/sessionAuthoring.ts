@@ -4,9 +4,9 @@ import {STARTER_ANSWER_CONTROLS} from '../starterAnswerControls';
 import type {GameModuleFile,GameFrameworkId} from '../../types/study';
 import {isSessionFrameworkSupported} from './sessionFrameworkPolicy';
 
-/** Internal authoring policy, independent of public readiness. */
+/** Validate declared capabilities of a saved game or imported source. */
 export function validateSessionSupportedTypes(value:unknown):StudyItemType[]{
-  if(!Array.isArray(value)||!value.length||value.length>ACTIVE_STUDY_ITEM_TYPES.length||!value.every(isActiveStudyItemType)||new Set(value).size!==value.length)throw Error('Choose one or more distinct active study item types.');
+  if(!Array.isArray(value)||!value.length||value.length>ACTIVE_STUDY_ITEM_TYPES.length||!value.every(isActiveStudyItemType)||new Set(value).size!==value.length)throw Error('The session game has invalid or duplicate study item types.');
   return ACTIVE_STUDY_ITEM_TYPES.filter(t=>value.includes(t));
 }
 export function createSessionSampleQueue(types:readonly StudyItemType[]):StudyQueueItem[]{
@@ -20,8 +20,7 @@ export function createSessionSampleQueue(types:readonly StudyItemType[]):StudyQu
   if(items.length===1)items.push(items[0]);
   return items.map((data,index)=>({queueKey:'preview-'+index,studySetId:'session-preview',studySetTitle:'Sample session',included:true,moduleId:'session-preview',item:{id:'preview-'+index,study_set_id:'session-preview',position:index,item_type:data.item_type,data:structuredClone(data),created_at:'',updated_at:''}}));
 }
-export function createSessionStarter(types:readonly StudyItemType[],framework:GameFrameworkId='vanilla'):{entryFile:string;files:GameModuleFile[]}{
-  validateSessionSupportedTypes(types);
+export function createSessionStarter(framework:GameFrameworkId='vanilla'):{entryFile:string;files:GameModuleFile[]}{
   if(!isSessionFrameworkSupported(framework))throw Error('Unsupported session starter framework.');
   const controls=STARTER_ANSWER_CONTROLS+'\n' + `
 // Continuous progression is driven by the trusted public encounter snapshot.
