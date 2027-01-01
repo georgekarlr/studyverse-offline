@@ -1,4 +1,4 @@
-/** Trusted standalone presentation only; no guest or persistence access. */
+/** Standalone controls send menu changes to the current launch. */
 export const STANDALONE_PRESENTATION_CSS=`
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;overscroll-behavior:none}
 body{font:16px system-ui,sans-serif;background:#0f172a;color:#f8fafc}
@@ -48,5 +48,28 @@ export function installStandalonePresentation(){
       }
     };
   }
-  return {open,close};
+  // One observer per launch covers dialog buttons, Escape, fullscreen failures
+  // and the handoff from the session menu to the defeat confirmation.
+  function bind(frame:HTMLIFrameElement,token:string,version:number,blocking?:HTMLDialogElement,onChange?:(paused:boolean)=>void) {
+    let paused=false;
+    function send(){
+      frame.contentWindow?.postMessage({type:'STUDYVERSE_GAME_MENU',token,version,paused},'*');
+    }
+    function sync(){
+      const next=Boolean(menu?.open || blocking?.open);
+      if (next===paused) return;
+      paused=next;
+      send();
+      onChange?.(paused);
+    }
+    function loaded(){if(paused)send();}
+    const observer=new MutationObserver(sync);
+    for (const dialog of [menu,blocking]) {
+      if (dialog) observer.observe(dialog,{attributes:true,attributeFilter:['open']});
+    }
+    frame.addEventListener('load',loaded);
+    sync();
+    return ()=>{observer.disconnect();frame.removeEventListener('load',loaded);};
+  }
+  return {open,close,bind};
 }

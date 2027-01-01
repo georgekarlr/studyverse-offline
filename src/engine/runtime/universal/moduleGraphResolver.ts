@@ -65,6 +65,7 @@ export interface ResolvedModuleGraph {
   /** Reachable direct calls only. Opaque use keeps the complete asset API. */
   assetMethods?:readonly string[];
   usesAssetWorker:boolean;
+  usesAssetApi:boolean;
   playCanvasImports: readonly string[];
   requiredBundleIds: readonly PackageBundleId[];
   requiresWasm: boolean;
@@ -1213,6 +1214,8 @@ function analyzeGraph(opts: GraphInput, files: Map<string, TransformedJsModule>,
     builtinIds,
     sdkImports: [...sdkImports],
     assetMethods:assetMethods && [...assetMethods],
+    // Presence tests still need the service even if no method was called.
+    usesAssetApi:!assetMethods || assets.referenced || assetMethods.size>0 || requiredBundleIdsSet.has('basis'),
     usesAssetWorker,
     playCanvasImports: [...playCanvasImports],
     requiredBundleIds,

@@ -214,7 +214,7 @@ test('P09.01: Standard Study uses shared SDK, scoped assets, CSP, unhandledrejec
   assert.equal(doc.includes("default-src 'none'"), true);
   assert.equal(doc.includes("connect-src 'none'"), true);
   assert.equal(doc.includes('__builtin:studyverse/sdk'), true);
-  assert.equal(doc.includes('StudyVerseAssets'), true);
+  assert.doesNotMatch(doc,/__installInlineAssets|__disposeUniversalAssets/);
   assert.equal(doc.includes('unhandledrejection'), true);
   assert.equal(doc.includes('__createTrackedWorker'), false);
   assert.equal(doc.includes('correct_choice_id'), false); // answer key stripped from guest
@@ -279,7 +279,7 @@ test('P09.02 & P09.03: Study Session preserves token slot, revision gating, and 
   // Exact standalone runnable contract token/version pattern preserved
   assert.equal(sessionDoc.includes('const token="tok-sess-1",version='+SESSION_PROTOCOL_VERSION+','), true);
   assert.equal(sessionDoc.includes('__builtin:studyverse/sdk'), true);
-  assert.equal(sessionDoc.includes('StudyVerseAssets'), true);
+  assert.doesNotMatch(sessionDoc,/__installInlineAssets|__disposeUniversalAssets/);
   assert.equal(sessionDoc.includes('__createTrackedWorker'), false);
 
   // Existing Vanilla WebGL2 / native session game without studyverse/sdk still builds without changes
@@ -392,7 +392,7 @@ test('P09.04 & P09.05: Study Adventure and Independent sandboxes preserve token 
   );
   assert.equal(advDoc.includes('const token = "tok-adv-9", version = 1'), true);
   assert.equal(advDoc.includes('__builtin:studyverse/sdk'), true);
-  assert.equal(advDoc.includes('StudyVerseAssets'), true);
+  assert.doesNotMatch(advDoc,/__installInlineAssets|__disposeUniversalAssets/);
 
   const advCtrl = createAdventureController({
     moduleId: 'adv_1',
@@ -436,7 +436,7 @@ test('P09.04 & P09.05: Study Adventure and Independent sandboxes preserve token 
   );
   assert.equal(indDoc.includes('const token = "tok-ind-9", version = 1'), true);
   assert.equal(indDoc.includes('__builtin:studyverse/sdk'), true);
-  assert.equal(indDoc.includes('StudyVerseAssets'), true);
+  assert.doesNotMatch(indDoc,/__installInlineAssets|__disposeUniversalAssets/);
 
   const indNoSave = createIndependentController({
     moduleId: 'ind_1',

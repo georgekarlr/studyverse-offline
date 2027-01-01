@@ -20,7 +20,7 @@ export const STREAM_CREDIT = String.raw`
   }
 `;
 
-export const STREAM_ASSET=String.raw`
+export const streamAssetSource=(broker:boolean)=>String.raw`
   async function* __streamAsset(path, opts = {}, stop) {
     const clean = __normAssetPath(path);
     const entry = __assetManifest.get(clean);
@@ -53,14 +53,14 @@ export const STREAM_ASSET=String.raw`
           if (stop(at-start+bytes.byteLength)) return;
           __checkAssetWork(signal);
         }
-        const next=at+__chunkBytes;
+        ${broker ? `const next=at+__chunkBytes;
         // A speculative read must start now or wait for actual demand. Never
         // leave a credit timer that can issue a new request during a pause.
         if (opts.readAhead===true && next<end && !__backgroundBlocked() && !__smallWorkingSet() &&
             __pendingAssetRequests.size<2 && !__queuedAssetRequests.length) {
           ahead=read(next,'ahead');
           ahead?.catch(()=>{});
-        }
+        }` : ''}
         yield bytes;
       }
     } finally {
@@ -172,7 +172,7 @@ export const DISPOSE_JOBS=String.raw`
 `;
 
 // Include the BC mip reader only for projects that declare DDS files.
-export function ddsRuntime(byteCache:boolean) {
+export function ddsRuntime(byteCache:boolean,broker:boolean) {
   return String.raw`
   // Read only selected BC levels. PlayCanvas owns upload, sampling and context restoration.
   // Preflight and upload share one table of authored levels. A speculative
@@ -223,12 +223,12 @@ export function ddsRuntime(byteCache:boolean) {
     if (cached?.revision===__assetRevision(opts)) return {bytes:cached.bytes,offset:0};` : ''}
   }
   function __preferWholeDds(clean,opts) {
-    // Inline packages can slice locally. A full-object broker must verify
+    ${broker ? `// Inline packages can slice locally. A full-object broker must verify
     // the entire file, subject to the normal transfer limits.
     if (__inlineAssetStore.has(clean)) return false;
     const revision=__assetRevision(opts);
     return !__v2RangeSupported || ${byteCache ? '__cachedEncodedEntries.get(clean)?.revision===revision ||' : ''}
-      __inflightByKey.has(__fullReadKey(clean,'bytes',revision));
+      __inflightByKey.has(__fullReadKey(clean,'bytes',revision));` : 'return false;'}
   }
   // Only discard levels that cannot fit this request. Automatic quality
   // can still fall again between delivery and the native texture upload.
@@ -476,7 +476,7 @@ export function ddsRuntime(byteCache:boolean) {
             let from=i;
             while (from>selected && !levels[from-first-1] && end-mips[from-1].offset<=__chunkBytes) from--;
             const start=mips[from].offset, count=end-start;
-            await __paceStream(count,opts.signal);
+            ${broker ? 'await __paceStream(count,opts.signal);' : ''}
             unpack(await __requestRangeFromHost(clean,start,count,opts),from,i+1);
             if (!previews) i=from;
           } else {

@@ -1,4 +1,5 @@
 import { installStandalonePresentation } from './standalonePresentation';
+import { INDEPENDENT_PROTOCOL_VERSION } from './independentProtocol';
 import {
   mountPreparedIndependentSandbox,
   type MountedIndependentSandbox,
@@ -118,7 +119,9 @@ export function startStandaloneIndependent() {
           }
         },
       });
+      const disconnect=menu.bind(mounted.frame,token,INDEPENDENT_PROTOCOL_VERSION);
       handle.onCleanup(async () => {
+        disconnect();
         if (runtime === mounted) runtime = null;
         await mounted.dispose();
       });

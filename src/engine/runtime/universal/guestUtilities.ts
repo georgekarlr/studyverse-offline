@@ -20,13 +20,26 @@ export function createLifecycle(registerGlobalCleanup?:RegisterCleanup) {
       if (idx >= 0) tasks.splice(idx, 1);
     };
   }
+  // The same cancellation runs on early release and on lifecycle disposal.
+  // add() alone returns an unregister function for caller-owned callbacks.
+  function scoped(cancel:Cleanup) {
+    let active=true, remove:Cleanup|undefined;
+    function stop() {
+      if (!active) return;
+      active=false;
+      remove?.();
+      cancel();
+    }
+    remove=add(stop);
+    return stop;
+  }
   function onEvent(target:EventTarget, type:string, handler:EventListener, options?:AddEventListenerOptions|boolean) {
     if (!target || typeof target.addEventListener !== 'function' || typeof handler !== 'function') {
       return function() {};
     }
     if (disposed) return function() {};
     target.addEventListener(type, handler, options);
-    return add(function() {
+    return scoped(function() {
       if (typeof target.removeEventListener === 'function') {
         target.removeEventListener(type, handler, options);
       }
@@ -35,18 +48,18 @@ export function createLifecycle(registerGlobalCleanup?:RegisterCleanup) {
   function setTimeoutScoped(fn:Cleanup, ms:number) {
     if (disposed || typeof fn !== 'function') return function() {};
     const id = setTimeout(function() {
-      remove();
+      stop();
       if (!disposed) fn();
     }, Math.max(0, Number(ms) || 0));
-    const remove=add(function() { clearTimeout(id); });
-    return remove;
+    const stop=scoped(function() { clearTimeout(id); });
+    return stop;
   }
   function setIntervalScoped(fn:Cleanup, ms:number) {
     if (disposed || typeof fn !== 'function') return function() {};
     const id = setInterval(function() {
       if (!disposed) fn();
     }, Math.max(1, Number(ms) || 16));
-    return add(function() { clearInterval(id); });
+    return scoped(function() { clearInterval(id); });
   }
   function dispose() {
     if (disposed) return;

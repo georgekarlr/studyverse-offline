@@ -1,4 +1,5 @@
 import {installStandalonePresentation} from './standalonePresentation';
+import { SESSION_PROTOCOL_VERSION } from './sessionProtocol.js';
 import {mountPreparedSessionSandbox,type MountedSessionSandbox} from './preparedSessionSandbox';
 import {instantiateSessionGuest,type SessionStandaloneConfig} from './sessionRunnableContract';
 import {getStandaloneSessionModeOptions,resolveStandaloneSessionLaunchMode} from './sessionCompatibility';
@@ -122,7 +123,8 @@ export function startStandaloneSession(){
         onComplete:r=>{if(handle.isCurrent())onComplete(r);},
         onError:e=>{if(handle.isCurrent()){if(defeatDialog.open)defeatDialog.close();active=false;action=null;host.hidden=true;progress.textContent='Unable to start or continue sample session.';feedback.textContent=sanitizePlayerRuntimeMessage(e);refresh();menu.open();}},
       });
-      handle.onCleanup(async()=>{if(runtime===mounted)runtime=null;await mounted.dispose();});
+      const disconnect=menu.bind(mounted.frame,token,SESSION_PROTOCOL_VERSION,defeatDialog,paused=>mounted.setPaused(paused));
+      handle.onCleanup(async()=>{disconnect();if(runtime===mounted)runtime=null;await mounted.dispose();});
       if(!handle.isCurrent()){await handle.dispose();return;}
       runtime=mounted;
     }catch(e){if(handle.isCurrent()){progress.textContent='Unable to start sample session.';feedback.textContent=sanitizePlayerRuntimeMessage(e instanceof Error?e.message:String(e));menu.open();}}
@@ -136,10 +138,7 @@ export function startStandaloneSession(){
   no.onclick=()=>{if(defeatPending()){requestDefeat();return;}action=null;menu.close();refresh();};
   yes.onclick=()=>{if(defeatPending()){requestDefeat();return;}const pending=action;action=null;menu.close();refresh();if(pending==='finish')runtime?.finish();else if(pending==='restart')void start();};
   mode.onchange=()=>{if(!active)void start();};
-  const dialog=document.getElementById('sv-standalone-menu');
-  const observer=new MutationObserver(()=>{runtime?.setPaused(defeatDialog.open||Boolean(dialog?.hasAttribute('open')));});
-  if(dialog)observer.observe(dialog,{attributes:true,attributeFilter:['open']});
-  const onPageHide=(event:PageTransitionEvent)=>{if(event.persisted)return;window.removeEventListener('pagehide',onPageHide);observer.disconnect();void launches.disposeAll();};
+  const onPageHide=(event:PageTransitionEvent)=>{if(event.persisted)return;window.removeEventListener('pagehide',onPageHide);void launches.disposeAll();};
   window.addEventListener('pagehide',onPageHide);
   void start();
 }

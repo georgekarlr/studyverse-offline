@@ -45,6 +45,20 @@ export const BACKGROUND_SOURCE=String.raw`
     if (typeof __syncAssetTurns==='function') __syncAssetTurns(gameplayPaused);
     if (!gameplayPaused) for (const resume of backgroundObservers) resume();
   }
+  // Only suspend SDK-managed work. Native updates, manual draw requests and
+  // the game's own pause flags remain under their existing owners.
+  if (typeof __menuPause!=='undefined') {
+    function menuChanged(paused){
+      if (hostPaused===paused) return;
+      hostPaused=paused;
+      syncBackground();
+      if (typeof resetAdaptation==='function') resetAdaptation();
+      activeBinding?.reset();
+    }
+    __menuPause.changed=menuChanged;
+    menuChanged(__menuPause.active);
+    registerGlobalCleanup?.(()=>{if (__menuPause.changed===menuChanged) __menuPause.changed=null;});
+  }
   function soleApp() {
     return activeBinding?.app;
   }

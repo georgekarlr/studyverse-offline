@@ -211,6 +211,16 @@ export function needsEngineBridge(names:readonly string[]) {
   return names.some(name=>!independent.has(name as UniversalSdkExportName));
 }
 
+// Standalone SDK services can own listeners, timers or cached resources
+// even when the project has no renderer, workers or embedded files.
+const cleanupServices = new Set([
+  'createLifecycle','createObjectPool','createResourceTracker','createWorldStreamer','createWorker',
+  'getPerformanceProfile','onPerformanceProfileChange','attachContextLossHandler','prewarmShaders',
+]);
+export function needsSdkCleanup(names:readonly string[]) {
+  return needsEngineBridge(names) || names.some(name=>cleanupServices.has(name));
+}
+
 const dependencies: Partial<Record<UniversalSdkExportName, readonly UniversalSdkExportName[]>> = {
   createLoop: ['createFixedStep', 'prewarmShaders'],
   createWorldStreamer: ['createResourceTracker'],

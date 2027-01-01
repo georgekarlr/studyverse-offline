@@ -4,10 +4,12 @@ import type {LocalEngineBundles, LocalEngineSourceProject} from './localEnginePr
 import {SESSION_PROTOCOL_VERSION} from './sessionProtocol.js';
 import {isSessionRuntimeCandidate,isSessionEntryPath,isSessionSourcePath} from './sessionFrameworkPolicy';
 import type {AssetBackupEntry} from './assetBackupEntries';
-import {buildGuestAssetRuntimeScript,hasWasmAsset,selectInlineAssets} from './assets/guestAssetRuntime';
+import {buildProjectAssetRuntime,hasWasmAsset,selectInlineAssets} from './assets/guestAssetRuntime';
 import {
   fitsGuestDocumentBudget,
   buildGuestCleanupHostScript,
+  buildGuestTeardownScript,
+  GUEST_MENU_SOURCE,
   buildGuestConsoleCaptureScript,
   buildGuestModuleLoaderScript,
   buildGuestPolicyAndDiagnosticsScript,
@@ -31,6 +33,7 @@ export function prepareSessionSandboxDocument(source:SessionSourceOptions,token:
   if(validateProjectFiles(source.framework,project.files,project.entryFile,true,source.analysis).some(d=>d.severity==='error'))throw Error('Fix session project diagnostics before preview.');
   const compiled=compileMultiFileRuntime({...source,files:project.files,entryFile:project.entryFile,opaqueModuleIds:true});
   const json=safeJsonForInlineScript;
+  const assetRuntime=buildProjectAssetRuntime(compiled.resolvedGraph,'token',source.assetManifest,assets);
   const playCanvas = compiled.resolvedGraph.requiredBundleIds.includes('playcanvas');
   const html = composeSandboxHtmlDocument({
     assetBytes:compiled.assetBytes,
@@ -40,13 +43,8 @@ export function prepareSessionSandboxDocument(source:SessionSourceOptions,token:
     scriptBody:`  const token=${json(token)},version=${SESSION_PROTOCOL_VERSION},container=document.getElementById('game-root');
   let state=null,started=false,disposed=false,cleanup=null;
   ${buildGuestCleanupHostScript(compiled.requiresWorkerBlob)}
-  let sessionAssetsInstalled=false;
-  function installSessionAssets(rawAssets){
-    if(sessionAssetsInstalled)return;
-    sessionAssetsInstalled=true;
-    __installInlineAssets(rawAssets);
-  }
-  function disposeSessionAssets(){__disposeUniversalAssets();}
+  ${GUEST_MENU_SOURCE}
+  ${compiled.assetBytes ? 'let sessionAssetsInstalled=false;' : ''}
   const listeners=new Set(),clockListeners=new Set();
   function notifyClock(){
     if(clockListeners.size)for(const listener of [...clockListeners])listener(state.remainingSeconds);
@@ -59,7 +57,7 @@ export function prepareSessionSandboxDocument(source:SessionSourceOptions,token:
     sendExpr: 'send',
     policy: { ...buildAdvisoryRuntimePolicy(), ...(source.runtimePolicy ?? {}) },
   })}
-  ${buildGuestAssetRuntimeScript({tokenExpr:'token',manifest:source.assetManifest,methods:compiled.resolvedGraph.assetMethods, basis:compiled.resolvedGraph.requiredBundleIds.includes('basis')})}
+  ${assetRuntime}
   ${captureConsole?buildGuestConsoleCaptureScript('STUDYVERSE_SESSION_CONSOLE'):''}
   function close(){
     if(disposed)return;
@@ -69,7 +67,7 @@ export function prepareSessionSandboxDocument(source:SessionSourceOptions,token:
     window.removeEventListener('unhandledrejection',onRejection);
     window.removeEventListener('pagehide',onPageHide);
     try{if(typeof cleanup==='function')cleanup();}catch(e){report(e);}
-    finally{try{runRegisteredSdkCleanups();}finally{disposeSessionAssets();}}
+    finally { ${buildGuestTeardownScript(assetRuntime)} }
     container.replaceChildren();
     send('STUDYVERSE_SESSION_DISPOSED');
   }
@@ -105,14 +103,14 @@ export function prepareSessionSandboxDocument(source:SessionSourceOptions,token:
   function receive(event){
     const d=event.data;
     if(event.source!==window.parent||!d||d.token!==token||d.version!==version||disposed)return;
+    if (d.type==='STUDYVERSE_GAME_MENU') {__menuPause.set(d.paused);return;}
     if(d.type==='STUDYVERSE_SESSION_DISPOSE'){close();return;}
-    if(d.type==='STUDYVERSE_SESSION_ASSETS'){
-      if(started)return;
-      try{
-        installSessionAssets(d.assets);
-      }catch(e){report(e);}
+    ${compiled.assetBytes ? `if(d.type==='STUDYVERSE_SESSION_ASSETS'){
+      if(started || sessionAssetsInstalled)return;
+      sessionAssetsInstalled=true;
+      try{__installInlineAssets(d.assets);}catch(e){report(e);}
       return;
-    }
+    }` : ''}
     if(d.type==='STUDYVERSE_SESSION_CLOCK'){
       const seconds=d.remainingSeconds;
       if(!started||d.revision!==state.revision||state.remainingSeconds===null||
@@ -130,7 +128,6 @@ export function prepareSessionSandboxDocument(source:SessionSourceOptions,token:
     try{
       if(!started){
         started=true;
-        installSessionAssets([]);
         const entry=load(${json(compiled.entryModuleId)});
         if(typeof entry.renderSession!=='function')throw Error('Export renderSession(ctx) from the session entry.');
         cleanup=entry.renderSession(ctx);

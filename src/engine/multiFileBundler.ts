@@ -28,7 +28,7 @@ import {
 import { buildAdvisoryRuntimePolicy, type AdvisoryRuntimePolicy } from './runtime/universal/resourceBudget';
 import type { AssetBackupEntry } from './runtime/assetBackupEntries';
 import { isKtx2Asset } from './runtime/assets/assetLayout';
-import { buildGuestAssetRuntimeScript, hasWasmAsset, needsAssetBytes, selectInlineAssets } from './runtime/assets/guestAssetRuntime';
+import { buildProjectAssetRuntime, hasWasmAsset, needsAssetBytes, selectInlineAssets } from './runtime/assets/guestAssetRuntime';
 import type { AssetDescriptorEntry } from './runtime/assets/scopedAssetBroker';
 import {
   resolveModuleGraph,
@@ -503,6 +503,7 @@ function buildMultiFileSandboxHtmlFromCompiled(
 ): string {
 
   const inline=compiled.assetBytes ? selectInlineAssets(opts.inlineAssets,compiled.resolvedGraph) : undefined;
+  const assetRuntime=buildProjectAssetRuntime(compiled.resolvedGraph,'__token',opts.assetManifest,inline);
   const serializedItem = JSON.stringify(publicItemPayload).replace(/<\/script>/gi, '<\\/script>');
   const serializedToken = JSON.stringify(token);
   const {
@@ -540,11 +541,7 @@ ${cssTags.join('\n')}
     policy: { ...buildAdvisoryRuntimePolicy(), ...(opts.runtimePolicy ?? {}) },
   })}
   ${buildGuestCleanupHostScript(compiled.requiresWorkerBlob)}
-  ${buildGuestAssetRuntimeScript({
-    methods:compiled.resolvedGraph.assetMethods, basis:compiled.resolvedGraph.requiredBundleIds.includes('basis'),
-    tokenExpr: '__token',
-    manifest: opts.assetManifest,
-  })}
+  ${assetRuntime}
   ${inline ? `__installInlineAssets(${safeJsonForInlineScript(inline)});` : ''}
 
   function __reportError(err) {
@@ -568,7 +565,7 @@ ${cssTags.join('\n')}
       __cleanupFn = null;
     }
     try { runRegisteredSdkCleanups(); } catch (_e) {}
-    try { __disposeUniversalAssets(); } catch (_e) {}
+    ${assetRuntime ? 'try { __disposeUniversalAssets(); } catch (_e) {}' : ''}
   }
   window.addEventListener('pagehide', __onPageHide);
 

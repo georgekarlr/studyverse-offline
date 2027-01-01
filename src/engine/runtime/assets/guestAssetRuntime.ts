@@ -6,8 +6,9 @@ import { projectWasmRuntime } from './physicsWorkerRuntime';
 import { buildModelRuntime } from './modelRuntime';
 import { IMAGE_RUNTIME, KTX_RUNTIME, RASTER_RUNTIME, TEXTURE_LIMITS, TEXTURE_POLICY, TEXTURE_REGISTRY, TEXTURE_RUNTIME } from './textureRuntime';
 import { ASSET_HINTS, ASSET_JOBS, ASSET_LANES, ASSET_TURNS, BITMAP_BUDGET, BITMAP_LANES, PROGRESSIVE_ASSET_RUNTIME } from './progressiveAssetRuntime';
-import { COLLECT_STREAM, ddsRuntime, DISPOSE_JOBS, READ_LARGE_ASSET, READ_RANGES, STREAM_ASSET, STREAM_CREDIT } from './largeGameRuntime';
+import { COLLECT_STREAM, ddsRuntime, DISPOSE_JOBS, READ_LARGE_ASSET, READ_RANGES, streamAssetSource, STREAM_CREDIT } from './largeGameRuntime';
 import { LOD_SELECTION, RESIDENT_LOD, STREAMED_LOD } from './lodRuntime';
+import type { ResolvedModuleGraph } from '../universal/moduleGraphResolver';
 import type { AssetDescriptorEntry } from './scopedAssetBroker';
 import { safeJsonForInlineScript } from '../universal/sandboxBootstrap';
 
@@ -55,7 +56,23 @@ export function selectInlineAssets<T extends AssetFormat>(entries:readonly T[]|u
   return selected?.length ? selected : undefined;
 }
 
+// Only omit the broker when every readable path is delivered inline.
+// Session previews can mix embedded assets with a host-backed library.
+export function buildProjectAssetRuntime(graph:ResolvedModuleGraph,tokenExpr:string,
+  manifest?:readonly AssetDescriptorEntry[],inline?:readonly {path:string}[]) {
+  if (!graph.usesAssetApi) return '';
+  const methods=graph.assetMethods, basis=graph.requiredBundleIds.includes('basis');
+  let inlineOnly=false;
+  if (inline?.length && manifest?.length) {
+    const paths=new Set(inline.map(entry=>entry.path));
+    const reads=byteSelector(methods,basis);
+    inlineOnly=manifest.every(entry=>paths.has(entry.path) || !reads(entry));
+  }
+  return buildGuestAssetRuntimeScript({tokenExpr,manifest,methods,basis,inlineOnly});
+}
+
 export interface GuestAssetRuntimeOptions {
+  readonly inlineOnly?:boolean;
   /** JavaScript variable expression holding the sandbox token inside the guest script. */
   readonly tokenExpr: string;
   readonly basis?: boolean;
@@ -155,6 +172,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   const manifest=options.manifest ?? [];
   const count=manifest.length;
   const {transport,binarySource,models,basis,dds,metadata,discovery,needsPath}=buildAssetIndex(options,uses);
+  const broker=transport && !options.inlineOnly;
   const lod=uses('createLod');
   const withPhysics=uses('createPhysicsWorker') || uses('createPhysicsPool');
   const withWasm=(withPhysics || uses('runWasm') || uses('compileWasm') ||
@@ -172,13 +190,13 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   const raw=urls || uses('readBytes') || uses('readArrayBuffer');
   const binary=native || textures || raw || withWasm;
   // Text and partial readers never assemble a complete binary source.
-  const large=binary && manifest.some(entry=>entry.byteLength>1024*1024 && (raw || binarySource(entry)));
+  const large=broker && binary && manifest.some(entry=>entry.byteLength>1024*1024 && (raw || binarySource(entry)));
   const stream=transport && (dds || large || uses('streamBytes'));
   const paced=stream || (transport && uses('readRanges'));
   const ranges=paced || uses('readRange');
   // Only public whole-file readers and GLB image variants retain encoded
   // copies. Object URLs and path ownership each have a separate lifetime.
-  const byteCache=transport && (uses('readBytes') || uses('readArrayBuffer') || variantModels);
+  const byteCache=variantModels || (broker && (uses('readBytes') || uses('readArrayBuffer')));
   const cache=byteCache || (transport && urls);
   const turns=stream || progressive;
   const shared=native || textures || urls;
@@ -321,8 +339,8 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   ${common}
   ${priority ? ASSET_PRIORITY : ''}
   ${lanes ? ASSET_LANES : ''}
-  ${paced ? STREAM_CREDIT : ''}
-  ${stream ? STREAM_ASSET : ''}
+  ${broker && paced ? STREAM_CREDIT : ''}
+  ${stream ? streamAssetSource(broker) : ''}
   ${uses('readRanges') ? READ_RANGES : ''}
   ${dds || large ? COLLECT_STREAM : ''}
   ${large ? 'const __queueLargeRead=__assetLane();' + READ_LARGE_ASSET : ''}
@@ -332,7 +350,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   ${raster ? RASTER_RUNTIME : ''}
   ${basis ? `const __queueBasis=__assetLane(32), __ktxLayout=${ktxLayout.toString()};`+KTX_RUNTIME : ''}
   ${textures ? TEXTURE_RUNTIME : ''}
-  ${dds ? ddsRuntime(byteCache) : ''}
+  ${dds ? ddsRuntime(byteCache,broker) : ''}
   ${variantModels ? buildModelRuntime(models.some(entry => !entry.modelGpu)) : ''}
   ${withWasm ? projectWasmRuntime(uses('runWasm'),withPhysics,uses('createPhysicsPool')) : ''}
   ${shared ? SHARED_REQUESTS : ''}
@@ -341,20 +359,18 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   ${cache || withWasm ? `const __maxEncodedCacheBytes = __policy && typeof __policy.encodedCacheBudgetBytes === 'number' && __policy.encodedCacheBudgetBytes > 0
     ? __policy.encodedCacheBudgetBytes
     : 48 * 1024 * 1024;` : ''}
-  const __v2RangeSupported = __policy && typeof __policy.v2RangeSupported === 'boolean'
-    ? __policy.v2RangeSupported
-    : true;
-  const __maxQueuedGuestRequests = 32;
+  const __v2RangeSupported = ${broker ? "__policy?.v2RangeSupported !== false" : "true"};
   const __inlineAssetStore = new Map();
   let __cacheBytes=0, __urlBytes=0, __urlCount=0, __pinnedBytes=0;
   ${cache ? cacheRuntime(byteCache,urls,protectedPaths) : ''}
+  ${broker ? `const __maxQueuedGuestRequests = 32;
   const __pendingAssetRequests = new Map();
   const __queuedAssetRequests = [];
   const __inflightByKey = new Map();
   let __knownHostRevision = null;
+  let __assetReqSeq = 1;` : ''}
   let __trimmedCacheBytes = 0;
   let __streamedBytes=0, __rangeReads=0;
-  let __assetReqSeq = 1;
   function __computeAssetMetricSnapshot() {
     return {
       encodedCachedBytes: __cacheBytes,
@@ -363,8 +379,8 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       pinnedBytes: __pinnedBytes,
       cachedResourceCount: ${byteCache ? '__cachedEncodedEntries.size + __urlCount' : '__urlCount'},
       ${policy ? 'optimizedTextures:__optimizedTextures, avoidedTextureBytes:__avoidedTextureBytes,' : ''}
-      activeRequests: __pendingAssetRequests.size,
-      queuedRequests: __queuedAssetRequests.length,
+      activeRequests: ${broker ? '__pendingAssetRequests.size' : 0},
+      queuedRequests: ${broker ? '__queuedAssetRequests.length' : 0},
       v2RangeSupported: __v2RangeSupported,
     };
   }
@@ -393,6 +409,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       });
     } catch {}
   }
+  ${broker ? String.raw`
   function __classifyBrokerErrorCode(brokerCode) {
     if (brokerCode === 'integrity_failed' || brokerCode === 'revision_mismatch') return 'asset_integrity';
     if (brokerCode === 'not_found') return 'asset_missing';
@@ -645,14 +662,15 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     });
   }
 
+  ` : ''}
   // The broker and PlayCanvas registry must agree on the default revision.
   function __assetRevision(opts) {
     return typeof opts?.revision==='string' ? opts.revision : '';
   }
   ${binary || uses('readText') || uses('readJson') ? String.raw`
-  function __fullReadKey(path,mode,revision) {
+  ${broker ? `function __fullReadKey(path,mode,revision) {
     return 'full:' + mode + ':' + revision.length + ':' + revision + path;
-  }
+  }` : ''}
   function __requestFromHost(rawPath, mode, opts, consume=false, stop) {
     if (__assetDisposed) return Promise.reject(Error('Asset runtime disposed.'));
     const path = __normAssetPath(rawPath);
@@ -662,6 +680,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       try {return Promise.resolve(Uint8Array.from(__inlineAssetStore.get(path).bytes));}
       catch (error) {return Promise.reject(error);}
     }
+    ${broker ? String.raw`
     const revision=__assetRevision(opts);
   ${byteCache ? String.raw`
     const hit=mode==='bytes' && (consume || opts?.cache!==false) && __cachedEncodedEntries.get(path);
@@ -707,6 +726,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     };
     __inflightByKey.set(coalesceKey,tx);
     return __attachCallerToTx(tx, opts, consume);
+    ` : "return Promise.reject(Error('Unknown project asset: ' + path));"}
   }
 
   ` : ''}
@@ -749,6 +769,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     if (!meta) {
       return Promise.reject(Error('Unknown project asset: ' + path));
     }
+    ${broker ? String.raw`
     if (!__v2RangeSupported) {
       return Promise.reject(Error('Verified byte ranges are unavailable for this asset source.'));
     }
@@ -778,6 +799,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       __inflightByKey.set(coalesceKey, tx);
     }
     return __attachCallerToTx(tx, opts);
+    ` : "return Promise.reject(Error('Missing inline asset.'));"}
   }
 
   ` : ''}
@@ -811,6 +833,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     if (__assetDisposed) return;
     __assetDisposed = true;
     ${cleanup}
+    ${broker ? String.raw`
     for (const tx of __inflightByKey.values()) {
       if (!tx.controller) continue;
       tx.controller.abort();
@@ -834,6 +857,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     __pendingAssetRequests.clear();
     __queuedAssetRequests.length = 0;
     __inflightByKey.clear();
+    ` : ''}
     ${cache ? '__disposeCache();' : ''}
     ${withWasm ? '__stopProjectWasm();' : ''}
     __inlineAssetStore.clear();
@@ -899,8 +923,8 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
         pinnedBytes: __pinnedBytes,
         leasedCount: ${protectedPaths ? '__leasesByToken.size' : '0'},
         ${basis ? 'activeTranscodes:__queueBasis.active(),queuedTranscodes:__queueBasis.queued(),' : ''}
-        pendingRequests: __pendingAssetRequests.size,
-        queuedRequests: __queuedAssetRequests.length,
+        pendingRequests: ${broker ? '__pendingAssetRequests.size' : 0},
+        queuedRequests: ${broker ? '__queuedAssetRequests.length' : 0},
         v2RangeSupported: __v2RangeSupported,
         disposed: __assetDisposed,
       };

@@ -19,7 +19,8 @@ import { compileMultiFileRuntime } from './multiFileBundler';
 import type { LocalEngineBundle } from './runtime/localEngineBundle';
 import type { PackageBundleId } from './runtime/localPackageBundles';
 import { buildSandboxCspPolicy, type SandboxCspOptions } from './runtime/sandboxPolicy';
-import { buildGuestAssetRuntimeScript } from './runtime/assets/guestAssetRuntime';
+import { buildProjectAssetRuntime } from './runtime/assets/guestAssetRuntime';
+import { needsSdkCleanup } from './runtime/universal/guestSdkSource';
 import type { AssetDescriptorEntry } from './runtime/assets/scopedAssetBroker';
 import { buildGuestCleanupHostScript, buildGuestModuleLoaderScript, fitsUtf8Budget, PLAYCANVAS_HEADER } from './runtime/universal/sandboxBootstrap';
 import {STANDARD_STANDALONE_CSS,STANDARD_STANDALONE_SETUP} from './runtime/standardStandalonePresentation';
@@ -135,10 +136,9 @@ export function buildRunnableAppHtml(opts: BuildRunnableAppOptions, inline?: {
   } = compiled;
   const playCanvas = resolvedGraph.requiredBundleIds.includes('playcanvas');
   const deliver=compiled.assetBytes && inline;
-  const assetRuntime=resolvedGraph.assetMethods?.length===0 && !inline ? '' :
-    buildGuestAssetRuntimeScript({tokenExpr:'__token',manifest:inline?.manifest,
-      methods:resolvedGraph.assetMethods,basis:resolvedGraph.requiredBundleIds.includes('basis')});
+  const assetRuntime=buildProjectAssetRuntime(resolvedGraph,'__token',inline?.manifest,inline?.manifest);
   const useHost = playCanvas || requiresWorkerBlob || !!inline;
+  const cleanup = useHost || needsSdkCleanup(resolvedGraph.sdkImports);
   const head = useHost
     ? standardRunnableHead({allowWasm: requiresWasm, allowWorkerBlob: requiresWorkerBlob}, playCanvas)
     : '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8" />\n';
@@ -233,7 +233,7 @@ ${configBlock}
     }
   };
 
-  ${useHost ? buildGuestCleanupHostScript(compiled.requiresWorkerBlob) : ''}
+  ${cleanup ? buildGuestCleanupHostScript(compiled.requiresWorkerBlob) : ''}
   ${assetRuntime}
   ${deliver ? `{
     const block = document.getElementById('studyverse-inline-assets');
@@ -247,7 +247,7 @@ ${configBlock}
       try { __cleanupFn(); } catch (_e) {}
       __cleanupFn = null;
     }
-    ${useHost ? 'runRegisteredSdkCleanups();' : ''}
+    ${cleanup ? 'runRegisteredSdkCleanups();' : ''}
     __submitted = false;
     if (__banner) __banner.classList.remove('visible');
     __container.innerHTML = '';
@@ -264,7 +264,7 @@ ${configBlock}
   if (__resetBtn) {
     __resetBtn.addEventListener('click', ${htmlEntry?'function(){window.location.reload();}':'__mountApp'});
   }
-  ${useHost ? `function __onAppPageHide(ev){
+  ${cleanup ? `function __onAppPageHide(ev){
     if (ev && ev.persisted) return;
     window.removeEventListener('pagehide',__onAppPageHide);
     if (typeof __cleanupFn==='function') {try {__cleanupFn();} catch(_e) {} __cleanupFn=null;}

@@ -1,3 +1,5 @@
+import { GUEST_MENU_SOURCE } from './universal/sandboxBootstrap';
+
 /** Standard exported documents also run as imported sandbox guests. Scope
  * presentation to the top-level standalone document; never grant permissions
  * to the imported guest. Keep authored HTML layout and allow legacy scrolling. */
@@ -16,6 +18,7 @@ html.sv-standalone #sv-standalone-reset{min-height:44px}
 /** Inline script fragment for the existing v1 runtime. No source change,
  * module remount, token or messaging changes. */
 export const STANDARD_STANDALONE_SETUP=`
+  ${GUEST_MENU_SOURCE}
   var __standalonePresentation = window.parent === window && __token === '__STANDALONE__';
   if (__standalonePresentation) {
     var __docRoot = document.documentElement;
@@ -36,8 +39,20 @@ export const STANDARD_STANDALONE_SETUP=`
     __help.textContent='Offline sample game. No study history is saved. Rotate your device for portrait or landscape.';
     __menu.append(__resume,__fullscreen,__help,__notice);
     document.body.append(__menuOpen,__menu);
-    function __openMenu(){if(!__menu.open){if(typeof __menu.showModal==='function')__menu.showModal();else __menu.setAttribute('open','');}}
-    function __closeMenu(){if(__menu.open){if(typeof __menu.close==='function')__menu.close();else __menu.removeAttribute('open');}}
+    function __openMenu(){
+      if (__menu.open) return;
+      if (typeof __menu.showModal==='function') __menu.showModal();
+      else __menu.setAttribute('open','');
+      __menuPause.set(true);
+    }
+    function __closeMenu(){
+      if (!__menu.open) return;
+      if (typeof __menu.close==='function') __menu.close();
+      else __menu.removeAttribute('open');
+      __menuPause.set(false);
+    }
+    // Escape also closes a native dialog. Ignore a delayed close after a reopen.
+    __menu.addEventListener('close',function(){if(!__menu.open)__menuPause.set(false);});
     __menuOpen.onclick=__openMenu;__resume.onclick=__closeMenu;
     function __syncFullscreen(){__fullscreen.textContent=document.fullscreenElement===__docRoot?'Exit device fullscreen':'Device fullscreen';}
     __fullscreen.hidden=!document.fullscreenEnabled||typeof __docRoot.requestFullscreen!=='function';

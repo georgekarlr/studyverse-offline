@@ -155,6 +155,17 @@ const TRACKED_WORKERS=`
   })();
 `;
 
+// Keep the latest menu state even if the engine loads after the dialog opens.
+export const GUEST_MENU_SOURCE = `
+  const __menuPause = {
+    active:false,
+    set(value) {
+      if (typeof value!=='boolean' || this.active===value) return;
+      this.active=value;
+      this.changed?.(value);
+    }
+  };`;
+
 export function buildGuestCleanupHostScript(workers:boolean): string {
   return `const __sdkCleanups = new Set();
   window.__STUDYVERSE_REGISTER_CLEANUP__ = fn => {
@@ -170,6 +181,13 @@ export function buildGuestCleanupHostScript(workers:boolean): string {
       try { pending[i](); } catch (_e) {}
     }
   }`;
+}
+
+// Release SDK users before their assets, even if the game fails during teardown.
+export function buildGuestTeardownScript(assetRuntime:string):string {
+  return assetRuntime
+    ? 'try { runRegisteredSdkCleanups(); } finally { __disposeUniversalAssets(); }'
+    : 'runRegisteredSdkCleanups();';
 }
 
 export function buildGuestPolicyAndDiagnosticsScript(options: {

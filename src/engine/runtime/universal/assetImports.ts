@@ -22,7 +22,7 @@ export function collectAssetUsage(
   modules:ReadonlyMap<string,TransformedJsModule>
 ) {
   const methods=new Set<string>();
-  let opaque=false, worker=false;
+  let opaque=false, worker=false, referenced=false;
   const parents=new Map<AnyNode,AnyNode>();
   const bindings=new Map<Identifier,Identifier>();
   const reads=new Map<Identifier,Identifier[]>();
@@ -163,6 +163,7 @@ export function collectAssetUsage(
       if (!key) {opaque=true;continue;}
       if (!global) methods.add(key);
       else if (key==='StudyVerseAssets' || globals.has(key)) {
+        if (key==='StudyVerseAssets') referenced=true;
         bind(prop.value,key!=='StudyVerseAssets',stable);
       } else {
         // An untracked nested object can lead back to a window, for
@@ -184,6 +185,12 @@ export function collectAssetUsage(
       if (!name) {opaque=true;return;}
       if (global) {
         if (globals.has(name) && !roots.has(parent)) use(parent,true);
+        // A window can test for the service without ever reading its value.
+        if (name==='hasOwnProperty') {
+          const call=parents.get(parent);
+          const key=call?.type==='CallExpression' && call.callee===parent ? call.arguments[0] : undefined;
+          if (key?.type!=='Literal' || key.value==='StudyVerseAssets') referenced=true;
+        }
       } else {
         methods.add(name);
         const call=parents.get(parent);
@@ -226,6 +233,9 @@ export function collectAssetUsage(
     if (modules.has(path) && /StudyVerseAssets|window|globalThis|self|defaultView|\\u/.test(sources.get(path)!.content))
       inspect(path);
   }
-  for (const [root,global] of roots) use(root,global);
-  return {methods:opaque ? undefined : methods,worker};
+  for (const [root,global] of roots) {
+    if (!global) referenced=true;
+    use(root,global);
+  }
+  return {methods:opaque ? undefined : methods,worker,referenced};
 }

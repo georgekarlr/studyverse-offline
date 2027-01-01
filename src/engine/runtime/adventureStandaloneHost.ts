@@ -1,4 +1,5 @@
 import {installStandalonePresentation} from './standalonePresentation';
+import { ADVENTURE_PROTOCOL_VERSION } from './adventureProtocol';
 import {mountPreparedAdventureSandbox,type MountedAdventureSandbox} from './preparedAdventureSandbox';
 import {instantiateAdventureGuest,type AdventureStandaloneConfig} from './adventureRunnableContract';
 import {InMemoryGameSaveStore,InMemoryActivityReceiptStore} from '../../persistence/inMemoryGameSaveStore';
@@ -65,7 +66,8 @@ export function startStandaloneAdventure(){
         onAckReceipt:async id=>Boolean(await receipts.acknowledgeReceipt(scope.moduleId,id)),
         onError:e=>{if(handle.isCurrent()){active=false;feedback.textContent=sanitizePlayerRuntimeMessage(e);refresh();menu.open();}}
       });
-      handle.onCleanup(async()=>{if(runtime===mounted)runtime=null;await mounted.dispose();});
+      const disconnect=menu.bind(mounted.frame,token,ADVENTURE_PROTOCOL_VERSION);
+      handle.onCleanup(async()=>{disconnect();if(runtime===mounted)runtime=null;await mounted.dispose();});
       if(!handle.isCurrent()){await handle.dispose();return;}
       runtime=mounted;
     }catch(e){if(handle.isCurrent()){feedback.textContent=sanitizePlayerRuntimeMessage(e instanceof Error?e.message:String(e));menu.open();}}

@@ -485,7 +485,8 @@ ${discover ? "export function browse(){return StudyVerseAssets.listManifest();}"
     for (const doc of docs) {
       assert.equal(acceptsAssetBytes(doc),false);
       assert.doesNotMatch(doc,/__dispatchTx|__inlineAssetStore/);
-      assert.equal(doc.includes("Object.defineProperty(window, 'StudyVerseAssets'"), true);
+      assert.equal(doc.includes("Object.defineProperty(window, 'StudyVerseAssets'"), discover);
+      assert.equal(doc.includes('function __disposeUniversalAssets('),discover);
       assert.equal(doc.includes('models/huge.glb'), discover);
       assert.equal(doc.includes('10000000'), discover);
       assert.equal(doc.length < 250_000, true);

@@ -10,6 +10,8 @@ import {
 import {
   fitsGuestDocumentBudget,
   buildGuestCleanupHostScript,
+  buildGuestTeardownScript,
+  GUEST_MENU_SOURCE,
   buildGuestConsoleCaptureScript,
   buildGuestModuleLoaderScript,
   buildGuestPolicyAndDiagnosticsScript,
@@ -17,7 +19,7 @@ import {
   safeJsonForInlineScript,
 } from './universal/sandboxBootstrap';
 import { buildAdvisoryRuntimePolicy, type AdvisoryRuntimePolicy } from './universal/resourceBudget';
-import { buildGuestAssetRuntimeScript, hasWasmAsset } from './assets/guestAssetRuntime';
+import { buildProjectAssetRuntime, hasWasmAsset } from './assets/guestAssetRuntime';
 
 export type IndependentSourceOptions = LocalEngineSourceProject &
   LocalEngineBundles & {
@@ -61,6 +63,7 @@ export function buildIndependentSandboxDocument(
   });
 
   const json = safeJsonForInlineScript;
+  const assetRuntime=buildProjectAssetRuntime(compiled.resolvedGraph,'token',source.assetManifest);
   const playCanvas = compiled.resolvedGraph.requiredBundleIds.includes('playcanvas');
   const html = composeSandboxHtmlDocument({
     assetBytes:compiled.assetBytes,
@@ -70,6 +73,7 @@ export function buildIndependentSandboxDocument(
     scriptBody: `  const token = ${json(token)}, version = ${INDEPENDENT_PROTOCOL_VERSION}, container = document.getElementById('game-root');
   let state = null, started = false, disposed = false, cleanup = null;
   ${buildGuestCleanupHostScript(compiled.requiresWorkerBlob)}
+  ${GUEST_MENU_SOURCE}
   let nextReqId = 1;
   const listeners = new Set();
   const send = (type, fields = {}) => window.parent.postMessage({ version, token, type, ...fields }, '*');
@@ -85,11 +89,7 @@ export function buildIndependentSandboxDocument(
     sendExpr: 'send',
     policy: { ...buildAdvisoryRuntimePolicy(), ...(source.runtimePolicy ?? {}) },
   })}
-  ${buildGuestAssetRuntimeScript({
-    methods:compiled.resolvedGraph.assetMethods, basis:compiled.resolvedGraph.requiredBundleIds.includes('basis'),
-    tokenExpr: 'token',
-    manifest: source.assetManifest,
-  })}
+  ${assetRuntime}
   ${captureConsole ? buildGuestConsoleCaptureScript('STUDYVERSE_INDEPENDENT_CONSOLE') : ''}
   function close() {
     if (disposed) return;
@@ -100,7 +100,7 @@ export function buildIndependentSandboxDocument(
     window.removeEventListener('unhandledrejection', onRejection);
     window.removeEventListener('pagehide', onPageHide);
     try { if (typeof cleanup === 'function') cleanup(); } catch (e) { report(e); }
-    finally { try { runRegisteredSdkCleanups(); } finally { __disposeUniversalAssets(); } }
+    finally { ${buildGuestTeardownScript(assetRuntime)} }
     container.replaceChildren();
     send('STUDYVERSE_INDEPENDENT_DISPOSED');
   }
@@ -122,6 +122,7 @@ export function buildIndependentSandboxDocument(
   function receive(event) {
     const d = event.data;
     if (event.source !== window.parent || !d || d.token !== token || d.version !== version || disposed) return;
+    if (d.type==='STUDYVERSE_GAME_MENU') {__menuPause.set(d.paused);return;}
     if (d.type === 'STUDYVERSE_INDEPENDENT_DISPOSE') { close(); return; }
     if (d.type !== 'STUDYVERSE_INDEPENDENT_STATE' || !d.state || d.state.version !== version || !Number.isSafeInteger(d.state.worldRevision) || (state && d.state.worldRevision < state.worldRevision)) return;
     state = structuredClone(d.state);

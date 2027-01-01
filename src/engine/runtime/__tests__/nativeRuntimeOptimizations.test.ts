@@ -19,6 +19,11 @@ import type {AssetDescriptorEntry} from '../assets/scopedAssetBroker';
 import {buildPreparedRunnableApp,moduleEngineRequirements,prepareLocalEngineSource} from '../localEngineProject';
 import {PLAYCANVAS_GUIDE_EXPORTS, AMMO_PATH, BASIS_PATH, LOCAL_PLAYCANVAS_PATH} from '../playCanvasPackage.js';
 import {compiledSource,resolveModuleGraph} from '../universal/moduleGraphResolver';
+import {buildIndependentSandboxDocument} from '../independentSandboxDocument';
+import {buildAdventureSandboxDocument} from '../adventureSandboxDocument';
+import {SESSION_PROTOCOL_VERSION} from '../sessionProtocol.js';
+import {ADVENTURE_PROTOCOL_VERSION} from '../adventureProtocol';
+import {INDEPENDENT_PROTOCOL_VERSION} from '../independentProtocol';
 import {buildSessionSandboxDocument} from '../sessionSandboxDocument';
 import {parseSessionRequirements,getStandaloneSessionModeOptions,makeContinuousSessionRequirements} from '../sessionCompatibility';
 import {SessionRequirementsSchema} from '../../schemas';
@@ -708,6 +713,72 @@ test('Offline PlayCanvas links exactly the requested APIs and native rigid bodie
         assert.equal(root.started,2);
       }
       hide();
+    }
+  });
+
+  await t.test('Standalone menus hold native draws and managed updates without resuming a locally paused game',async()=>{
+    for (const [name,build,version] of [
+      ['Game',null,0],['Session',buildSessionSandboxDocument,SESSION_PROTOCOL_VERSION],
+      ['Adventure',buildAdventureSandboxDocument,ADVENTURE_PROTOCOL_VERSION],
+      ['Independent',buildIndependentSandboxDocument,INDEPENDENT_PROTOCOL_VERSION],
+    ] as const) {
+      const sourceCode=`
+        import {AppBase,AppOptions,NullGraphicsDevice} from 'playcanvas';
+        import {registerPlayCanvasApp,createLoop,isGameplayPaused} from 'studyverse/sdk';
+        export function render${name}(ctx){
+          const device=new NullGraphicsDevice();
+          Object.defineProperty(device,'deviceType',{value:'webgl2'});
+          const app=new AppBase(device.canvas);
+          app.init(Object.assign(new AppOptions(),{graphicsDevice:device,devtools:false}));
+          registerPlayCanvasApp(app);
+          const root=ctx.container;
+          root.app=app;
+          root.paused=isGameplayPaused;
+          root.loop=createLoop(()=>root.updates++);
+          app.on('postrender',()=>root.draws++);
+          root.loop.start(app);
+          return ()=>{root.loop.dispose();app.destroy();};
+        }`;
+      const project={sourceCode,name,supportedType:'multiple_choice' as const,framework:'vanilla' as const,entryFile:'main.js'};
+      const html=build ? build({...project,...await prepareLocalEngineSource(project)},'test') : await buildPreparedRunnableApp(project);
+      const script=html.slice(html.lastIndexOf('<script>')+8,html.lastIndexOf('</script>'));
+      const root:any={draws:0,updates:0,replaceChildren(){}};
+      const elements:any[]=[];
+      function element(tag:string){
+        const node=Object.assign(new EventTarget(),{tag,open:false,setAttribute(){},append(){},classList:{add(){},remove(){}},
+          showModal(){this.open=true;},close(){this.open=false;node.dispatchEvent(new Event('close'));}});
+        elements.push(node);
+        return node;
+      }
+      const doc=Object.assign(new EventTarget(),{documentElement:element('html'),body:element('body'),createElement:element,
+        getElementById:(id:string)=>id==='game-root'?root:null});
+      const win:any=new EventTarget();
+      win.parent=build ? {postMessage:(d:any)=>{if(d.type.endsWith('_ERROR'))assert.fail(d.message);}} : win;
+      new Function('window','document',script)(win,doc);
+      function send(fields:object){
+        win.dispatchEvent(Object.assign(new Event('message'),{source:win.parent,data:{token:'test',version,...fields}}));
+      }
+      if (build) send({type:'STUDYVERSE_'+name.toUpperCase()+'_STATE',state:{version,revision:1,worldRevision:1}});
+      let time=1;
+      function step(active:boolean){
+        const {updates,draws}=root;
+        for(let i=0;i<12;i++)root.app.tick(time+=1000/60);
+        assert.deepEqual([root.paused(),root.updates-updates,root.draws-draws],active?[false,12,12]:[true,0,0],name);
+      }
+      const pause=(paused:boolean)=>{
+        if(build) send({type:'STUDYVERSE_GAME_MENU',paused});
+        else if(paused)elements.find(e=>e.id==='sv-standard-menu-open').onclick();
+        else elements.find(e=>e.tag==='dialog').close(); // Escape
+      };
+      if(build) send({type:'STUDYVERSE_GAME_MENU',paused:true,token:'wrong'});
+      step(true);
+      pause(true);step(false);
+      pause(false);step(true);
+      root.loop.pause();
+      pause(true);pause(false);step(false);
+      root.loop.resume();step(true);
+      win.dispatchEvent(new Event('pagehide'));
+      assert.ok(!root.app.graphicsDevice);
     }
   });
 
