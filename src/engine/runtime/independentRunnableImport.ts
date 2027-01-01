@@ -1,4 +1,4 @@
-import { MAX_RUNNABLE_APP_BYTES } from '../runnableAppBuilder';
+import { fitsRunnableAppBudget, MAX_RUNNABLE_APP_BYTES } from '../runnableAppBuilder';
 import {isStandaloneGuestDocument} from './universal/sandboxBootstrap';
 import { isIndependentFrameworkSupported } from './independentFrameworkPolicy';
 import { validateIndependentSupportedTypes } from './independentAuthoring';
@@ -82,8 +82,7 @@ export function parseIndependentRunnableApp(raw: string) {
   if (
     typeof raw !== 'string' ||
     !raw.trim() ||
-    raw.length > MAX_RUNNABLE_APP_BYTES ||
-    new TextEncoder().encode(raw).byteLength > MAX_RUNNABLE_APP_BYTES
+    !fitsRunnableAppBudget(raw)
   ) {
     throw Error('Independent runnable exceeds the 14 MiB HTML limit or is empty.');
   }

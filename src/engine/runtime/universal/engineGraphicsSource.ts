@@ -115,6 +115,7 @@ export function engineGraphicsSource(motion:boolean) {
   }
   function engineBinding(engine) {
     var stopped = false, previous = null, lastReport = 0;
+    let previousTick=null, fastestTick=0, lastTick=0;
     let history=null, pausedSample=null, sampleLoops=false, reportLoops=false, gateLoops=false;
     var teardown = [];
     const loops=new Set();
@@ -201,10 +202,11 @@ export function engineGraphicsSource(motion:boolean) {
         binding.syncPresentation();
       },
       get lastDraw(){return pausedSample?.at ?? (binding.frames ? previous : null);},
-      collect:false, adapting:false, syncLoop, syncSampling, idle:false, onDemand:false, time:0, due:true, missed:0, longFrames:0, frames:null,
+      tickMs:0, collect:false, adapting:false, syncLoop, syncSampling, idle:false, onDemand:false, time:0, due:true, missed:0, longFrames:0, frames:null,
       reset:function(){
         syncSampling();
-        binding.frames?.reset();previous=null;
+        binding.frames?.reset();
+        binding.interruptPresentation();
         binding.syncPresentation();
         binding.missed=binding.longFrames=0;
         binding.native?.reset();
@@ -223,17 +225,29 @@ export function engineGraphicsSource(motion:boolean) {
         loops.clear();
         while (teardown.length) {try {teardown.pop()(destroying);} catch (_e) {}}
       },
-      interruptPresentation(){previous=null;},
-      frame:function(intentional,now){
-        if (stopped || pageHidden || hostPaused) {previous=null;return;}
+      interruptPresentation(){
+        previous=previousTick=null;
+        fastestTick=0;
+        lastTick=0;
+      },
+      frame:function(intentional,now,tickTime){
+        if (stopped || pageHidden || hostPaused) {binding.interruptPresentation();return;}
         if (previous===null) {
           binding.frames?.reset();
           previous=lastReport=now;
+          previousTick=tickTime;
+          lastTick=binding.tickMs;
           return;
         }
         const dt=now-previous;
         if (dt<2) return;
         previous=now;
+        // Compare the native start times of drawn frames. This includes
+        // capped ticks and excludes variation in the work before frameend.
+        // Uncapped, quiet apps need no frameupdate listener.
+        const elapsed=tickTime!==null && previousTick!==null ? tickTime-previousTick : engine.stats?.frameTime;
+        const interval=elapsed>0 ? elapsed : dt;
+        previousTick=tickTime;
         if (binding.collect) {
           // Defer allocation until an interval is actually consumed. Reuse
           // the buffer after pauses without retaining old measurements.
@@ -244,13 +258,22 @@ export function engineGraphicsSource(motion:boolean) {
           }
           history.add(dt);
           if (!intentional) {
-            const budget=frameBudget();
+            // Require a pair of fast ticks to establish a faster display.
+            // A single short tick after startup or a stall is unreliable.
+            const step=binding.tickMs>0 ? binding.tickMs : interval;
+            if (lastTick>0 && lastTick<34 && step<34)
+              fastestTick=Math.min(fastestTick || Infinity,Math.max(lastTick,step));
+            lastTick=step;
+            const native=fastestTick || (step<34 ? step : 0);
+            const budget=Math.max(frameBudget(),native);
             if (dt>Math.max(34,budget*1.5)) binding.longFrames++;
-            if (dt>budget*1.5+1) binding.missed+=Math.max(1,Math.round(dt/budget)-1);
+            // A fractional cap can legitimately span two regular ticks.
+            if (interval>budget*1.5+1 && step>native*1.5+1)
+              binding.missed+=Math.max(1,Math.round(interval/budget)-1);
           }
           if (reporting) report(now);
         }
-        if (!intentional && binding.adapting) samplePresentation(binding,dt,now);
+        if (!intentional && binding.adapting) samplePresentation(binding,interval,now);
       }
     };
     function destroyed(){binding.dispose(true);}
@@ -379,6 +402,7 @@ export function engineGraphicsSource(motion:boolean) {
       if (pendingRedraw && binding.due) requestDraw();
       if (!binding.collect) return;
       binding.ticked=true;
+      binding.tickMs=ms;
       binding.time=tickTime;
       // A skipped tick must not erase the last rendered draw count.
       if (presented) binding.drawCalls=app.stats?.drawCallCount;
@@ -461,7 +485,7 @@ export function engineGraphicsSource(motion:boolean) {
       }
       if (drew) {
         binding.native.checkMemory(now);
-        binding.frame(intentional,now);
+        binding.frame(intentional,now,frameEvent ? tickTime : null);
         intentional=false;
       } else if (binding.due && !intentional) {
         intentional=true;

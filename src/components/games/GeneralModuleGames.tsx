@@ -40,7 +40,6 @@ import { useSandboxedGameRuntime } from './useSandboxedGameRuntime';
 import {
   moduleEngineRequirements,
   loadRequiredProjectBundles,
-  LOCAL_ENGINE_LABELS,
   type LocalEngineBundles,
 } from '../../engine/runtime/localEngineProject';
 import type { PackageBundleId } from '../../engine/runtime/localPackageBundles';
@@ -320,7 +319,7 @@ export function CustomIdeGameRunner(props: CustomIdeGameRunnerProps) {
   // Reuse the verified graph across equal source snapshots, including
   // projects too large for the shared compiler cache.
   const previous=useRef<LocalEngineBundles['analysis']>(undefined);
-  const {requiredBundleIds, engine, analysis} = useMemo(
+  const {requiredBundleIds, analysis} = useMemo(
     () => moduleEngineRequirements(module,previous.current,props.assetSource?.list()),
     [
       props.assetSource,
@@ -339,14 +338,12 @@ export function CustomIdeGameRunner(props: CustomIdeGameRunnerProps) {
   if (module.portable_package !== undefined && props.nativeWebGlPreview === undefined) {
     return <PortableModuleRunner key={module.id} {...props} />;
   }
-  const bundleKey = requiredBundleIds.join('+');
-  return requiredBundleIds.length > 0 || engine ? (
+  return requiredBundleIds.length > 0 ? (
     <LocalPackageRunner
-      key={`${bundleKey}_${engine ?? ''}`}
+      key={requiredBundleIds.join('+')}
       {...props}
       analysis={analysis}
       bundleIds={requiredBundleIds}
-      engineLabel={engine ? LOCAL_ENGINE_LABELS[engine] : requiredBundleIds.join(', ')}
     />
   ) : (
     <HtmlIdeGameRunner {...props} analysis={analysis} />
@@ -355,14 +352,14 @@ export function CustomIdeGameRunner(props: CustomIdeGameRunnerProps) {
 
 function LocalPackageRunner({
   bundleIds,
-  engineLabel,
   ...props
-}: CustomIdeGameRunnerProps & Pick<LocalEngineBundles,'analysis'> & { bundleIds: readonly PackageBundleId[]; engineLabel: string }) {
+}: CustomIdeGameRunnerProps & Pick<LocalEngineBundles,'analysis'> & { bundleIds: readonly PackageBundleId[] }) {
   const [bundles, setBundles] = useState<LocalEngineBundles>();
   const [error, setError] = useState('');
   const callbacks = useRef(props);
   callbacks.current = props;
   const bundleKey = bundleIds.join('+');
+  const engineLabel = bundleIds.includes('playcanvas') ? 'PlayCanvas' : bundleIds.join(', ');
 
   useEffect(() => {
     let active = true;

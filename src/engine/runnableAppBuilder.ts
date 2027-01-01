@@ -21,11 +21,15 @@ import type { PackageBundleId } from './runtime/localPackageBundles';
 import { buildSandboxCspPolicy, type SandboxCspOptions } from './runtime/sandboxPolicy';
 import { buildGuestAssetRuntimeScript } from './runtime/assets/guestAssetRuntime';
 import type { AssetDescriptorEntry } from './runtime/assets/scopedAssetBroker';
-import { buildGuestCleanupHostScript, PLAYCANVAS_HEADER } from './runtime/universal/sandboxBootstrap';
+import { buildGuestCleanupHostScript, fitsUtf8Budget, PLAYCANVAS_HEADER } from './runtime/universal/sandboxBootstrap';
 import {STANDARD_STANDALONE_CSS,STANDARD_STANDALONE_SETUP} from './runtime/standardStandalonePresentation';
 import { RunnableAppManifestSchema } from './schemas';
 
 export const MAX_RUNNABLE_APP_BYTES = 14 * 1024 * 1024;
+
+export function fitsRunnableAppBudget(html: string): boolean {
+  return fitsUtf8Budget(html, MAX_RUNNABLE_APP_BYTES);
+}
 
 export const MANIFEST_START_MARKER = STANDARD_MANIFEST_START_MARKER;
 export const MANIFEST_END_MARKER = STANDARD_MANIFEST_END_MARKER;
@@ -206,30 +210,11 @@ ${configBlock}
     }
   }
 
-  function __formatArg(arg) {
-    if (typeof arg === 'string') return arg;
-    if (arg instanceof Error) return arg.message || String(arg);
-    try { return JSON.stringify(arg); } catch (_e) { return String(arg); }
-  }
-
-  ['log', 'info', 'warn', 'error'].forEach(function(level) {
-    var orig = console[level];
-    console[level] = function() {
-      var args = Array.prototype.slice.call(arguments);
-      if (orig) orig.apply(console, args);
-      if (window.parent && window.parent !== window) {
-        window.parent.postMessage({
-          type: 'STUDYVERSE_CONSOLE',
-          token: __token,
-          level: level,
-          text: args.map(__formatArg).join(' ')
-        }, '*');
-      }
-    };
-  });
-
   window.addEventListener('error', function(ev) {
     __reportError(ev.error || ev.message || 'Runtime error in runnable app');
+  });
+  window.addEventListener('unhandledrejection', function(ev) {
+    __reportError(ev.reason || 'Unhandled promise rejection in runnable app');
   });
 
   var ctx = {
@@ -348,8 +333,7 @@ export function parseRunnableAppHtml(rawContent: string):
     return { ok: false, error: 'The selected file is empty.' };
   }
 
-  if (rawContent.length > MAX_RUNNABLE_APP_BYTES ||
-      new TextEncoder().encode(rawContent).byteLength > MAX_RUNNABLE_APP_BYTES) {
+  if (!fitsRunnableAppBudget(rawContent)) {
     return {
       ok: false,
       error: 'Runnable application file exceeds the 14 MB safety limit.',

@@ -24,7 +24,7 @@ import {
   type GameModuleRecord,
 } from '../../types/study';
 import type { LocalEngineBundle } from './localEngineBundle';
-import { fitsGuestDocumentBudget } from './universal/sandboxBootstrap';
+import { buildGuestConsoleCaptureScript, fitsGuestDocumentBudget, fitsUtf8Budget, safeJsonForInlineScript } from './universal/sandboxBootstrap';
 import type { PackageBundleId } from './localPackageBundles';
 import type { AssetDescriptorEntry } from './assets/scopedAssetBroker';
 import type { AdvisoryRuntimePolicy } from './universal/resourceBudget';
@@ -55,11 +55,19 @@ function insertAtDocumentHead(html: string, content: string): string {
   return html.slice(0, head[0].length) + content + html.slice(head[0].length);
 }
 
-export function injectViewportBridgeIntoHtml(html: string, token: string): string {
+export function injectViewportBridgeIntoHtml(html: string, token: string, captureConsole = false): string {
+  // Install the same preview bridge for source, runnable and sealed guests.
+  // Standalone exports and practice sessions keep the browser console intact.
+  const preview = captureConsole ? `
+    let disposed = false;
+    window.addEventListener('pagehide', ev => { if (!ev.persisted) disposed = true; });
+    function send(type, payload) { window.parent.postMessage({type, token, ...payload}, '*'); }
+    ${buildGuestConsoleCaptureScript('STUDYVERSE_CONSOLE')}
+  ` : '';
   const bridge =
     '<script>(function(){var token=' +
-    JSON.stringify(token).replace(/</g, '\\u003c') +
-    ';window.addEventListener("message",function(event){var d=event.data;if(event.source!==window.parent||!d||d.type!=="STUDYVERSE_VIEWPORT"||d.token!==token)return;for(var edge of ["top","right","bottom","left"]){var v=Number(d.safeArea&&d.safeArea[edge]);if(Number.isFinite(v)&&v>=0&&v<=160)document.documentElement.style.setProperty("--studyverse-safe-"+edge,v+"px");}});})();</script>';
+    safeJsonForInlineScript(token) + ';' + preview +
+    'window.addEventListener("message",function(event){var d=event.data;if(event.source!==window.parent||!d||d.type!=="STUDYVERSE_VIEWPORT"||d.token!==token)return;for(var edge of ["top","right","bottom","left"]){var v=Number(d.safeArea&&d.safeArea[edge]);if(Number.isFinite(v)&&v>=0&&v<=160)document.documentElement.style.setProperty("--studyverse-safe-"+edge,v+"px");}});})();</script>';
   return insertAtDocumentHead(html, bridge);
 }
 
@@ -68,9 +76,9 @@ export function applySandboxCsp(html: string, cspOptions?: SandboxCspOptions): s
   return insertAtDocumentHead(html, `<meta http-equiv="Content-Security-Policy" content="${policy}" />`);
 }
 
-function finalizeSandboxedHtmlDocument(html: string, token: string, cspOptions?: SandboxCspOptions): string {
+function finalizeSandboxedHtmlDocument(html: string, context: RuntimeContext, cspOptions?: SandboxCspOptions): string {
   // Inject viewport bridge first so CSP meta inserted right after <head> precedes all scripts.
-  return applySandboxCsp(injectViewportBridgeIntoHtml(html, token), cspOptions);
+  return applySandboxCsp(injectViewportBridgeIntoHtml(html, context.token, context.allowedCapabilities.has('console_log')), cspOptions);
 }
 
 export function createRuntimeToken(): string {
@@ -108,10 +116,10 @@ export function createRuntimeContext(options: CreateRuntimeContextOptions): Runt
 
   const capabilities = new Set<RuntimeCapability>([
     'submit_answer',
-    'console_log',
     'report_error',
     'viewport_sync',
   ]);
+  if (options.purpose === 'preview') capabilities.add('console_log');
   // Only live practice sessions with an explicit host fallback handler may exit back to Study Standard.
   if (options.purpose === 'practice' && options.allowExitToStandard) {
     capabilities.add('exit_to_standard');
@@ -222,7 +230,7 @@ export function prepareStandardStudyRuntime(
       // The validated package already carries the restrictive CSP. Reapply
       // the host policy before the viewport bridge; do not change guest logic.
       const prefix=guest.slice(0,2048);
-      const srcDoc=finalizeSandboxedHtmlDocument(guest,context.token,{allowWasm:prefix.includes('wasm-unsafe-eval'),allowWorkerBlob:prefix.includes('worker-src blob:')});
+      const srcDoc=finalizeSandboxedHtmlDocument(guest,context,{allowWasm:prefix.includes('wasm-unsafe-eval'),allowWorkerBlob:prefix.includes('worker-src blob:')});
       return {ok:true,prepared:{transport:'compiled_html',context,framework:'vanilla',srcDoc}};
     }catch(error){return {ok:false,code:'invalid_compiled_app',error:error instanceof Error?error.message:'Invalid prepared package.'};}
   }
@@ -232,8 +240,7 @@ export function prepareStandardStudyRuntime(
     if (
       typeof rawPackage !== 'string' ||
       rawPackage.trim().length === 0 ||
-      rawPackage.length > MAX_PORTABLE_GAME_BYTES ||
-      new TextEncoder().encode(rawPackage).byteLength > MAX_PORTABLE_GAME_BYTES
+      !fitsUtf8Budget(rawPackage, MAX_PORTABLE_GAME_BYTES)
     ) {
       return {
         ok: false,
@@ -316,7 +323,7 @@ export function prepareStandardStudyRuntime(
           framework: parsed.manifest.framework,
           srcDoc: finalizeSandboxedHtmlDocument(
             injected,
-            context.token,
+            context,
             compiledNeedsWasm || compiledNeedsWorker
               ? { allowWasm: compiledNeedsWasm, allowWorkerBlob: compiledNeedsWorker }
               : undefined
@@ -364,7 +371,7 @@ export function prepareStandardStudyRuntime(
     const allowWorkerBlob = built.requiresWorkerBlob;
     const cspOptions =
       allowWasm || allowWorkerBlob ? { allowWasm, allowWorkerBlob } : undefined;
-    const srcDoc = finalizeSandboxedHtmlDocument(rawHtml, context.token, cspOptions);
+    const srcDoc = finalizeSandboxedHtmlDocument(rawHtml, context, cspOptions);
     const playCanvas = options.packageBundles?.has('playcanvas') === true;
     if ((assetPreview || playCanvas) && !fitsGuestDocumentBudget(srcDoc, playCanvas)) {
       return {ok:false, code:'invalid_runtime_assets', error:playCanvas

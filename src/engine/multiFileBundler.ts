@@ -29,13 +29,8 @@ import { isKtx2Asset } from './runtime/assets/assetLayout';
 import { buildGuestAssetRuntimeScript, hasWasmAsset, needsAssetBytes, selectInlineAssets } from './runtime/assets/guestAssetRuntime';
 import type { AssetDescriptorEntry } from './runtime/assets/scopedAssetBroker';
 import {
-  resolvePackageSpecifier,
-} from './runtime/universal/packageRegistry';
-import {
   resolveModuleGraph,
   compiledSource,
-  resolveSafeRelativeModulePath,
-  transformUniversalModuleSource,
   type PackageDependencyLock,
   type ResolvedModuleGraph,
 } from './runtime/universal/moduleGraphResolver';
@@ -87,244 +82,18 @@ export function isScriptFile(filePath: string): boolean {
 
 export function isEntryFile(path: string): boolean { return isScriptFile(path) || getFileLanguage(path)==='html'; }
 
-export function resolveModulePath(
-  fromPath: string,
-  specifier: string,
-  availablePaths: Set<string>,
-  allowBundledPackages = true
-): string | null {
-  const trimmed = specifier.trim();
-  const pkgRes = resolvePackageSpecifier(trimmed, {
-    allowBundledPackages,
-    isHtmlEntry: false,
-  });
-  if (pkgRes.ok && pkgRes.builtinId) {
-    return pkgRes.builtinId;
-  }
-
-  const localRes = resolveSafeRelativeModulePath(fromPath, trimmed, availablePaths);
-  return localRes.ok ? localRes.resolvedPath : null;
+function compiledScript(graph: ResolvedModuleGraph, path: string, opaque = false): string {
+  const code = compiledSource(graph, path, opaque);
+  if (code === undefined) throw new Error('Only Vanilla JavaScript modules can run as scripts.');
+  return code;
 }
-
-interface ParsedImport {
-  specifier: string;
-  bindingsCode: string;
-  resolvedPath: string | null;
-  line: number;
-}
-
-function getLineNumberAt(source: string, index: number): number {
-  let line = 1;
-  for (let i = 0; i < index && i < source.length; i++) {
-    if (source[i] === '\n') line++;
-  }
-  return line;
-}
-
-function skipCommentOrString(source: string, i: number): number {
-  const ch = source[i];
-  if (ch === '/' && source[i + 1] === '/') {
-    let j = i + 2;
-    while (j < source.length && source[j] !== '\n') j++;
-    return j;
-  }
-  if (ch === '/' && source[i + 1] === '*') {
-    let j = i + 2;
-    while (j < source.length && !(source[j] === '*' && source[j + 1] === '/')) j++;
-    return Math.min(source.length, j + 2);
-  }
-  if (ch === "'" || ch === '"' || ch === '`') {
-    const quote = ch;
-    let j = i + 1;
-    while (j < source.length) {
-      if (source[j] === '\\') {
-        j += 2;
-        continue;
-      }
-      if (quote === '`' && source[j] === '$' && source[j + 1] === '{') {
-        let depth = 1;
-        j += 2;
-        while (j < source.length && depth > 0) {
-          if (source[j] === "'" || source[j] === '"' || source[j] === '`') {
-            j = skipCommentOrString(source, j);
-            continue;
-          }
-          if (source[j] === '{') depth++;
-          else if (source[j] === '}') depth--;
-          j++;
-        }
-        continue;
-      }
-      if (source[j] === quote) return j + 1;
-      j++;
-    }
-    return source.length;
-  }
-  return i;
-}
-
-function parseImportClause(clause: string, varRef: string): string {
-  const trimmed = clause.trim();
-  if (!trimmed) return '';
-
-  // * as ns
-  if (trimmed.startsWith('*')) {
-    const nsMatch = trimmed.match(/^\*\s+as\s+([A-Za-z_$][A-Za-z0-9_$]*)$/);
-    if (nsMatch) {
-      return `var ${nsMatch[1]} = ${varRef};`;
-    }
-  }
-
-  // Default, { named } or Default, * as ns or { named } or Default
-  let defaultName = '';
-  let remainder = trimmed;
-
-  if (!trimmed.startsWith('{')) {
-    const commaIdx = trimmed.indexOf(',');
-    if (commaIdx === -1) {
-      defaultName = trimmed;
-      remainder = '';
-    } else {
-      defaultName = trimmed.slice(0, commaIdx).trim();
-      remainder = trimmed.slice(commaIdx + 1).trim();
-    }
-  }
-
-  const lines: string[] = [];
-  if (defaultName && /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(defaultName)) {
-    lines.push(
-      `var ${defaultName} = (${varRef} && ${varRef}.__esModule) ? ${varRef}.default : ${varRef};`
-    );
-  }
-
-  if (remainder.startsWith('*')) {
-    const nsMatch = remainder.match(/^\*\s+as\s+([A-Za-z_$][A-Za-z0-9_$]*)$/);
-    if (nsMatch) {
-      lines.push(`var ${nsMatch[1]} = ${varRef};`);
-    }
-  } else if (remainder.startsWith('{') && remainder.endsWith('}')) {
-    const inner = remainder.slice(1, -1).trim();
-    if (inner) {
-      const specs = inner
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
-      for (const spec of specs) {
-        const asMatch = spec.match(
-          /^([A-Za-z_$][A-Za-z0-9_$]*)\s+as\s+([A-Za-z_$][A-Za-z0-9_$]*)$/
-        );
-        if (asMatch) {
-          lines.push(`var ${asMatch[2]} = ${varRef}.${asMatch[1]};`);
-        } else if (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(spec)) {
-          lines.push(`var ${spec} = ${varRef}.${spec};`);
-        }
-      }
-    }
-  }
-
-  return lines.join(' ');
-}
-
-function readStatementEnd(source: string, start: number): number {
-  let i = start;
-  let braceDepth = 0;
-  let parenDepth = 0;
-  while (i < source.length) {
-    const ch = source[i];
-    if (
-      ch === "'" ||
-      ch === '"' ||
-      ch === '`' ||
-      (ch === '/' && (source[i + 1] === '/' || source[i + 1] === '*'))
-    ) {
-      i = skipCommentOrString(source, i);
-      continue;
-    }
-    if (ch === '{') braceDepth++;
-    else if (ch === '}') braceDepth = Math.max(0, braceDepth - 1);
-    else if (ch === '(') parenDepth++;
-    else if (ch === ')') parenDepth = Math.max(0, parenDepth - 1);
-    else if (ch === ';' && braceDepth === 0 && parenDepth === 0) {
-      return i + 1;
-    } else if (ch === '\n' && braceDepth === 0 && parenDepth === 0) {
-      const slice = source.slice(start, i).trim();
-      if (slice.endsWith(';') || /['"`]$/.test(slice)) {
-        return i + 1;
-      }
-    }
-    i++;
-  }
-  return source.length;
-}
-
-export interface TransformedModuleResult {
-  code: string;
-  imports: ParsedImport[];
-  unresolvedImports: Array<{ specifier: string; line: number; message?: string }>;
-}
-
-export function transformModuleImportsAndExports(
-  source: string,
-  filePath: string,
-  availablePaths: Set<string>,
-  idMap?: Map<string, string>,
-  isHtmlEntry = false,
-  allowBundledPackages = true
-): TransformedModuleResult {
-  const result = transformUniversalModuleSource(
-    source,
-    filePath,
-    {
-      availablePaths,
-      allowBundledPackages,
-      isHtmlEntry,
-    },
-    idMap
-  );
-  const unresolvedMap = new Map<string, { specifier: string; line: number; message?: string }>();
-  for (const imp of result.imports) {
-    if (!imp.resolvedPath) {
-      unresolvedMap.set(`${imp.line}:${imp.specifier}`, {
-        specifier: imp.specifier,
-        line: imp.line,
-        message: imp.errorMessage,
-      });
-    }
-  }
-  for (const diag of result.diagnostics) {
-    if (!diag.line) continue;
-    const key = `${diag.line}:${diag.message}`;
-    if (!Array.from(unresolvedMap.values()).some((u) => u.line === diag.line)) {
-      unresolvedMap.set(key, {
-        specifier: '',
-        line: diag.line,
-        message: diag.message,
-      });
-    }
-  }
-  return {
-    code: result.code,
-    imports: result.imports.map((imp) => ({
-      specifier: imp.specifier,
-      bindingsCode: '',
-      resolvedPath: imp.resolvedPath,
-      line: imp.line,
-    })),
-    unresolvedImports: Array.from(unresolvedMap.values()),
-  };
-}
-
-/* -------------------------------------------------------------------------- */
-/* STATIC DIAGNOSTICS / PROBLEMS CHECKER                                      */
-/* -------------------------------------------------------------------------- */
 
 const checkedScripts = new WeakMap<ResolvedModuleGraph, Set<string>>();
-function validateSyntax(graph: ResolvedModuleGraph, path: string, source: string, paths: Set<string>, html: boolean, packages: boolean) {
+function validateSyntax(graph: ResolvedModuleGraph, path: string) {
   let checked = checkedScripts.get(graph);
   if (!checked) checkedScripts.set(graph, checked = new Set());
   if (checked.has(path)) return;
-  const code = compiledSource(graph, path) ??
-    transformModuleImportsAndExports(source,path,paths,undefined,html,packages && !html).code;
+  const code = compiledScript(graph, path);
   new Function('module', 'exports', '__require', code);
   checked.add(path);
 }
@@ -441,7 +210,7 @@ export function validateProjectFiles(
     }
 
     try {
-      validateSyntax(graph, path, file.content, availablePaths, isHtmlEntry, allowBundledPackages);
+      validateSyntax(graph, path);
     } catch (err) {
       diagnostics.push({
         filePath: path,
@@ -561,7 +330,6 @@ export function compileMultiFileRuntime(opts: {
     throw new Error('JSX files (.jsx) are not supported. Only Vanilla JS (.js) modules are supported.');
   }
 
-  const availablePaths = new Set(project.files.map((f) => f.path));
   const idMap = new Map<string, string>();
   project.files.forEach((f, idx) => {
     idMap.set(f.path, opaqueModuleIds ? `m${idx}` : f.path);
@@ -644,14 +412,7 @@ export function compileMultiFileRuntime(opts: {
       continue;
     }
 
-    const code = compiledSource(resolvedGraph,file.path,opaqueModuleIds) ?? transformModuleImportsAndExports(
-      file.content,
-      file.path,
-      availablePaths,
-      opaqueModuleIds ? idMap : undefined,
-      htmlEntry,
-      true
-    ).code;
+    const code = compiledScript(resolvedGraph, file.path, opaqueModuleIds);
     const entryAutoExport =
       file.path === project.entryFile
         ? `\nif (!exports.default && !exports.renderGame && typeof renderGame === 'function') exports.renderGame = renderGame;`
@@ -797,30 +558,6 @@ ${cssTags.join('\n')}
     var msg = err && err.message ? err.message : String(err);
     window.parent.postMessage({ type: 'STUDYVERSE_ERROR', token: __token, message: msg }, '*');
   }
-
-  function __formatArg(arg) {
-    if (typeof arg === 'string') return arg;
-    if (arg instanceof Error) return arg.message || String(arg);
-    try { return JSON.stringify(arg); } catch (_e) { return String(arg); }
-  }
-
-  var __consoleCount = 0;
-  ['log', 'info', 'warn', 'error'].forEach(function(level) {
-    var orig = console[level];
-    console[level] = function() {
-      var args = Array.prototype.slice.call(arguments);
-      if (orig) orig.apply(console, args);
-      if (__consoleCount < 200) {
-        __consoleCount++;
-        window.parent.postMessage({
-          type: 'STUDYVERSE_CONSOLE',
-          token: __token,
-          level: level,
-          text: args.map(__formatArg).join(' ').slice(0, 2000)
-        }, '*');
-      }
-    };
-  });
 
   window.addEventListener('error', function(ev) {
     __reportError(ev.error || ev.message || 'Runtime error in custom module');

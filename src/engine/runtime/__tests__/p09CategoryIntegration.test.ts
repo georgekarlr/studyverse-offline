@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { prepareStandardStudyRuntime } from '../prepareRuntime';
-import { createRuntimeMessageSession } from '../runtimeMessageGate';
+import { createRuntimeMessageSession, MAX_RUNTIME_CONSOLE_MESSAGES, MAX_RUNTIME_CONSOLE_TEXT_LENGTH } from '../runtimeMessageGate';
+import { buildRunnableAppHtml, fitsRunnableAppBudget, MAX_RUNNABLE_APP_BYTES } from '../../runnableAppBuilder';
 import { mountPreparedSessionSandbox } from '../preparedSessionSandbox';
 import { instantiateSessionGuest, SESSION_GUEST_TOKEN_SLOT } from '../sessionRunnableContract';
 import { buildSessionSandboxDocument } from '../sessionSandboxDocument';
@@ -29,7 +30,7 @@ import { prepareNativeWebGlPreviewAssets, prepareSavedNativeWebGlAssets } from '
 import { buildAssetRunnableAppHtml, validateRunnableTextureApp } from '../../runnableTextureApp';
 import { LOCAL_PLAYCANVAS_PATH } from '../localPackageBundles';
 import { createMemoryAssetByteSource } from '../assets/scopedAssetBroker';
-import { acceptsAssetBytes, isStandaloneGuestDocument, SANDBOX_DOCUMENT_PREFIX } from '../universal/sandboxBootstrap';
+import { acceptsAssetBytes, fitsGuestDocumentBudget, isStandaloneGuestDocument, SANDBOX_DOCUMENT_PREFIX } from '../universal/sandboxBootstrap';
 
 function makeStudyQueue(): StudyQueueItem[] {
   return [
@@ -89,6 +90,79 @@ function makeStudyQueue(): StudyQueueItem[] {
     },
   ];
 }
+
+test('Plain and packaged guest limits count UTF-8 boundaries, pairs and malformed surrogates',()=>{
+  const mixed='a\u007f\u0080\u07ff\u0800\uffff\ud83c\udfae\ud800x\udfff';
+  const pairOnEdge='x'.repeat(65535)+'🎮'+mixed;
+  const bytes=new TextEncoder().encode(pairOnEdge).length;
+  for (const [limit,fits] of [
+    [2*1024*1024,(s:string)=>fitsGuestDocumentBudget(s,false)],
+    [12*1024*1024,(s:string)=>fitsGuestDocumentBudget(s,true)],
+    [MAX_RUNNABLE_APP_BYTES,fitsRunnableAppBudget],
+  ] as const) {
+    const exact=pairOnEdge+'a'.repeat(limit-bytes);
+    assert.ok(fits(exact));
+    assert.ok(!fits(exact+'b'));
+    assert.ok(!fits('x'.repeat(limit+1)));
+    const maxTriples='\u0800'.repeat(Math.floor(limit/3));
+    assert.ok(fits(maxTriples));
+    assert.ok(!fits(maxTriples+'\u0800'));
+  }
+});
+
+test('Standard Study captures bounded console output only in Live Test, independently of runtime errors',()=>{
+  const source:GameModuleRecord={
+    id:'standard-test',name:'Standard',bundle_name:null,description:'',game_type:'standard_study',
+    framework:'vanilla',supported_types:['multiple_choice'],source_code:'export function renderGame() {}',
+    installed:true,is_builtin:false,created_at:'',updated_at:'',
+  };
+  const compiled_html=buildRunnableAppHtml({name:source.name,framework:source.framework,
+    sourceCode:source.source_code,supportedType:'multiple_choice'});
+  assert.doesNotMatch(compiled_html,/STUDYVERSE_CONSOLE|console\[level\]/);
+  const item=makeStudyQueue()[0].item.data;
+  for (const module of [source,{...source,is_compiled_app:true,compiled_html}]) {
+    for (const purpose of ['practice','preview'] as const) {
+      const token='live-test';
+      const result=prepareStandardStudyRuntime({module,item,purpose,token});
+      assert.ok(result.ok && result.prepared.transport!=='portable_package');
+      const {srcDoc,context}=result.prepared;
+      const preview=purpose==='preview';
+      assert.equal(context.allowedCapabilities.has('console_log'),preview);
+      if (module===source) assert.equal(acceptsAssetBytes(srcDoc),false);
+      const messages:{type:string;token:string;text:string;message:string}[]=[];
+      const listeners=new Map<string,(event:unknown)=>void>();
+      const win={parent:{postMessage:(data:typeof messages[number])=>messages.push(data)},
+        addEventListener:(event:string,callback:(event:unknown)=>void)=>listeners.set(event,callback)};
+      const doc={getElementById:(id:string)=>id==='studyverse-runtime-config' ? {textContent:JSON.stringify({token})}
+        : id==='game-root' ? {} : null};
+      let calls=0;
+      const log=(..._args:unknown[])=>{calls++;};
+      const guestConsole={log,info:log,warn:log,error:log};
+      for (const [,body] of srcDoc.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
+        new Function('window','document','console',body)(win,doc,guestConsole);
+      }
+      assert.equal(guestConsole.log===log,!preview);
+      guestConsole.log(new Uint8Array(65536),{toJSON(){assert.fail('serialized a game object');}});
+      for (let i=0;i<220;i++) guestConsole.warn('x'.repeat(3000));
+      assert.equal(calls,221);
+      assert.equal(messages.length,preview ? MAX_RUNTIME_CONSOLE_MESSAGES : 0);
+      if (preview) {
+        assert.equal(messages[0].text,'[object] [object]');
+        assert.equal(messages[1].text.length,MAX_RUNTIME_CONSOLE_TEXT_LENGTH);
+        assert.ok(messages.every(m=>m.type==='STUDYVERSE_CONSOLE' && m.token===token));
+      } else {
+        const session=createRuntimeMessageSession({context,item,initialPhase:'active'});
+        const decision=session.handleMessage({source:win,expectedSource:win,origin:'null',
+          data:{type:'STUDYVERSE_CONSOLE',token,text:'ignored'}});
+        assert.deepEqual(decision,{accepted:false,reason:'capability_denied'});
+      }
+      listeners.get('error')!({message:'draw failed'});
+      listeners.get('unhandledrejection')!({reason:Error('load failed')});
+      assert.deepEqual(messages.slice(-2).map(m=>[m.type,m.message]),[
+        ['STUDYVERSE_ERROR','draw failed'],['STUDYVERSE_ERROR','load failed']]);
+    }
+  }
+});
 
 test('P09.01: Standard Study uses shared SDK, scoped assets, CSP, unhandledrejection capture, and validates single-item grading', () => {
   const stdModule: GameModuleRecord = {

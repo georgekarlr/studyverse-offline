@@ -1,5 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { GameModuleLibrary } from '../../../components/ide/GameModuleLibrary';
 import { createPackageDependencyLock, resolveModuleGraph, transformUniversalModuleSource } from '../universal/moduleGraphResolver';
 import { LOCAL_PLAYCANVAS_VERSION } from '../localPackageBundles';
 import { gzipSync } from 'node:zlib';
@@ -14,13 +17,28 @@ import {
   verifyProjectDependencyLock,
 } from '../../sharedIdeTransfers';
 import { STANDARD_STUDY_IDE_POLICY, SESSION_STUDY_IDE_POLICY } from '../../gameIdePolicy';
-import { ACTIVE_STUDY_ITEM_TYPES } from '../../../types/study';
+import { ACTIVE_STUDY_ITEM_TYPES, type GameModuleRecord } from '../../../types/study';
 import { parseSidebarPreference, toggleSidebarVisibility } from '../../../components/ui/navigationState';
 import { adventureGameLaunchEligibility } from '../adventureEligibility';
 import { independentGameLaunchEligibility } from '../independentEligibility';
 import { MemoryPersistenceBackend, OfflineSqliteDatabase } from '../../../persistence/sqliteDatabase';
 import { MemoryContentObjectBackend } from '../../../persistence/projectContent/contentStore';
 import { StudyRepository } from '../../../persistence/repository';
+
+test('Local library cards render without reading or compiling game source',()=>{
+  const module:GameModuleRecord={
+    id:'local-game',name:'Skyline',description:'',game_type:'standard_study',framework:'vanilla',
+    installed:true,is_builtin:false,supported_types:['flashcard'],bundle_name:null,created_at:'',updated_at:'',
+    entry_file:'main.js',files:[{path:'main.js',get content():string {throw Error('Read a project file');}}],
+    get source_code():string {throw Error('Read game source');},
+  };
+  const noop=()=>{};
+  const cards=renderToStaticMarkup(createElement(GameModuleLibrary,{
+    policy:STANDARD_STUDY_IDE_POLICY,modules:[module],customModulesCount:1,
+    onToggleInstall:noop,onEditInIde:noop,onRequestDelete:noop,onStartNewGame:noop,
+  }));
+  assert.match(cards,/Skyline/);
+});
 
 const MINIMAL_PNG = new Uint8Array([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,

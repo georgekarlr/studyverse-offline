@@ -13,14 +13,37 @@ export const PLAYCANVAS_HEADER = '\n<meta name="studyverse-engine" content="play
 // document can decline delivery, never enable a source or grant permissions.
 export const METADATA_ONLY_HEADER='\n<meta name="studyverse-assets" content="metadata">';
 export function acceptsAssetBytes(html:string):boolean {
-  const head=html.slice(0,2048);
+  // Standard Live Test also injects a bounded console bridge before the marker.
+  const head=html.slice(0,4096);
   const charset=head.indexOf('<meta charset=');
   return charset<0 || !head.endsWith(METADATA_ONLY_HEADER+'\n',charset);
 }
 
 export function fitsGuestDocumentBudget(html: string, packaged: boolean): boolean {
-  const limit = packaged ? MAX_PACKAGED_RUNTIME_DOCUMENT_BYTES : MAX_PLAIN_DOCUMENT_BYTES;
-  return html.length <= limit && new TextEncoder().encode(html).byteLength <= limit;
+  return fitsUtf8Budget(html, packaged ? MAX_PACKAGED_RUNTIME_DOCUMENT_BYTES : MAX_PLAIN_DOCUMENT_BYTES);
+}
+
+export function fitsUtf8Budget(html: string, limit: number): boolean {
+  // Each UTF-16 unit needs between one and three UTF-8 bytes. Most
+  // documents fit even at the upper bound, including the engine itself.
+  if (html.length > limit) return false;
+  if (html.length * 3 <= limit) return true;
+  // Only borderline documents need an exact check. encodeInto consumes
+  // whole code points. One extra input unit keeps a pair at the boundary
+  // intact even if the output buffer fills in the middle of the string.
+  const encoder = new TextEncoder();
+  const buffer = new Uint8Array(64 * 1024);
+  let offset = 0, remaining = limit;
+  while (offset < html.length) {
+    const chunk = html.slice(offset, offset + buffer.length + 1);
+    const {read, written} = encoder.encodeInto(chunk, buffer);
+    offset += read;
+    remaining -= written;
+    const units = html.length - offset;
+    if (units > remaining) return false;
+    if (units * 3 <= remaining) return true;
+  }
+  return true;
 }
 
 // The fixed compiler header selects only a byte budget. Never execute the

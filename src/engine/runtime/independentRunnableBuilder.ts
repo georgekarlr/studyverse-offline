@@ -1,7 +1,7 @@
 import {assertOrdinaryProjectIdentity} from '../../marketplace/moduleIdentity';
 import type {RunnableCodeOptimizer} from './runnableCodeOptimizer';
 import type { GameModuleRecord } from '../../types/study';
-import { MAX_RUNNABLE_APP_BYTES } from '../runnableAppBuilder';
+import { fitsRunnableAppBudget } from '../runnableAppBuilder';
 import { prepareLocalEngineSource } from './localEngineProject';
 import { createLocalEngineCapability } from './localEngineBundle';
 import { buildIndependentSandboxDocument } from './independentSandboxDocument';
@@ -100,7 +100,7 @@ export async function buildSavedIndependentRunnableApp(input: GameModuleRecord,c
     '</script><script>' +
     code +
     '\nStudyVerseIndependentStandalone.startStandaloneIndependent();</script></body></html>';
-  if (new TextEncoder().encode(raw).byteLength > MAX_RUNNABLE_APP_BYTES) {
+  if (!fitsRunnableAppBudget(raw)) {
     throw Error('Independent runnable exceeds the 14 MiB HTML limit. Export a .studyverse-package.zip package for larger projects.');
   }
   parseIndependentRunnableApp(raw);

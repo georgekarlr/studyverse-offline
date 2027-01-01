@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { compileMultiFileRuntime } from '../../multiFileBundler';
-import { getReadyRenderingEngines } from '../renderingEngines';
 import { offlinePackages } from '../../../pwa/offlineGamePackages';
 import { resolveModuleGraph } from '../universal/moduleGraphResolver';
 import { buildGuestModuleLoaderScript } from '../universal/sandboxBootstrap';
@@ -31,7 +30,9 @@ import type { GameModuleRecord } from '../../../types/study';
 test('P05: only PlayCanvas and the built-in study bridge are registered', () => {
   assert.deepEqual(listRegisteredPackages().map(p => p.name).sort(), ['playcanvas','studyverse/sdk']);
   assert.match(resolvePackageSpecifier('howler').reason ?? '', /loadSound/);
-  assert.deepEqual(getReadyRenderingEngines('vanilla').map(engine => engine.id), ['playcanvas']);
+  assert.deepEqual(resolvePackageSpecifier('playcanvas').requiredBundleIds, ['playcanvas']);
+  assert.equal(resolvePackageSpecifier('playcanvas', {isHtmlEntry:true}).ok, false);
+  assert.deepEqual(resolvePackageSpecifier('studyverse/sdk').requiredBundleIds, []);
   assert.deepEqual(offlinePackages.map(pkg => pkg.id), ['playcanvas','basis','ammo']);
   assert.equal(isSupportedBundleId('playcanvas'), true);
   assert.equal(resolvePackageSpecifier('playcanvas/unknown', {}).ok, false);

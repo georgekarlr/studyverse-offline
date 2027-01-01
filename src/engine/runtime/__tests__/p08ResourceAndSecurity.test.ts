@@ -288,7 +288,7 @@ test('P08.04 & P08.05: origin gate, console cap, worker termination, and broker 
   };
   const ctx = createRuntimeContext({
     integrationType: 'standard_study',
-    purpose: 'practice',
+    purpose: 'preview',
     moduleId: 'mod_sec',
     moduleName: 'Sec Mod',
     item,

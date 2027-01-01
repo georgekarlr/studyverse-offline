@@ -1,4 +1,4 @@
-import {MAX_RUNNABLE_APP_BYTES} from '../runnableAppBuilder';
+import {fitsRunnableAppBudget, MAX_RUNNABLE_APP_BYTES} from '../runnableAppBuilder';
 import {isStandaloneGuestDocument} from './universal/sandboxBootstrap';
 import {isAdventureFrameworkSupported} from './adventureFrameworkPolicy';
 import {validateAdventureSupportedTypes} from './adventureAuthoring';
@@ -22,7 +22,7 @@ function manifest(v:unknown):AdventureRunnableManifest{
   return {format:ADVENTURE_RUNNABLE_FORMAT,version:ADVENTURE_RUNNABLE_VERSION,game_type:'study_adventure',name:v.name,bundle_name:v.bundle_name,description:v.description,framework:v.framework,supported_types:validateAdventureSupportedTypes(v.supported_types),state_version:normalizeSaveStateVersion(v.state_version),built_at:v.built_at};
 }
 export function parseAdventureRunnableApp(raw:string){
-  if(typeof raw!=='string'||!raw.trim()||raw.length>MAX_RUNNABLE_APP_BYTES||new TextEncoder().encode(raw).byteLength>MAX_RUNNABLE_APP_BYTES)throw Error('Adventure runnable exceeds the 14 MiB HTML limit or is empty.');
+  if(typeof raw!=='string'||!raw.trim()||!fitsRunnableAppBudget(raw))throw Error('Adventure runnable exceeds the 14 MiB HTML limit or is empty.');
   const crossCategoryError=detectCrossCategoryRunnableMismatch(raw,'study_adventure');
   if(crossCategoryError)throw Error(crossCategoryError);
   const metadata=manifest(block(raw,ADVENTURE_MANIFEST_TAG)),config=block(raw,ADVENTURE_CONFIG_TAG);

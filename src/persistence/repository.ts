@@ -930,8 +930,8 @@ export class StudyRepository {
       case 'standard_study':
         break;
     }
-    const {engine:localEngine,requiredBundleIds,analysis}=moduleEngineRequirements(module);
-    if(installed&&(expected.assetRevision||expected.universalRevision||localEngine||requiredBundleIds.length>0)){
+    const {requiredBundleIds,analysis}=moduleEngineRequirements(module);
+    if(installed&&(expected.assetRevision||expected.universalRevision||requiredBundleIds.length>0)){
       // Verify exact saved bytes and source. Compilation uses synthetic public
       // samples; never execute guest code as part of installation.
       try{
@@ -2068,10 +2068,11 @@ export class StudyRepository {
     const bundleName=input.bundle_name?.trim()||null;
     const description=input.description.trim();
     const projectDescriptor={framework,files:normalized.files,entryFile:normalized.entry_file,sourceCode:normalized.source_code};
-    const {engine:localEngine,requiredBundleIds,graph}=inspectLocalProjectDependencies(projectDescriptor);
-    if((localEngine||requiredBundleIds.length>0)&&validateProjectFiles(framework,normalized.files,normalized.entry_file,true,graph).some(d=>d.severity==='error'))throw Error('Fix local packaged project errors before saving.');
+    const graph=inspectLocalProjectDependencies(projectDescriptor);
+    const packaged=graph.requiredBundleIds.length>0;
+    if(packaged&&validateProjectFiles(framework,normalized.files,normalized.entry_file,true,graph).some(d=>d.severity==='error'))throw Error('Fix local packaged project errors before saving.');
     const hasUniversalAssets=Boolean(universalInputs&&universalInputs.length>0);
-    const installed=!internalSession&&!internalAdventure&&!internalIndependent&&Boolean(input.installed)&&!localEngine&&requiredBundleIds.length===0&&!hasUniversalAssets;
+    const installed=!internalSession&&!internalAdventure&&!internalIndependent&&Boolean(input.installed)&&!packaged&&!hasUniversalAssets;
     if(!internalSession&&input.session_requirements!==undefined&&input.session_requirements!==null){
       throw new Error('Only Study Session game modules can declare session_requirements.');
     }

@@ -48,10 +48,6 @@ import {
   normalizeProjectFiles,
 } from '../../engine/multiFileBundler';
 import { MAX_PORTABLE_GAME_BYTES, PORTABLE_GAME_SUFFIX } from '../../engine/portableGamePackage';
-import {
-  localEngineForProject,
-  LOCAL_ENGINE_LABELS,
-} from '../../engine/runtime/localEngineProject';
 import { validateRunnableTextureApp } from '../../engine/runnableTextureApp';
 import { MAX_RUNNABLE_APP_BYTES, parseRunnableAppHtml } from '../../engine/runnableAppBuilder';
 import { readSessionRunnableFile } from '../../engine/runtime/sessionRunnableImport';
@@ -2220,8 +2216,8 @@ function SharedGameModulesIdeView({
     [files, entryFile]
   );
 
-  const localEngine = useMemo(
-    () => localEngineForProject({ framework, files, entryFile, sourceCode: entryContent }),
+  const usesPlayCanvas = useMemo(
+    () => inspectLocalProjectDependencies({ framework, files, entryFile, sourceCode: entryContent }).requiredBundleIds.includes('playcanvas'),
     [framework, files, entryFile, entryContent]
   );
 
@@ -2324,7 +2320,7 @@ function SharedGameModulesIdeView({
         framework,
         supported_types: typeCheck.supportedTypes,
         ...(parsedReqs ? { session_requirements: parsedReqs } : {}),
-        installed: hasUniversalDraft || hasLegacyDraft || localEngine ? false : installed,
+        installed: hasUniversalDraft || hasLegacyDraft || usesPlayCanvas ? false : installed,
         source_code: entryContent,
         files,
         entry_file: entryFile,
@@ -2382,7 +2378,7 @@ function SharedGameModulesIdeView({
         description,
         framework,
         supportedTypes: typeCheck.supportedTypes,
-        installed: hasUniversalDraft || hasLegacyDraft || localEngine ? false : installed,
+        installed: hasUniversalDraft || hasLegacyDraft || usesPlayCanvas ? false : installed,
         entryFile,
         files,
         entryContent,
@@ -2500,7 +2496,7 @@ function SharedGameModulesIdeView({
     draftTextures,
     universalDraftAssets,
     autoRunLive,
-    localEngine,
+    usesPlayCanvas,
   ]);
 
   const handleDeleteConfirm = async () => {
@@ -3655,7 +3651,7 @@ function SharedGameModulesIdeView({
                         />
                         <span className="min-w-0 font-medium text-slate-800 dark:text-slate-200">
                           {activeFrameworkInfo.name}
-                          {localEngine ? ' · ' + LOCAL_ENGINE_LABELS[localEngine] : ''}
+                          {usesPlayCanvas ? ' · PlayCanvas' : ''}
                         </span>
                       </span>
 

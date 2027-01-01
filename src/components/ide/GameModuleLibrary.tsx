@@ -7,7 +7,6 @@ import {marketplaceUiEnabled} from '../../marketplace/releasePolicy';
 const MarketplaceLibraryPanel=React.lazy(()=>import('./MarketplaceLibraryPanel').then(m=>({default:m.MarketplaceLibraryPanel})));
 import { EmptyState, secondary } from '../ui/WorkspaceUi';
 import { Search, SearchX, Code2, Download, FolderGit2, Gamepad2, PackageCheck, Plus, Trash2, Upload } from 'lucide-react';
-import {localEngineForModule,LOCAL_ENGINE_LABELS} from '../../engine/runtime/localEngineProject';
 import { OFFLINE_PACKAGE_EXTENSION } from '../../engine/runtime/offlinePackageArchive';
 import { getFrameworkInfo } from '../../engine/frameworkCompiler';
 import type { GameIdePolicy } from '../../engine/gameIdePolicy';
@@ -162,7 +161,6 @@ export function GameModuleLibrary({
       )}
       <div className="game-library-grid grid grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-4">
         {visibleModules.map((mod) => {
-          const engine=localEngineForModule(mod);
           const protectedAsset=protectedAssetIds?.has(mod.id)??false;
           const quotaAsset=quotaAssetIds?.has(mod.id)??false;
           const fileCount = mod.files?.length ?? 1;
@@ -188,7 +186,7 @@ export function GameModuleLibrary({
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
                   <span className="truncate tabular-nums">
-                    {mod.is_builtin ? 'Built-in' : getFrameworkInfo(mod.framework).name}{engine?' · '+LOCAL_ENGINE_LABELS[engine]:''}
+                    {mod.is_builtin ? 'Built-in' : getFrameworkInfo(mod.framework).name}
                     {!mod.is_builtin &&
                       (mod.is_compiled_app
                         ? mod.portable_package

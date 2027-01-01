@@ -1610,6 +1610,68 @@ test('A failed resize notification keeps the native app registered through pause
   assert.equal(device.hasEvent('resizecanvas'),false);
 });
 
+test('Native ticks distinguish a display limit from dropped draws and variable submission time',t=>{
+  for (const [fps,hz] of [['120',60],['90',60],['120',90],['60',72],['45',60]] as const) {
+    const {device,applyGraphics,runCleanups,sdk,create,stepRaf,mockWindow}=nativeAppTest();
+    t.after(runCleanups);
+    mockWindow.devicePixelRatio=1;
+    Object.assign(device.canvas,{width:800,height:600,clientWidth:800,clientHeight:600,style:{width:'100%',height:'100%'}});
+    const app=create({scene:'procedural'});
+    sdk.observeViewport(app,()=>{});
+    applyGraphics('auto',{fps},false,false,true);
+    app.start();
+    const loop=sdk.createLoop(()=>{});
+    loop.start(app);
+    loop.getStats();
+    let draws=0, work=0, time=1;
+    app.on('postrender',()=>{work=++draws%2 ? 1 : 3;stepRaf(work);});
+    function step(ms:number) {
+      stepRaf(ms-work);
+      work=0;
+      app.tick(time+=ms);
+    }
+    step(1000/hz);
+    step(9); // An unusually fast startup tick must not set a lasting baseline.
+    const initial=draws;
+    for (let i=0;i<hz*8;i++) step(1000/hz);
+    assert.ok(Math.abs(draws-initial-Math.min(hz,Number(fps))*8)<=1);
+    const stats=loop.getStats({percentiles:true});
+    assert.equal(stats.droppedFrames,0,fps);
+    assert.equal(device.canvas.width,800,fps);
+    assert.ok(stats.worstFrameIntervalMs>1000/hz+1,'presentation times include variable render work');
+    step(120);
+    assert.ok(loop.getStats().droppedFrames>0,'a genuine stall still counts');
+  }
+});
+
+test('Resolution and Game Mode recover after pressure clears below the requested FPS',t=>{
+  for (const [cause,hz] of [
+    ['memory',60],['slow',60],['gpu',60],['probe',60],['memory',108],['probe',108],
+  ] as const) {
+    const {app,sdk,device,profiler,applyGraphics,runCleanups}=performanceApp(
+      loadGuestSdkInMockEnv({telemetry:false,deviceMemory:8,hardwareConcurrency:8}));
+    t.after(runCleanups);
+    applyGraphics('auto',{fps:'120'},cause==='gpu',false,true);
+    const step=(seconds:number,pressure=false)=>{
+      const ms=pressure && cause==='slow' ? 45 : 1000/(pressure && cause==='probe' ? 60 : hz);
+      app.stats.vramTotalBytes=pressure && cause==='memory' ? 1024**3 : 0;
+      for (let i=0;i<seconds*1000/ms;i++) {
+        app.stats.gpuFrameTime=cause==='gpu' || (cause==='probe' && profiler.enabled) ? (pressure ? 14 : 2) : undefined;
+        app.step(ms);
+      }
+    };
+    step(6);
+    step(11,true);
+    assert.equal(device.maxPixelRatio,.6,cause);
+    assert.equal(sdk.getPerformanceProfile().tier,'low',cause);
+    step(3);
+    assert.equal(device.maxPixelRatio,.6,'recovery observes the cooldown');
+    step(45);
+    assert.equal(device.maxPixelRatio,1,cause);
+    assert.equal(sdk.getPerformanceProfile().tier,'high',cause);
+  }
+});
+
 test('A steady display below the selected cap preserves detail without GPU timings',t=>{
   for(const [fps,hz,queries] of [['120',60,false],['90',60,true],['120',90,false]] as const) {
     const {app,sdk,device,applyGraphics,runCleanups}=performanceApp(

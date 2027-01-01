@@ -138,8 +138,10 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     const variance=windowSquares/windowFrames-mean*mean;
     windowMs=windowFrames=windowSquares=0;
     const budget=frameBudget(), gpu=native.gpu(now);
-    const late=mean>budget*1.16;
-    if(late && gpu==null) native.probe(now);
+    const late=mean>budget*1.16, belowTarget=mean>=budget*1.08;
+    // A previous overload may clear at a cadence just below the cap.
+    // Refresh that measurement even inside the gap between thresholds.
+    if (gpu==null && (late || (belowTarget && hasGpuSamples && !spareCadence))) native.probe(now);
     const cpuLimited=native.cpu>=budget*.9 && (gpu==null || gpu<native.cpu*.85);
     const gpuLimited=gpu!=null && gpu>budget*1.05;
     // A display or project can impose a slower cadence than the requested
@@ -148,24 +150,26 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     // abandon that classification immediately if the cadence deteriorates.
     if (gpu!=null) {
       hasGpuSamples=true;
-      spareCadence=late && gpu<budget*.82 ? mean : 0;
+      spareCadence=belowTarget && gpu<budget*.82 ? mean : 0;
     }
-    if (mean>spareCadence*1.12 || !late) spareCadence=0;
+    if (mean>spareCadence*1.12 || !belowTarget) spareCadence=0;
     // Without GPU timestamps, require two consistent windows at roughly
     // 30 Hz or better with under 8% interval jitter. Remember the best
     // cadence across scale changes so a slower plateau still counts as load.
     // A gap between successful probes should keep the measured policy.
     fastestMean=Math.min(fastestMean,mean);
-    const steady=late && !hasGpuSamples && mean<=34 && mean<=fastestMean*1.12 &&
+    const steady=belowTarget && mean<=34 && mean<=fastestMean*1.12 &&
       variance<=(mean*.08)**2;
-    const displayLimited=steady && Math.abs(mean-priorSteady)<=mean*.05;
-    priorSteady=steady ? mean : 0;
     const headroom=gpu!=null ? gpu<budget*.82 : spareCadence>0;
+    const displayLimited=steady && Math.abs(mean-priorSteady)<=mean*.05 && (!hasGpuSamples || headroom);
+    priorSteady=steady ? mean : 0;
     const overloaded=memoryPressure || (!cpuLimited && (gpuLimited || (late && !headroom && !displayLimited)));
     if (overloaded) {slowTime+=elapsed;fastTime=0;}
     else {
       slowTime=Math.max(0,slowTime-elapsed*2);
-      fastTime=!late && mean<budget*1.08 && (gpu==null || headroom)
+      // A confirmed display limit is healthy even if the requested FPS
+      // cannot be reached. Leave the GPU and CPU budgets at the target.
+      fastTime=!cpuLimited && (displayLimited || (!belowTarget && (gpu==null || headroom)))
         ? fastTime+elapsed : Math.max(0,fastTime-elapsed*2);
     }
     // Only reduce creator-registered effects after a sustained slowdown at
@@ -191,6 +195,9 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     const resize=next!==graphicsScale;
     if (resize) {
       graphicsScale=next;
+      // Recheck the higher resolution on its own merits. A cheap sample
+      // before recovery must not block native cadence detection between probes.
+      if (headroom) hasGpuSamples=false;
       clearWindow();
       native.invalidate();
       lastScaleAt=now;

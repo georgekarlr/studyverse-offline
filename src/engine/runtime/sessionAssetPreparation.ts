@@ -1,6 +1,6 @@
 import type {GameModuleRecord} from '../../types/study';
 import {normalizeProjectFiles} from '../multiFileBundler';
-import {localEngineForProject} from './localEngineProject';
+import {inspectLocalProjectDependencies} from './localEngineProject';
 import {assertSessionSourceFiles} from './sessionSourceValidation';
 import {parseSessionRequirements} from './sessionCompatibility';
 import {validateSessionSupportedTypes} from './sessionAuthoring';
@@ -41,7 +41,7 @@ function snapshot(module:GameModuleRecord){
  assertSessionSourceFiles(module.framework,project.files,project.entryFile,sourceCode);
  const types=validateSessionSupportedTypes(module.supported_types),requirements=parseSessionRequirements(module.session_requirements);
  const source={framework:module.framework,files:project.files,entryFile:project.entryFile,sourceCode};
- const renderer:PreparedSessionAssetCandidate['renderer']=localEngineForProject(source)??'native';
+ const renderer:PreparedSessionAssetCandidate['renderer']=inspectLocalProjectDependencies(source).requiredBundleIds.includes('playcanvas') ? 'playcanvas' : 'native';
  // Include exact source and canonical compatibility metadata, not a filename heuristic.
  return {paths:project.files.map(f=>f.path),renderer,identity:JSON.stringify([module.id,module.game_type,module.framework,project.entryFile,project.files,types,requirements,renderer])};
 }

@@ -7,11 +7,9 @@ import type {AssetDescriptorEntry} from './assets/scopedAssetBroker';
 import {isKtx2Asset} from './assets/assetLayout';
 import type {LocalEngineBundle} from './localEngineBundle';
 import {loadRequiredPackageBundles,type PackageBundleId} from './localPackageBundles';
-import {resolveModuleGraph,type PackageDependencyLock,type ResolvedModuleGraph} from './universal/moduleGraphResolver';
+import {resolveModuleGraph,type ResolvedModuleGraph} from './universal/moduleGraphResolver';
 import {fitsGuestDocumentBudget} from './universal/sandboxBootstrap';
-import {projectRenderer, RENDERER_BUNDLES, type LocalEngineSelection} from './projectRenderer';
 
-export {LOCAL_ENGINE_LABELS, type LocalEngineSelection} from './projectRenderer';
 export interface LocalEngineSourceProject {
   framework:GameFrameworkId;
   files?:GameModuleFile[];
@@ -36,30 +34,20 @@ function inspectSource(project: LocalEngineSourceProject, prepared?:ResolvedModu
     allowBundledPackages: true,
     isHtmlEntry,
   },prepared);
-  const engine = projectRenderer(graph.requiredBundleIds);
-  return {normalized, graph, engine};
+  return {normalized, graph};
 }
 
-export function inspectLocalProjectDependencies(project:LocalEngineSourceProject):{engine:LocalEngineSelection|undefined;graph:ResolvedModuleGraph;lock:PackageDependencyLock;requiredBundleIds:readonly PackageBundleId[];requiresWasm:boolean}{
-  const cached=inspectSource(project);
-  return {engine:cached.engine,graph:cached.graph,lock:cached.graph.lock,requiredBundleIds:cached.graph.requiredBundleIds,requiresWasm:cached.graph.requiresWasm};
-}
-
-export function projectRequiredBundleIds(project:LocalEngineSourceProject):PackageBundleId[]{
-  return [...inspectSource(project).graph.requiredBundleIds];
+export function inspectLocalProjectDependencies(project:LocalEngineSourceProject):ResolvedModuleGraph {
+  return inspectSource(project).graph;
 }
 
 export function moduleEngineRequirements(module: GameModuleRecord, prepared?:ResolvedModuleGraph, assetManifest?:readonly AssetDescriptorEntry[]) {
   if (module.is_builtin || module.is_compiled_app || module.compiled_html || module.portable_package)
-    return {engine:undefined, requiredBundleIds:[],analysis:undefined};
-  const {engine, graph} = inspectSource({
+    return {requiredBundleIds:[],analysis:undefined};
+  const {graph} = inspectSource({
     framework:module.framework ?? 'vanilla', files:module.files, entryFile:module.entry_file, sourceCode:module.source_code, assetManifest
   },prepared);
-  return {engine, requiredBundleIds:graph.requiredBundleIds,analysis:graph};
-}
-
-export function moduleRequiredBundleIds(module:GameModuleRecord):PackageBundleId[]{
-  return [...moduleEngineRequirements(module).requiredBundleIds];
+  return {requiredBundleIds:graph.requiredBundleIds,analysis:graph};
 }
 
 export async function loadRequiredProjectBundles(bundleIds:readonly PackageBundleId[]):Promise<LocalEngineBundles>{
@@ -71,22 +59,11 @@ export async function loadRequiredProjectBundles(bundleIds:readonly PackageBundl
   };
 }
 
-export function localEngineForProject(project:LocalEngineSourceProject):LocalEngineSelection|undefined{
-  return inspectSource(project).engine;
-}
-export function localEngineForModule(module:GameModuleRecord):LocalEngineSelection|undefined{
-  return moduleEngineRequirements(module).engine;
-}
-/** Engine identity is independently verified by each capability. */
-export async function loadSelectedLocalEngine(engine:LocalEngineSelection):Promise<LocalEngineBundles>{
-  return loadRequiredProjectBundles(RENDERER_BUNDLES[engine]);
-}
 export async function prepareLocalEngineSource(project:LocalEngineSourceProject, prepared?:ResolvedModuleGraph):Promise<LocalEngineBundles>{
-  const cached=inspectSource(project,prepared);
-  const {normalized,graph,engine}=cached;
+  const {normalized,graph}=inspectSource(project,prepared);
   const error=graph.diagnostics.find(d=>d.severity==='error');
   if(error)throw Error(error.message);
-  if(!graph.requiredBundleIds.length&&!engine)return {analysis:graph};
+  if(!graph.requiredBundleIds.length)return {analysis:graph};
   if(project.framework!=='vanilla'||!normalized.entryFile.toLowerCase().endsWith('.js'))throw Error('PlayCanvas requires a Vanilla JavaScript entry.');
   if(validateProjectFiles(project.framework,normalized.files,normalized.entryFile,true,graph).some(d=>d.severity==='error'))
     throw Error('Fix local engine/package project errors before compiling.');
