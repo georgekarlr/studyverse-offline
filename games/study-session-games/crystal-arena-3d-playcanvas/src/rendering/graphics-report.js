@@ -5,7 +5,7 @@ export function createReport(mode,config){
   function record(size,kind,cpuMs,presentation){
     ready=true;
     last.width=size.width;last.height=size.height;
-    last.shadow=size.shadow;last.tier=config().name;
+    last.shadow=size.shadow;last.tier=size.lowPower?'Low':config().name;
     last.kind=kind;last.cpuMs=cpuMs;
     last.backlogMs=presentation?.backlogMs??0;
     last.discardedMs=presentation?.discardedMs??0;

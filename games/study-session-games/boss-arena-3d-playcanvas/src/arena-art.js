@@ -18,10 +18,5 @@ export function guardianPoseTarget(world){
  return {arm:arm+pose.arm,lean:lean+pose.lean,knee:pose.knee,lift:pose.lift*2,stride,elbow};
 }
 // Medium geometry budget. The platform may lower the render scale.
-export const FIXED_GRAPHICS=Object.freeze({detail:1,particles:8,scale:.75,pixels:1200000,materialStrength:0,lighting:1});
+export const FIXED_GRAPHICS=Object.freeze({detail:1,particles:8,pixels:1200000});
 export function getVisualBudget(){return FIXED_GRAPHICS;}
-export function renderSize(width,height,dpr,_quality,resolutionScale=FIXED_GRAPHICS.scale,limits=null){
- const w=Math.max(1,Math.round(width*Math.min(1.6,Math.max(1,dpr||1))*resolutionScale)),h=Math.max(1,Math.round(height*Math.min(1.6,Math.max(1,dpr||1))*resolutionScale));
- const cap=Math.min(1,Math.sqrt(FIXED_GRAPHICS.pixels/(w*h)),(limits?.width||Infinity)/w,(limits?.height||Infinity)/h);
- return {w:Math.max(1,Math.floor(w*cap)),h:Math.max(1,Math.floor(h*cap))};
-}

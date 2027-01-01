@@ -25,12 +25,30 @@ class Artwork {
   }
 }
 
-async function openScene(game:string,mod:Module,canvas:ReturnType<typeof canvasStub>,signal:AbortSignal){
+async function openScene(game:string,mod:Module,canvas:ReturnType<typeof canvasStub>,signal:AbortSignal,mobile:boolean){
   const fail=(error:unknown)=>{throw error;};
   if (game==='breakwater-rush') {
-    const runner=mod('simulation').runner(mod('course').routeFor(0));
+    const routeFor=mod('course').routeFor;
+    const makeRunner=mod('simulation').runner;
+    let runner=makeRunner(routeFor(0,null,()=>0));
     const scene=await mod('scene').createScene(canvas,signal,fail,()=>{});
+    const decks=()=>scene.app.root.findComponents('render').filter((c:RenderComponent)=>c.entity.name==='Course');
+    const verifyRoute=()=>{
+      const active:RenderComponent[]=decks();
+      assert.equal(active.length,8);
+      const maps=new Set(active.map(c=>(c.meshInstances[0].material as StandardMaterial).emissiveMap));
+      assert.equal(maps.size,1);
+      const wood=[...maps][0];
+      assert.ok(wood);
+      return wood;
+    };
     await scene.prepare(runner);
+    const wood=verifyRoute();
+    for(let round=1;round<3;round++){
+      runner=makeRunner(routeFor(round,runner.route,()=>round===1?.999:0));
+      await scene.prepare(runner);
+      assert.equal(verifyRoute(),wood);
+    }
     return {app:scene.app,draw:()=>scene.draw(runner,1/60),dispose:scene.dispose};
   }
   if (game==='crystal-boss-arena') {
@@ -75,13 +93,22 @@ async function openScene(game:string,mod:Module,canvas:ReturnType<typeof canvasS
   }
   const stage=await mod('platform-display').openStage(canvas,signal,()=>{},{zUp:true});
   const assets=await mod('study-assets').loadStudyAssets(stage.app,signal,()=>{});
+  assert.equal(assets.high,undefined);
+  if(!mobile){
+    assets.high=await assets.loadHigh();
+    assert.ok(assets.high['study-detail']);
+  }
   const batches=mod('playcanvas-batches').createBatches(stage.app,assets);
+  let first=true;
   const matrix=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
   return {app:stage.app,clock:stage.clock,draw(){
-    const view=stage.prepare({scale:1,pixels:500000,shadow:'low'});
-    batches.begin(matrix,{detail:'low'},view);
+    const view=stage.prepare({pixels:500000});
+    batches.begin(matrix,{lod:mobile?Infinity:0,texture:!mobile},view);
     batches.model(0,0,0,1,1,1,['#a3433c','#010a21','#baa041'],0,Object.keys(assets.base)[0]);
-    assert.ok(batches.flush().triangles>0);
+    const stats=batches.flush();
+    assert.ok(stats.triangles>0);
+    assert.equal(stats.changed,first);
+    first=false;
     stage.render(matrix,'#ababab');
   },dispose(){batches.dispose();stage.dispose();assets.dispose?.();}};
 }
@@ -107,7 +134,7 @@ export async function checkScene(root:string,folder:string,compiled:CompiledMult
     assert.equal(typeof entry[folder.startsWith('study-session-games/')?'renderSession':'renderGame'],'function');
     const prefix=compiled.entryModuleId.slice(0,-'main.js'.length);
     const game=folder.split('/')[1].replace(/-3d-playcanvas$/,'');
-    const scene=await openScene(game,path=>guest.load(prefix+path+'.js'),canvas,controller.signal);
+    const scene=await openScene(game,path=>guest.load(prefix+path+'.js'),canvas,controller.signal,mobile);
     const {app,draw}=scene;
     function suspend(suspended:boolean,advanced:Record<string,string>={}) {
       win.dispatchEvent(Object.assign(new Event('message'),{
@@ -144,7 +171,21 @@ export async function checkScene(root:string,folder:string,compiled:CompiledMult
         assert.ok(lights.every(c=>!c.castShadows));
       }
       const actor=game==='breakwater-rush'?app.root.findComponent('anim'):null;
-      if (game==='breakwater-rush') assert.ok(actor?.playing);
+      if (game==='breakwater-rush'){
+        assert.ok(actor?.playing);
+        const material=(name:string)=>renders.find(c=>c.entity.name===name)!.meshInstances[0].material as StandardMaterial;
+        assert.equal(material('Sky').useFog,false);
+        assert.equal(material('Ripple').depthWrite,false);
+        for(const name of ['Shadow','ShadowShore','ShadowCourse']){
+          const shadow=material(name);
+          assert.equal(shadow.opacityVertexColor,true);
+          assert.equal(shadow.opacityVertexColorChannel,'a');
+          assert.equal(shadow.depthWrite,false);
+        }
+      }else if(game.includes('arena')){
+        assert.ok(models.some(m=>m.skinInstance?.boneTexture),'The scene must use native GPU skinning');
+        if(game==='crystal-arena'&&mobile)assert.ok(renders.some(c=>c.entity.name==='heroLow'));
+      }
       suspend(true);
       app.tick(100);
       assert.deepEqual([updates,frames],[ticks,expected]);

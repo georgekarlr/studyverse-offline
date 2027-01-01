@@ -32,8 +32,8 @@ export async function loadArenaAssets(signal,onProgress=()=>{}){
    return buffer;
   }
   if(!entry){
-   const data=await read('assets/celestial-material-array.bin',262144,signal);
-   if(data.byteLength!==262144)fail('material');
+   const data=await read('assets/celestial-material-array.bin',65536,signal);
+   if(data.byteLength!==65536)fail('material');
    material=new Uint8Array(data);onProgress(++done,total);return;
   }
   const [name,desc]=entry;

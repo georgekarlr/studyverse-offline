@@ -25,6 +25,8 @@ Use the touch controls, arrow keys or WASD to move. Press **I** to review the cu
 
 ## Graphics
 
-Start with **Auto**. Open graphics settings in the question or manifest panel to select **Low** for simpler models and a smaller render buffer. Resume play to apply changes. The report shows the graphics backend, render dimensions, batches, triangles and CPU time spent preparing the scene. Use the StudyVerse graphics menu for frame limits, resolution and anti-aliasing.
+Start with **Auto**. Open graphics settings in the question or manifest panel to select **Low** for simpler models. Low and low-power Auto skip loading the high-detail models until you choose a setting that uses them. Resume play to apply changes. The report shows the graphics backend, render dimensions, batches, triangles and CPU time spent preparing the scene. Use the StudyVerse graphics menu for frame limits, resolution and anti-aliasing.
+
+In Cargo Crane and Maze Quest, the 3D view can stay still between visible changes. Movement, incoming traffic, arrows, and screen changes refresh it automatically. Timers and input continue while the view is still.
 
 These editions need hardware-accelerated WebGL 2 or a compatible WebGPU device. In Maze Quest, holding a direction and moving arrows continue throughout a long Live Test. Opening the map or question pauses the arrows. If graphics cannot recover, reopen the game with acceleration enabled.

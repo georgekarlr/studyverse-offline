@@ -1,3 +1,4 @@
+import {createSkin} from './native-skin.js';
 import {Entity,Mat4,Quat,Vec3,Mesh,MeshInstance,StandardMaterial,Texture} from 'playcanvas';
 import {COMPOSITE_PALETTE,COMPOSITE_FLOATS,MAX_COMPOSITE_PARTS,packCompositePart} from './arena-composite-format.js';
 
@@ -36,6 +37,19 @@ function attach(app,mesh,mat,cast=false,receive=false){
   app.root.addChild(node);return node;
 }
 function stream(app,geometry,mat,{actor=false,environment=false}={}){
+  if(actor){
+    const skin=createSkin(app.graphicsDevice,geometry,true);
+    let node;
+    return {bytes:skin.bytes,update(p){
+      skin.update(p);
+      if(!node){
+        node=attach(app,skin.mesh,mat,true,true);
+        skin.bind(node.render.meshInstances[0]);
+      }
+      node.enabled=true;
+      return node;
+    },hide(){if(node)node.enabled=false;}};
+  }
   const mesh=new Mesh(app.graphicsDevice),v=geometry.vertices,stride=7;
   const count=v.length/stride;
   const pos=new Float32Array(count*3),normal=new Float32Array(count*3),color=new Uint8Array(count*4);
@@ -65,7 +79,7 @@ function stream(app,geometry,mat,{actor=false,environment=false}={}){
       color[k]=r;color[k+1]=g;color[k+2]=b;color[k+3]=255;
     }
     mesh.setPositions(pos);mesh.setNormals(normal);mesh.setColors32(color);mesh.update();
-    if(!node)node=attach(app,mesh,mat,actor,actor||environment);
+    if(!node)node=attach(app,mesh,mat,false,environment);
     node.enabled=true;
     return node;
   }

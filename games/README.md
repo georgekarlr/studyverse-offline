@@ -13,7 +13,7 @@ Each game initializes a native `AppBase` with `AppOptions`, registers it with St
 
 ## Playing on a phone
 
-Start with **Automatic**. StudyVerse targets 30 FPS on devices identified as low power. All eight games limit the 3D image to one rendering pixel per CSS pixel and a maximum of 518,400 pixels in the low profile. Study text and controls stay at screen resolution. If the game still stutters, use **Performance** or **Battery Saver** and turn off anti-aliasing. You can override the frame limit under **Advanced**.
+Start with **Automatic**. StudyVerse targets 30 FPS on devices identified as low power. All eight games limit the 3D image to one rendering pixel per CSS pixel and a maximum of 518,400 pixels in the low profile. Study text and controls stay at screen resolution. If the game still stutters, use **Performance** or **Battery Saver** and turn off anti-aliasing. Set 3D resolution in the StudyVerse graphics menu. You can override the frame limit under **Advanced**. Import each updated game as a complete folder so its models, textures and scripts match.
 
 Existing imported games keep their own code. Import each updated folder as a new project to use these changes.
 

@@ -44,8 +44,7 @@ export function renderSession(ctx) {
     clean = true;
   let left = false,
     quiet = true,
-    reduced = matchMedia('(prefers-reduced-motion: reduce)').matches,
-    light = false;
+    reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let p = runner(routeFor(round)),
     scene = null,
     ready = false,
@@ -141,8 +140,9 @@ export function renderSession(ctx) {
       clean = true;
       round = prev ? round + 1 : s.answeredCount;
       if (prev || round) p = runner(routeFor(round, prev ? p.route : null));
-      if (ready && !blocked()) start(0);
-      else go('loading');
+      ready = false;
+      go('loading');
+      if (scene) prepare();
       return;
     }
     if (pausedHost && live()) pause();
@@ -353,15 +353,7 @@ export function renderSession(ctx) {
         () => !quiet,
         (v) => (quiet = !(v && sound.enable())),
       );
-      toggle(
-        'Lower resolution',
-        () => light,
-        (v) => {
-          light = v;
-          scene?.scale(v ? 0.7 : 1);
-          invalidate();
-        },
-      );
+      hint('Adjust resolution and frame rate in the StudyVerse game menu.');
       const summary = timings.summary();
       if (summary && scene) hint(scene.kind.toUpperCase() + '   ·   ' + summary);
       add('Back', () => go(back), 'primary');
@@ -452,10 +444,14 @@ export function renderSession(ctx) {
         scene = created;
         scene.app.on('postrender', timings.submitted);
         if (!quiet) sound.enable();
-        scene.scale(light ? 0.7 : 1);
       }
-      await scene.prepare(p);
-      if (token.aborted) return;
+      // The host can restore a different question while decoding the route.
+      let route;
+      do {
+        route = p.route;
+        await scene.prepare(p);
+        if (token.aborted) return;
+      } while (route !== p.route);
       ready = true;
       busy = false;
       invalidate();

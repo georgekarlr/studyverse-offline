@@ -89,7 +89,7 @@ export async function createPlayCanvasScene({assets,canvas,layout,signal,onAvail
       const commands=presentation.frame(view,reduced,getPerformanceProfile().particleScale??1);
       mark?.('effects');
       poses.prepare(commands);
-      temple.submit(commands,display.contacts);
+      temple.submit(commands,display.contacts,null,device.height,0,false);
       mark?.('animation');
       app.renderNextFrame=true;
     }catch(error){

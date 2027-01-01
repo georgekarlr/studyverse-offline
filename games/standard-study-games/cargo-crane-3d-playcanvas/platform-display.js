@@ -88,7 +88,7 @@ export async function openStage(canvas,signal,availability,{zUp=false,createAudi
     reportGraphicsDiagnostic({code:'unknown_error',stage:'init',severity:'info',rendererKind:device.deviceType,rendererSupport:'supported'});
     function prepare(config){
       if(closed||paused)return null;
-      const size=surface.configure(config.scale,config.pixels);
+      const size=surface.configure(config.pixels);
       if(!size.width||!size.height)return null;
       if(zUp)size.shadow=override??(size.lowPower?'low':'medium');
       else{

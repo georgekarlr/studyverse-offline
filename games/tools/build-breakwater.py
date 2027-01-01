@@ -73,6 +73,12 @@ class Model:
             return 0
         texture,uv,alpha=self.surfaces[name]
         attrs['TEXCOORD_0']=self.acc([uv(*p) for p in points],'VEC2')
+        # Every course deck samples one shared native texture at runtime.
+        if texture is timber():
+            if texture not in self.maps:
+                self.maps[texture]=len(self.d['materials'])
+                self.d['materials'].append(dict(name='Course'))
+            return self.maps[texture]
         if (texture,alpha) in self.maps:
             return self.maps[texture,alpha]
         d=self.d
@@ -192,7 +198,8 @@ class Model:
             bounds[mesh['name']]=[pos['min'],pos['max']]
         section=int(key[len("section"):]) if key.startswith('section') else 0
         assert key not in catalog
-        catalog[key]=dict(path='assets/'+key+'.glb',revision=4 if key.startswith("harbor") else 3,section=section,
+        catalog[key]=dict(path='assets/'+key+'.glb',revision=4 if section or key.startswith("harbor") else 3,section=section,
+            **(dict(timber=list(self.surfaces)) if section else {}),
             tier={'harbor':'full','harbor-lite':'low'}.get(key,'shared'),
             fallback='harbor-lite' if key=='harbor' else None,
             dependencies=['courier'] if section else [],required=not key.startswith('harbor'),
@@ -639,6 +646,7 @@ steps=[[-.6,5.6,9.2,8.12],[.6,11,14.6,13.52],[0,16.4,18.4,17.84]]
 runner()
 harbor(True)
 harbor(False)
+(OUT/'timber.jpg').write_bytes(timber())
 for i in range(1,21):
     section(i)
 assert set(catalog)=={'courier','harbor','harbor-lite',*('section'+str(i) for i in range(1,21))}

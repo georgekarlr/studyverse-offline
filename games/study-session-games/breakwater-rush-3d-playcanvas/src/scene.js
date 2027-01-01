@@ -24,11 +24,11 @@ import {
 } from 'studyverse/sdk';
 import { barrel, gate, raft, swing } from './challenges.js';
 import { assets, geometry } from './catalog.js';
-import { span, distance, obstacleIds } from './course.js';
+import { span, distance } from './course.js';
 import { angle, ferry, wind, support, hurdle } from './simulation.js';
 
 // All source art is bundled. The container handler reads contents without an HTTP loader.
-async function model(app, id, signal) {
+async function model(app, id, signal, wood) {
   const api = window.StudyVerseAssets,
     def = assets[id];
   if (!api?.has(def.path)) throw Error('Incomplete course');
@@ -44,28 +44,6 @@ async function model(app, id, signal) {
     const resource = asset.resource;
     if (def.clips.some((name) => !resource.animations.some((clip) => clip.resource.name === name)))
       throw Error('Incomplete animations');
-    for (const part of resource.materials) {
-      const m = part.resource;
-      m.useLighting = false;
-      m.useSkybox = false;
-      m.emissive.set(1, 1, 1);
-      m.emissiveVertexColor = true;
-      // The course builder bakes sunlight into display RGB. Preserve alpha and texture decoding.
-      m.vertexColorGamma = true;
-      m.diffuseVertexColor = false;
-      // Baked sunlight and sRGB albedo. No lights, reflection probes or shadow passes.
-      if (m.diffuseMap) {
-        m.emissiveMap = m.diffuseMap;
-        m.diffuseMap = null;
-      }
-      m.useFog = m.name !== 'Sky';
-      if (m.name === 'Shadow') {
-        m.opacityVertexColor = true;
-        m.opacityVertexColorChannel = 'a';
-      }
-      if (m.name === 'Shadow' || m.name === 'Ripple') m.depthWrite = false;
-      m.update();
-    }
     const root = resource.instantiateRenderEntity({ castShadows: false, receiveShadows: false });
     const nodes = {};
     for (const name of def.nodes) {
@@ -73,6 +51,32 @@ async function model(app, id, signal) {
       if (!nodes[name]) {
         root.destroy();
         throw Error('Missing model part');
+      }
+    }
+    // The importer can create flat-shaded variants with different names.
+    // Configure the materials actually used by the authored scene nodes.
+    const configured = new Set();
+    for (const [name, node] of Object.entries(nodes)) {
+      for (const instance of node.render.meshInstances) {
+        const m = instance.material;
+        if (configured.has(m)) continue;
+        configured.add(m);
+        m.useLighting = false;
+        m.useSkybox = false;
+        m.emissive.set(1, 1, 1);
+        m.emissiveVertexColor = true;
+        m.vertexColorGamma = true;
+        m.diffuseVertexColor = false;
+        m.emissiveMap = def.timber?.includes(name) ? wood : m.diffuseMap;
+        m.diffuseMap = null;
+        m.useFog = name !== 'Sky';
+        const shadow = name.startsWith('Shadow');
+        if (shadow) {
+          m.opacityVertexColor = true;
+          m.opacityVertexColorChannel = 'a';
+        }
+        if (shadow || name === 'Ripple') m.depthWrite = false;
+        m.update();
       }
     }
     app.root.addChild(root);
@@ -142,10 +146,11 @@ export async function createScene(canvas, signal, onLost, invalidate) {
     drops,
     trail,
     actor,
-    sections = [],
+    sections = new Map(),
+    timber,
+    started = false,
     pose,
     releaseMotion,
-    quality = 1,
     contacts = true,
     closed = false;
   let camX = 0,
@@ -158,7 +163,9 @@ export async function createScene(canvas, signal, onLost, invalidate) {
     closed = true;
     recovery?.dispose();
     surface?.dispose();
-    for (const section of sections) section.dispose();
+    for (const section of sections.values()) section.dispose();
+    sections.clear();
+    timber?.dispose();
     drops?.dispose();
     trail?.dispose();
     releaseMotion?.();
@@ -212,6 +219,10 @@ export async function createScene(canvas, signal, onLost, invalidate) {
       if (signal.aborted || !assets[harbor].fallback) throw err;
       shared = await model(app, assets[harbor].fallback, signal);
     }
+    timber = await window.StudyVerseAssets.loadTexture(app, 'assets/timber.jpg', {
+      signal, srgb: true, mipmaps: true, maxSize: 512,
+    });
+    if (closed) { timber.dispose(); throw Error('Cancelled'); }
     actor = await model(app, 'courier', signal);
     pose = animate(actor);
     releaseMotion = registerGameplayMotion({ animations: [actor.root.anim] });
@@ -288,7 +299,7 @@ export async function createScene(canvas, signal, onLost, invalidate) {
       }
     }
     function draw(p, dt, splash = -1, reduced = false, warm = false, mark = null) {
-      if (closed || sections.length !== obstacleIds.length || device.contextLost) return;
+      if (closed || sections.size !== p.route.order.length || device.contextLost) return;
       const x = p.x,
         y = p.y,
         s = distance(p),
@@ -296,15 +307,15 @@ export async function createScene(canvas, signal, onLost, invalidate) {
         order = p.route.order;
       if (layout !== p.route) {
         layout = p.route;
-        for (const part of sections) part.root.enabled = false;
+        for (const part of sections.values()) part.root.enabled = false;
         for (let i = 0; i < order.length; i++) {
-          const model = sections[order[i] - 1];
+          const model = sections.get(order[i]);
           model.root.setPosition(0, 0, -span * i);
           model.nodes.Finish.enabled = i === order.length - 1;
         }
       }
       for (let i = 0; i < order.length; i++) {
-        const model = sections[order[i] - 1];
+        const model = sections.get(order[i]);
         // Keep the previous apron in view while the camera crosses the seam.
         const visible = warm || (i >= p.slot && i <= p.slot + (low ? 3 : 5)) || (i === p.slot - 1 && p.s < 9);
         if (model.root.enabled !== visible) model.root.enabled = visible;
@@ -380,18 +391,29 @@ export async function createScene(canvas, signal, onLost, invalidate) {
       if (!warm) app.renderNextFrame = true;
     }
     async function prepare(p) {
-      // One resident set, composed at the dock. No asset reads during a race.
-      for (const id of obstacleIds) {
-        if (closed) return;
-        const part = await model(app, 'section' + id, signal);
-        if (closed) return;
+      // Own at most one route. Keep overlapping decks across rounds, evict
+      // before decoding replacements, and never read assets during a run.
+      layout = null;
+      const needed = new Set(p.route.order);
+      for (const [id, part] of sections) {
         part.root.enabled = false;
-        sections.push(part);
+        if (!needed.has(id)) {
+          sections.delete(id);
+          part.dispose();
+        }
+      }
+      for (const id of needed) {
+        if (closed) return;
+        if (sections.has(id)) continue;
+        const part = await model(app, 'section' + id, signal, timber.texture);
+        if (closed) { part.dispose(); return; }
+        part.root.enabled = false;
+        sections.set(id, part);
       }
       draw(p, 0.016, 0.19, false, true);
       // The engine drives compilation and updates. Gameplay subscribes to
       // this same clock only after loading, with explicit draws while active.
-      app.start();
+      if (!started) { app.start(); started = true; }
       await prewarmShaders(app, app.scene);
       if (closed) return;
       draw(p, 0.016);
@@ -402,12 +424,6 @@ export async function createScene(canvas, signal, onLost, invalidate) {
       prepare,
       dispose,
       kind: device.deviceType,
-      scale(v) {
-        if (quality !== v) {
-          quality = v;
-          surface.configure(quality);
-        }
-      },
     };
   } catch (e) {
     dispose();

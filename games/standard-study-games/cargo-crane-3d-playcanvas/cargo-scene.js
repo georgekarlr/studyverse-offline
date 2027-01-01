@@ -5,9 +5,17 @@ import {drawYardSurface, drawYardEdges} from './yard-surface.js';
 export function createCargoScene(canvas,onAvailability){
   const view=createWorldView(canvas,onAvailability);
   const containerColors=[['#e3a35e','#9b603b','#c88349'],['#83b8e5','#3e6f9b','#649bc6'],['#a4cdb0','#497862','#76aa86']];
-  let camera=null;const lifts=new Map();
+  let camera=null,moving=false,fork=false,lastReduced;const lifts=new Map();
   function draw({yard,run,target,pairs,cell,dt=0}){
-    const reduced=reducedMotion(),a=1-Math.exp(-14*dt);camera=!camera||reduced?{...run.crane}:{x:blend(camera.x,run.crane.x,a),y:blend(camera.y,run.crane.y,a)};
+    const reduced=reducedMotion(),a=1-Math.exp(-14*dt);
+    const visible=view.visible(run.forkX,yard.lane);
+    // Tick traffic even while the camera is resting and the forklift is offscreen.
+    if(dt>0&&camera&&camera.x===run.crane.x&&camera.y===run.crane.y&&lastReduced===reduced&&
+      !moving&&!visible&&!fork&&!view.invalidated())return true;
+    lastReduced=reduced;moving=false;
+    camera=!camera||reduced?{...run.crane}:{x:blend(camera.x,run.crane.x,a),y:blend(camera.y,run.crane.y,a)};
+    if(Math.abs(camera.x-run.crane.x)<.00001)camera.x=run.crane.x;
+    if(Math.abs(camera.y-run.crane.y)<.00001)camera.y=run.crane.y;
     if(!view.begin({x:camera.x,y:camera.y,cell,background:'#26383f'}))return false;
     let hookHeight=.54;
     drawYardSurface(view,yard,target,pairs);drawYardEdges(view,yard);
@@ -16,14 +24,15 @@ export function createCargoScene(canvas,onAvailability){
       const p=run.positions.get(c.id);
       if(!p||!view.visible(p.x,p.y))continue;
       const goal=run.holding===c.id?.66:0;let lift=lifts.get(c.id);if(!lift){lift={z:goal,from:goal,to:goal,t:1};lifts.set(c.id,lift);}if(lift.to!==goal){lift.from=lift.z;lift.to=goal;lift.t=0;}lift.t=reduced?1:Math.min(1,lift.t+dt/.32);lift.z=blend(lift.from,lift.to,view.motion(lift.t));const z=lift.z;if(run.holding===c.id)hookHeight=z+.43;
+      if(lift.t<1)moving=true;
       view.shadow(p.x,p.y,.74,.74);
-      const colors=containerColors[i%containerColors.length];view.model(p.x,p.y,z,.69,.69,.43,colors,'study-detail',1);
-      view.model(p.x,p.y,z+.43,.63,.63,.025,colors,'container-roof',1);
-      for(const side of [-1,1])view.model(p.x+side*.16,p.y+.345,z+.025,.29,.018,.35,colors,'door',1);
+      const colors=containerColors[i%containerColors.length];
+      view.model(p.x,p.y,z,.69,.71,.455,colors,'container',1);
       for(const side of [-1,1])view.model(p.x+side*.22,p.y+.35,z+.04,.045,.026,.35,['#b7c0bd','#52626a','#819095'],'lock-bar',2);
       view.label(p.x,p.y,z+.47,'C'+c.number);
     }
-    if(view.visible(run.forkX,yard.lane)){
+    fork=view.visible(run.forkX,yard.lane);
+    if(fork){
       view.shadow(run.forkX,yard.lane,.95,.74);
       view.model(run.forkX,yard.lane,0,.9,.64,.19,['#59616a','#232e38','#414a51'],'fork-chassis',2);
       view.model(run.forkX,yard.lane,.19,.63,.51,.31,['#ffd083','#bd812b','#e5a843'],'fork-body',0);

@@ -12,13 +12,13 @@ import {beginMatrixFrame,endMatrixFrame,transform,multiply} from '../study-sessi
 import {GraphNode,Mat4} from 'playcanvas';
 import {createVisibility} from '../study-session-games/boss-arena-3d-playcanvas/src/arena-visibility.js';
 import {createEncounter} from '../study-session-games/boss-arena-3d-playcanvas/src/encounter-state.js';
-import {getVisualBudget,renderSize} from '../study-session-games/boss-arena-3d-playcanvas/src/arena-art.js';
+import {getVisualBudget} from '../study-session-games/boss-arena-3d-playcanvas/src/arena-art.js';
 import {createArenaMotion} from '../study-session-games/boss-arena-3d-playcanvas/src/arena-motion.js';
 import {ANIMATION_DATA} from '../study-session-games/boss-arena-3d-playcanvas/src/arena-animation-data.js';
 import {createPoseClip} from '../study-session-games/boss-arena-3d-playcanvas/src/arena-pose-clip.js';
 import {playerCastPose,PLAYER_COMBO} from '../study-session-games/boss-arena-3d-playcanvas/src/arena-combo.js';
 import {decodeMeshLibrary} from '../tools/validate-boss-models.mjs';
-import {BASE_NAMES,DETAIL_NAMES} from '../study-session-games/boss-arena-3d-playcanvas/src/arena-mesh-library.js';
+import {BASE_NAMES} from '../study-session-games/boss-arena-3d-playcanvas/src/arena-mesh-library.js';
 import {consolidateMeshes,generatedAnimation,hudSvg,generatedRigidLocal} from '../tools/boss-arena-presentation-authoring.mjs';
 const game=new URL('../study-session-games/boss-arena-3d-playcanvas/',import.meta.url);
 const near=(a,b,eps=1e-7)=>assert.ok(Math.abs(a-b)<eps,`${a} != ${b}`);
@@ -59,9 +59,12 @@ test('PlayCanvas sphere and box tests keep partially visible actors and scenery'
  assert.equal(f.visibleBox(bounds),false);
 });
 test('telemetry captures spike and discarded time',()=>{const t=createFrameTelemetry();for(let i=0;i<19;i++)t.record(16.7,3,0);t.record(200,12,100);const v=t.view();assert.equal(v.max,200);assert.equal(v.dropped,100);assert.equal(v.worstCpu,12);assert.equal(v.frames,20);});
-test('fixed geometry honors platform resolution scale',()=>{const e=createEncounter();assert.equal(e.setQuality,undefined);assert.deepEqual(getVisualBudget(),{detail:1,particles:8,scale:.75,pixels:1200000,materialStrength:0,lighting:1});assert.equal(getVisualBudget('Medium'),getVisualBudget('Ultra'));assert.deepEqual(renderSize(800,600,1,'High'),{w:600,h:450});assert.deepEqual(renderSize(1000,800,1,'Medium',.65),{w:650,h:520});});
+test('the scene only budgets geometry, particles and maximum pixels',()=>{
+ assert.equal(createEncounter().setQuality,undefined);
+ assert.deepEqual(getVisualBudget(),{detail:1,particles:8,pixels:1200000});
+});
 test('packed clips and HUD are reproducible',async()=>{assert.equal(await readFile(new URL('src/arena-animation-data.js',game),'utf8'),generatedAnimation());assert.equal(await readFile(new URL('assets/celestial-hud.svg',game),'utf8'),hudSvg());});
-test('valid GLBs and consolidated geometry exactly match offline authoring',async()=>{const base=decodeMeshLibrary(await bytes('assets/celestial-base.glb'),BASE_NAMES),high=decodeMeshLibrary(await bytes('assets/celestial-rigid-detail.glb'),DETAIL_NAMES);assert.equal(Object.keys(base).length,29);assert.equal(Object.keys(high).length,7);for(const [name,m] of Object.entries(consolidateMeshes(base))){assert.deepEqual(base[name].vertices,m.vertices);assert.deepEqual(base[name].indices,m.indices);}});
+test('valid GLBs and consolidated geometry exactly match offline authoring',async()=>{const base=decodeMeshLibrary(await bytes('assets/celestial-base.glb'),BASE_NAMES);assert.equal(Object.keys(base).length,29);for(const [name,m] of Object.entries(consolidateMeshes(base))){assert.deepEqual(base[name].vertices,m.vertices);assert.deepEqual(base[name].indices,m.indices);}});
 test('packed cast track retains the original interpolation and combo rules',()=>{assert.equal(PLAYER_COMBO.length,5);const keys=ANIMATION_DATA.comboKeys;for(const [i,clip] of ANIMATION_DATA.combo.entries()){const frames=clip.times.map((at,j)=>({at,value:Object.fromEntries(keys.map((k,l)=>[k,clip.values[j*keys.length+l]]))})),old=createPoseClip(keys,frames);for(let j=0;j<=100;j++){const a=old.sample(j/100),b=playerCastPose(i,j/100);for(const k of keys)near(a[k],b[k]);}}});
 
 test('active display never skips a callback after a stall; idle is throttled',()=>{const p=createFramePacing();let now=0;for(let i=0;i<50;i++)assert.equal(p.shouldRender(now+=1000/120,{active:true}),true);assert.equal(p.shouldRender(now+=130,{active:true}),true);for(let i=0;i<20;i++)assert.equal(p.shouldRender(now+=1000/120,{active:true}),true);assert.equal(p.shouldRender(now+=1,{active:false}),true);assert.equal(p.shouldRender(now+=10,{active:false}),false);assert.equal(p.shouldRender(now+=125,{active:false}),true);});
@@ -107,7 +110,17 @@ test('controller draft clamps preferences without writing live DOM',async()=>{
  const root={style:{setProperty(){writes++;}},classList:{toggle(){writes++;}}};const applied=createControlSettings(root),before=writes,draft=createControlDraft(applied.view());
  draft.set({size:120,sensitivity:200});draft.set({opacity:75});assert.equal(writes,before);assert.equal(applied.view().size,100);assert.equal(draft.view().sensitivity,140);applied.set(draft.view());assert.ok(writes>before);assert.equal(applied.view().size,120);const after=writes;applied.set(draft.view());assert.equal(writes,after);
 });
-test('fixed render resolution respects hardware caps',()=>{const size=renderSize(4000,3000,2,'Ultra',.65,{width:1024,height:1024});assert.ok(size.w*size.h<=1200000&&size.w<=1024&&size.h<=1024);});
+test('costumes and effects only include reachable detail levels',async()=>{
+ const {COMPOSITE_FILES,decodeCompositeAsset}=await import('../study-session-games/boss-arena-3d-playcanvas/src/arena-composite-format.js');
+ let size=0;
+ for(const [kind,file] of Object.entries(COMPOSITE_FILES)){
+   const asset=decodeCompositeAsset(await bytes('assets/'+file),kind);
+   for(const key of Object.keys(asset.variants))assert.doesNotMatch(key,/base:2:|high:2:/);
+   if(asset.bodyDescriptor)size+=asset.bodyDescriptor.bytes;
+   if(kind==='environment')assert.ok(asset.chunks.every(chunk=>chunk.groups.every(group=>!group[2])));
+ }
+ assert.equal(size,6002568);
+});
 
 test('visibility cache invalidates every exact input change',async()=>{const {createRenderKey}=await import('../study-session-games/boss-arena-3d-playcanvas/src/arena-render-cache.js'),key=createRenderKey(3);assert.equal(key.matches(1,2,3),false);assert.equal(key.matches(1,2,3),true);assert.equal(key.matches(1,2,3.0001),false);key.reset();assert.equal(key.matches(1,2,3.0001),false);});
 test('rolling renderer stage metrics retain worst separate costs',()=>{const t=createFrameTelemetry();t.record(16,4,0,1,1,16,0,{visibilityMs:.25,assemblyMs:2,submissionMs:1});t.record(33,8,0,1,1,33,0,{visibilityMs:.5,assemblyMs:1,submissionMs:4});const v=t.view();near(v.worstVisibility,.5);near(v.worstAssembly,2);near(v.worstSubmission,4);});
@@ -149,7 +162,7 @@ test('all composed PlayCanvas models decode with their packaged motion data',asy
 });
 test('composed fixed part vertices retain original joint-space positions within encoding precision',async()=>{
  const {COMPOSITE_FILES,decodeCompositeAsset,COMPOSITE_STRIDE}=await import('../study-session-games/boss-arena-3d-playcanvas/src/arena-composite-format.js'),{RIGID_LOCAL_ROWS}=await import('../study-session-games/boss-arena-3d-playcanvas/src/arena-rigid-local-data.js');
- const base=decodeMeshLibrary(await bytes('assets/celestial-base.glb'),BASE_NAMES),a=decodeCompositeAsset(await bytes('assets/'+COMPOSITE_FILES.hero),'hero'),v=a.variants['base:2:0'],source=base[v.shapes[0]],m=RIGID_LOCAL_ROWS[v.locals[0]],idx=a.indices[v.offset],j=source.indices[0]*6,dv=new DataView(a.vertices.buffer,a.vertices.byteOffset,a.vertices.byteLength);
+ const base=decodeMeshLibrary(await bytes('assets/celestial-base.glb'),BASE_NAMES),a=decodeCompositeAsset(await bytes('assets/'+COMPOSITE_FILES.hero),'hero'),v=a.variants['base:1:0'],source=base[v.shapes[0]],m=RIGID_LOCAL_ROWS[v.locals[0]],idx=a.indices[v.offset],j=source.indices[0]*6,dv=new DataView(a.vertices.buffer,a.vertices.byteOffset,a.vertices.byteLength);
  for(let k=0;k<3;k++){const expected=m[k]*source.vertices[j]+m[k+4]*source.vertices[j+1]+m[k+8]*source.vertices[j+2]+m[k+12],actual=dv.getInt16(idx*COMPOSITE_STRIDE+k*2,true)/32767*8;near(actual,expected,.00013);}
 });
 

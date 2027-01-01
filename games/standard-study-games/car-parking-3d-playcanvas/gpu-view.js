@@ -8,10 +8,11 @@ export function createGpuView(canvas,onAvailability=()=>{}){
   const root=canvas.closest('main'),notice=root.querySelector('[data-startup-notice]');
   const graphics=createGraphicsControl(root),abort=new AbortController();
   let task,stage,batches,assets,ready=false,closed=false;
-  let vp,color,view,started;
+  let vp,color,view,started,settings,detailTask,lastColor,lastRevision=-1;
+  const previous=new Float32Array(16);
   function availability(active,message){
     if(closed)return;
-    ready=active;
+    ready=active;lastRevision=-1;
     root.classList.toggle('graphics-ready',active);
     root.classList.toggle('graphics-unavailable',!active);
     if(notice){notice.hidden=active;notice.textContent=message;}
@@ -38,7 +39,7 @@ export function createGpuView(canvas,onAvailability=()=>{}){
       stage=engine;
       step='decode';
       const library=await loadStudyAssets(stage.app,abort.signal,n=>{
-        if(notice)notice.textContent='Preparing offline graphics · '+n+'/4';
+        if(notice)notice.textContent='Preparing offline graphics · '+n+'/3';
       });
       if(closed){library.dispose?.();return false;}
       assets=library;
@@ -53,7 +54,12 @@ export function createGpuView(canvas,onAvailability=()=>{}){
     if(!ready)return false;
     try{
       started=performance.now();
-      const config=graphics.frame();
+      const config=graphics.frame();settings=config;
+      if(config.lod<Infinity&&!detailTask){
+        detailTask=assets.loadHigh().then(high=>{
+          if(!closed){assets.high=high;lastRevision=-1;}
+        }).catch(error=>fail(error,'decode'));
+      }
       view=stage.prepare(config);
       if(!view)return false;
       vp=matrix;color=background;
@@ -68,12 +74,21 @@ export function createGpuView(canvas,onAvailability=()=>{}){
     if(!ready)return false;
     try{
       const stats=batches.flush();
-      stage.render(vp,color);
+      // The managed clock continues even when no visible copy has moved.
+      if(stats.changed||view.revision!==lastRevision||color!==lastColor||previous.some((v,i)=>v!==Math.fround(vp[i]))){
+        previous.set(vp);lastColor=color;lastRevision=view.revision;
+        stage.render(vp,color);
+      }
       graphics.publish(stage.kind,view,stats,started);
       return true;
     }catch(error){return fail(error,'render');}
   }
-  return {clock:()=>stage?.clock,prepare:()=>task??=initialize(),ready:()=>ready,begin,model,end,
+  function invalidated(){
+    if(!ready||stage.size.revision!==lastRevision)return true;
+    const config=graphics.frame();
+    return !settings||settings.lod!==config.lod||settings.texture!==config.texture||settings.pixels!==config.pixels;
+  }
+  return {invalidated,clock:()=>stage?.clock,prepare:()=>task??=initialize(),ready:()=>ready,begin,model,end,
     motion:t=>sampleMotion(assets?.curve,t),dispose};
 }
 

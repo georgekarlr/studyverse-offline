@@ -85,7 +85,7 @@ test('one viewport applies mobile limits in place across rotation and profile ch
       limits=opts;
       resize=(width,height)=>{
         canvas.clientWidth=width;canvas.clientHeight=height;
-        const ratio=Math.min(limits.maxDpr*limits.scale,Math.sqrt(limits.maxPixels/(width*height)));
+        const ratio=Math.min(limits.maxDpr,Math.sqrt(limits.maxPixels/(width*height)));
         callback({width,height,backingWidth:Math.floor(width*ratio),backingHeight:Math.floor(height*ratio)});
       };
       resize(canvas.clientWidth,canvas.clientHeight);
@@ -94,10 +94,11 @@ test('one viewport applies mobile limits in place across rotation and profile ch
       }};
     }
   });
-  const surface=open(app,{}, {maxDpr:1.6,scale:.75,pixels:1200000});
-  assert.equal(surface.size.width,960);
+  const surface=open(app,{}, {maxDpr:1.6,pixels:1200000});
+  assert.equal(surface.size.width,1264);
   assert.equal(surface.size.cssWidth,800);
-  for(let i=0;i<300;i++)surface.configure(.75,1200000);
+  assert.equal(limits.scale,undefined);
+  for(let i=0;i<300;i++)surface.configure(1200000);
   assert.equal(updates,0);
   assert.equal(passes,0);
   aa('high');aa('low');
@@ -105,13 +106,13 @@ test('one viewport applies mobile limits in place across rotation and profile ch
   aa('off');
   assert.equal(passes,0);assert.equal(subscriptions,1);
   profile({tier:'low'});
-  assert.equal(surface.size.width,600);
+  assert.equal(surface.size.width,800);
   assert.equal(limits.maxDpr,1);
   assert.equal(limits.maxPixels,960*540);
   resize(3840,2160);
   assert.equal(surface.size.width,960);
   assert.equal(surface.size.cssWidth,3840);
-  surface.configure(1,2000000);
+  surface.configure(2000000);
   assert.equal(limits.maxPixels,960*540);
   profile({tier:'high'});
   assert.equal(limits.maxPixels,2000000);
@@ -196,4 +197,74 @@ test('world labels reuse slots without retaining stale taps or rewriting station
   assert.equal(labels.pick(159,238),null);
   labels.clear();
   assert.equal(nodes.length,0);
+});
+
+test('native instance buffers grow once, preserve wheel pivots and skip stationary uploads',async()=>{
+  const {NullGraphicsDevice,MeshInstance,Mesh,StandardMaterial,GraphNode}=await import('playcanvas');
+  const {createInstances}=await import(new URL('native-instances.js',project));
+  const device=new NullGraphicsDevice(),mat=new StandardMaterial();
+  const model=new MeshInstance(new Mesh(device),mat,new GraphNode());
+  const initial=device.buffers.size;
+  const batch=createInstances(device,model);
+  function draw(moving=false){
+    for(let i=0;i<17;i++)batch.addZ(i,4,1,2,3,4,Math.PI/2,moving&&i===1?0:Math.PI/2);
+    return batch.flush();
+  }
+  try{
+    assert.equal(draw(),true);
+    assert.equal(model.instancingCount,17);
+    assert.equal(device.buffers.size,initial+1);
+    const data=new Float32Array(model.instancingData.vertexBuffer.lock());
+    assert.ok(Math.abs(data[12]+.5*data[8])<1e-6);
+    assert.ok(Math.abs(data[13]+.5*data[9]-4)<1e-6);
+    assert.ok(Math.abs(data[14]+.5*data[10]-3)<1e-6);
+    assert.equal(draw(),false);
+    assert.equal(draw(true),true);
+    assert.equal(batch.flush(),true);
+    assert.equal(model.visible,false);
+    assert.equal(batch.flush(),false);
+    assert.equal(draw(true),true);
+  }finally{
+    batch.dispose();assert.equal(device.buffers.size,initial);
+    model.destroy();mat.destroy();device.destroy();
+  }
+});
+
+test('independent GPU skins share rigid geometry and preserve sampled positions',async()=>{
+  const {NullGraphicsDevice,MeshInstance,StandardMaterial,GraphNode}=await import('playcanvas');
+  const {createSkin}=await import('../standard-study-games/crystal-arena-3d-playcanvas/src/native-skin.js');
+  const device=new NullGraphicsDevice(),material=new StandardMaterial();
+  const geometry={radius:4,indices:new Uint16Array([0,1,2]),vertices:new Float32Array([
+    1,2,3, 0,1,0, 0,0,0,0, 0,1,0, 0,1,0, 0,0,0,0, 1,0,0, 0,1,0, 0,0,0,0
+  ])};
+  const p=new Float32Array(32);
+  p.set([0,0,4,1, 0,3,0,2, -2,0,0,3]);
+  p.set([1,.5,.25],24);
+  const first=createSkin(device,geometry);
+  first.update(p);
+  const second=createSkin(device,geometry,false,first.template);
+  const instances=[first,second].map(s=>{
+    const m=new MeshInstance(s.mesh,material,new GraphNode());
+    s.bind(m);
+    return m;
+  });
+  try{
+    const [a,b]=instances;
+    assert.equal(a.mesh,b.mesh);
+    assert.notEqual(a.skinInstance.boneTexture,b.skinInstance.boneTexture);
+    const vertices=new Float32Array(9);
+    a.mesh.getPositions(vertices);
+    const transformed=instance=>{
+      const m=instance.skinInstance.matrixPalette;
+      return [0,4,8].map(i=>m[i]*vertices[0]+m[i+1]*vertices[1]+m[i+2]*vertices[2]+m[i+3]);
+    };
+    const buffer=a.mesh.vertexBuffer;
+    p[3]=-1;second.update(p);
+    assert.deepEqual(transformed(a),[13,8,1]);
+    assert.deepEqual(transformed(b),[11,8,1]);
+    assert.equal(buffer,b.mesh.vertexBuffer);
+  }finally{
+    for(const m of instances)m.destroy();
+    material.destroy();device.destroy();
+  }
 });

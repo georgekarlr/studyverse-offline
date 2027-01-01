@@ -1,4 +1,5 @@
 import {BoundingSphere,Entity,Frustum,Mat4,Mesh,MeshInstance} from 'playcanvas';
+import {createInstances} from './native-instances.js';
 import {createMaterials} from './playcanvas-materials.js';
 
 // Test the source bounds before expanding visible geometry. The same custom
@@ -47,92 +48,89 @@ export function extractBatches(app,library){
   }
 }
 
-function makePage(app,source,surface){
-  const {points,directions,indices}=source,n=points.length/3;
-  const limit=Math.floor(65535/n);
-  if(!limit)throw Error('Model exceeds the vertex budget.');
-  let positions,normals,colors,uv,faces,capacity=0,dirty=false,count=0,uploaded=0,idle=0;
-  let node,mesh,material;
-  const slots=[];
-  function grow(){
-    const old=capacity;
-    capacity=Math.min(limit,Math.max(1,2*old));
-    function resize(Type,array,length){
-      const result=new Type(capacity*length);
-      if(array)result.set(array);
-      return result;
-    }
-    positions=resize(Float32Array,positions,n*3);
-    normals=resize(Float32Array,normals,n*3);
-    colors=resize(Uint8Array,colors,n*4);
-    uv=resize(Float32Array,uv,n*2);
-    faces=resize(Uint16Array,faces,indices.length);
-    for(let i=old;i<capacity;i++)for(let j=0;j<indices.length;j++){
-      faces[i*indices.length+j]=indices[j]+i*n;
+// Co-moving pieces with the same paint and material need only one matrix.
+// Preserve each piece's local UVs when packing it into the shared bounds.
+export function combineParts(parts,width,depth,height){
+  let size=0,length=0;
+  for(const [mesh] of parts){size+=mesh.points.length;length+=mesh.indices.length;}
+  const points=new Float32Array(size),directions=new Float32Array(size),uv=new Float32Array(size/3*2);
+  const indices=new Uint16Array(length);
+  let v=0,k=0;
+  for(const [mesh,x,y,z,w,d,h] of parts){
+    for(const index of mesh.indices)indices[k++]=v+index;
+    directions.set(mesh.directions,v*3);
+    for(let i=0;i<mesh.points.length;i+=3,v++){
+      const px=mesh.points[i],py=mesh.points[i+1],pz=mesh.points[i+2];
+      points[v*3]=(x+px*w)/width;
+      points[v*3+1]=(y+py*d)/depth;
+      points[v*3+2]=(z+pz*h)/height;
+      uv[v*2]=px+.5;uv[v*2+1]=py+.5+pz;
     }
   }
-  function append(x,y,z,w,d,h,angle,spin,palette){
-    const index=count++,prev=slots[index];
-    let same=prev&&prev.paint.length===palette.length;
-    if(same)for(let i=0;i<palette.length;i++)if(prev.paint[i]!==palette[i]){same=false;break;}
-    if(prev&&prev.x===x&&prev.y===y&&prev.z===z&&prev.w===w&&prev.d===d&&prev.h===h&&
-      prev.angle===angle&&prev.spin===spin&&same)return;
+  return {points,directions,indices,uv};
+}
+
+// Road surfaces have continuous world-space UVs. Bake these flat tiles together
+// and keep them until the visible set changes. All movable copies use matrices.
+function groundBatch(app,source,surface,mat){
+  const {points,indices}=source,slots=[];
+  const mesh=new Mesh(app.graphicsDevice),node=new Entity('Ground',app);
+  let count=0,used=0,dirty=false,instance;
+  function add(x,y,z,w,d,h,color){
+    const old=slots[count++];
+    if(old&&old.x===x&&old.y===y&&old.z===z&&old.w===w&&old.d===d&&old.h===h&&old.color===color)return;
+    slots[count-1]={x,y,z,w,d,h,color};
     dirty=true;
-    if(index===capacity)grow();
-    const slot=prev??(slots[index]={paint:[],swatch:new Uint32Array(5)});
-    slot.x=x;slot.y=y;slot.z=z;slot.w=w;slot.d=d;slot.h=h;slot.angle=angle;slot.spin=spin;
-    const swatch=slot.swatch;
-    if(!same){
-      slot.paint.length=palette.length;
-      for(let i=0;i<palette.length;i++)slot.paint[i]=palette[i];
-      for(let i=0;i<5;i++){
-        const color=(palette.length>=5?palette[i]:palette[i===3?1:i===4?2:i])??palette[1]??palette[0];
-        swatch[i]=parseInt(color.slice(1),16);
+  }
+  function flush(){
+    const changed=dirty||count!==used;
+    if(changed&&count){
+      const n=count*points.length/3;
+      const pos=new Float32Array(n*3),uv=new Float32Array(n*2),colors=new Uint8Array(n*4);
+      const faces=n>65535?new Uint32Array(count*indices.length):new Uint16Array(count*indices.length);
+      for(let k=0,v=0;k<count;k++){
+        const {x,y,z,w,d,h,color}=slots[k],rgb=parseInt(color.slice(1),16);
+        for(let j=0;j<indices.length;j++)faces[k*indices.length+j]=v+indices[j];
+        for(let i=0;i<points.length;i+=3,v++){
+          const px=x+w*points[i],py=y+d*points[i+1];
+          pos[3*v]=px;pos[3*v+1]=py;pos[3*v+2]=z+h*points[i+2];
+          uv[v*2]=surface===2?px*.005:(px+.5)*.25;uv[v*2+1]=surface===2?py*.005:py*.25;
+          colors[v*4]=rgb>>16;colors[v*4+1]=rgb>>8;colors[v*4+2]=rgb;colors[v*4+3]=255;
+        }
+      }
+      mesh.setPositions(pos);mesh.setColors32(colors);mesh.setUvs(0,uv);mesh.setIndices(faces);mesh.update();
+      if(!instance){
+        instance=new MeshInstance(mesh,mat,node);
+        node.addComponent('render',{meshInstances:[instance],castShadows:false,receiveShadows:false});
+        app.root.addChild(node);
       }
     }
-    const c=Math.cos(angle),s=Math.sin(angle),ca=Math.cos(spin),sa=Math.sin(spin);
-    for(let i=0,v=index*n;i<points.length;i+=3,v++){
-      const px=points[i],py=points[i+1],pz=points[i+2];
-      const nx=directions[i],ny=directions[i+1],nz=directions[i+2];
-      const dx=w*px,dy=ca*d*py-sa*h*(pz-.5),dz=sa*d*py+ca*h*(pz-.5)+h*.5;
-      const wx=x+c*dx-s*dy,wy=y+s*dx+c*dy;
-      positions[v*3]=wx;positions[v*3+1]=wy;positions[v*3+2]=z+dz;
-      const a=nx/w,b=ca*ny/d-sa*nz/h,f=sa*ny/d+ca*nz/h;
-      const inv=1/Math.hypot(a,b,f);
-      normals[v*3]=(c*a-s*b)*inv;normals[v*3+1]=(s*a+c*b)*inv;normals[v*3+2]=f*inv;
-      const ax=Math.abs(nx),ay=Math.abs(ny),az=Math.abs(nz);
-      const tint=swatch[az>=Math.max(ax,ay)?0:ax>ay?(nx>0?2:4):(ny>0?3:1)];
-      colors[v*4]=tint>>16;colors[v*4+1]=tint>>8;colors[v*4+2]=tint;colors[v*4+3]=255;
-      uv[v*2]=surface===2?wx*.005:surface===3?(wx+.5)*.25:px+.5;
-      uv[v*2+1]=surface===2?wy*.005:surface===3?wy*.25:py+.5+(surface===0?pz:0);
-    }
+    node.enabled=count>0;used=count;count=0;dirty=false;
+    return changed;
   }
-  function flush(mat,stats){
-    if(!count){
-      if(node)node.enabled=false;
-      return ++idle<=180;
-    }
-    idle=0;
-    if(!mesh)mesh=new Mesh(app.graphicsDevice);
-    if(dirty||uploaded!==count){
-      const size=count*n;
-      mesh.setPositions(positions,3,size);mesh.setNormals(normals,3,size);
-      mesh.setColors32(colors,size);mesh.setUvs(0,uv,2,size);
-      if(uploaded!==count)mesh.setIndices(faces,count*indices.length);
-      mesh.update();uploaded=count;dirty=false;
-    }
-    if(!node){
-      node=new Entity('Scene batch',app);
-      node.addComponent('render',{meshInstances:[new MeshInstance(mesh,mat,node)],
-        castShadows:false,receiveShadows:false});
-      app.root.addChild(node);
-    }else if(material!==mat)node.render.meshInstances[0].material=mat;
-    material=mat;node.enabled=true;
-    stats.groups++;stats.triangles+=count*indices.length/3;
-    return true;
+  return {add,flush,get count(){return count;},dispose(){node.destroy();}};
+}
+
+function rigidBatch(app,source,surface,mat,palette){
+  const {points,directions,indices}=source,n=points.length/3;
+  const colors=new Uint8Array(n*4),uv=new Float32Array(n*2);
+  const paint=palette.map(color=>parseInt(color.slice(1),16));
+  for(let i=0,v=0;i<points.length;i+=3,v++){
+    const nx=directions[i],ny=directions[i+1],nz=directions[i+2];
+    const ax=Math.abs(nx),ay=Math.abs(ny),az=Math.abs(nz);
+    const side=az>=Math.max(ax,ay)?0:ax>ay?(nx>0?2:4):(ny>0?3:1);
+    const tint=paint[paint.length<5&&side>=3?side-2:side]??paint[1]??paint[0];
+    colors[v*4]=tint>>16;colors[v*4+1]=tint>>8;colors[v*4+2]=tint;colors[v*4+3]=255;
+    uv[v*2]=points[i]+.5;uv[v*2+1]=points[i+1]+.5+(surface===0?points[i+2]:0);
   }
-  return {append,flush,reset(){count=0;},get full(){return count===limit;},
-    dispose(){if(node)node.destroy();else mesh?.destroy();}};
+  const node=new Entity('Scene copies',app),mesh=new Mesh(app.graphicsDevice);
+  mesh.setPositions(points);mesh.setNormals(directions);mesh.setColors32(colors);
+  mesh.setUvs(0,source.uv||uv);mesh.setIndices(indices);mesh.update();
+  const instance=new MeshInstance(mesh,mat,node),copies=createInstances(app.graphicsDevice,instance);
+  node.addComponent('render',{meshInstances:[instance],castShadows:false,receiveShadows:false});
+  app.root.addChild(node);
+  return {add:copies.addZ,flush:copies.flush,get count(){return copies.count;},
+    dispose(){copies.dispose();node.destroy();}};
 }
 
 export function createBatches(app,assets){
@@ -140,43 +138,43 @@ export function createBatches(app,assets){
   let config,shadow;
   function begin(matrix,settings,view){
     clip.set(matrix,view.height);config=settings;shadow=view.shadow;
-    for(const group of groups.values()){
-      group.page=0;
-      for(const page of group.pages)page.reset();
-    }
   }
   function model(x,y,z,w,d,h,palette,angle=0,name='block',layer=0,options={}){
     if(!Number.isFinite(x+y+z+w+d+h+angle)||w<=0||d<=0||h<=0)return;
     if(options.contact&&shadow==='off')return;
     const size=clip.diameter(x,y,z+h/2,Math.hypot(w,d,h)*.501);
     if(size<0)return;
-    const high=!!assets.high[name]&&size>=config.lod;
+    const high=!!assets.high?.[name]&&size>=config.lod;
     const source=high?assets.high[name]:assets.base[name];
     const surface=options.contact?-1:options.surface||(options.unlit?1:0);
     const opacity=options.contact ? (shadow==='low' ? .23 : shadow==='high' ? .45 : .38) : (options.opacity??1);
-    const key=name+'/'+high+'/'+layer+'/'+surface+'/'+opacity;
+    const ground=surface===2||surface===3;
+    const key=name+'/'+high+'/'+layer+'/'+surface+'/'+opacity+'/'+config.texture+'/'+(ground?'':palette.join(''));
     let group=groups.get(key);
     if(!group){
-      group={pages:[],page:0,layer,surface,opacity};groups.set(key,group);
+      const mat=materials.get(layer,surface,config.texture,opacity);
+      const batch=ground?groundBatch(app,source,surface,mat):rigidBatch(app,source,surface,mat,palette);
+      group={batch,triangles:source.indices.length/3,idle:0};
+      groups.set(key,group);
     }
-    if(group.pages[group.page]?.full)group.page++;
-    const page=group.pages[group.page]??=makePage(app,source,surface);
-    page.append(x,y,z,w,d,h,angle,options.spin||0,palette);
+    if(ground)group.batch.add(x,y,z,w,d,h,palette[0]);
+    else group.batch.add(x,y,z,w,d,h,angle,options.spin||0);
   }
   function flush(){
-    const stats={groups:0,triangles:0};
+    const stats={groups:0,triangles:0,changed:false};
     for(const [key,group] of groups){
-      const {layer,surface,opacity,pages}=group;
-      const mat=materials.get(layer,surface,config.texture,opacity);
-      for(let i=pages.length-1;i>=0;i--){
-        if(!pages[i].flush(mat,stats)){pages[i].dispose();pages.splice(i,1);}
+      const batch=group.batch;
+      if(batch.count){
+        stats.groups++;stats.triangles+=group.triangles*batch.count;group.idle=0;
+      }else if(++group.idle>180){
+        batch.dispose();groups.delete(key);continue;
       }
-      if(!pages.length)groups.delete(key);
+      if(batch.flush())stats.changed=true;
     }
     return stats;
   }
   function dispose(){
-    for(const group of groups.values())for(const page of group.pages)page.dispose();
+    for(const {batch} of groups.values())batch.dispose();
     groups.clear();materials.dispose();
   }
   return {begin,model,flush,dispose};

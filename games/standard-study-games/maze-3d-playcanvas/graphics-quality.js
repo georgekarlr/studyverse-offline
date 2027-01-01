@@ -1,7 +1,7 @@
 import {getPerformanceProfile} from 'studyverse/sdk';
 const presets={
-  Auto:{scale:1,lod:24},Low:{scale:.55,lod:48},Medium:{scale:.75,lod:28},
-  High:{scale:1,lod:14},Ultra:{scale:1,lod:6}
+  Auto:{lod:24},Low:{lod:48},Medium:{lod:28},
+  High:{lod:14},Ultra:{lod:6}
 };
 export function createGraphicsControl(root){
   const select=root.querySelector('[data-graphics-quality]');
@@ -13,7 +13,7 @@ export function createGraphicsControl(root){
     if(mode!==lastMode||profile!==lastProfile){
       lastMode=mode;lastProfile=profile;
       const preset=presets[mode]||presets.Auto,low=mode==='Low'||profile?.tier==='low';
-      config={scale:preset.scale,lod:low?Infinity:preset.lod*(profile?.lodScale??1),
+      config={lod:low?Infinity:preset.lod*(profile?.lodScale??1),
         texture:!low,pixels:low?1050000:2100000};
     }
     return config;

@@ -128,7 +128,7 @@ test('open arena retains floor design and tower at every supported radius withou
 });
 test('fixed graphics remain identical under sustained slow and fast samples and pauses',async()=>{
  const {createGraphicsQuality,FIXED_GRAPHICS}=await import('../study-session-games/crystal-arena-3d-playcanvas/src/rendering/graphics-quality.js');
- const q=createGraphicsQuality();assert(Object.isFrozen(FIXED_GRAPHICS));assert.deepEqual(q.config(),{name:'Medium',scale:.75,pixels:1200000,shadow:512,shadowEvery:2,lod:30,staticLow:true});
+ const q=createGraphicsQuality();assert(Object.isFrozen(FIXED_GRAPHICS));assert.deepEqual(q.config(),{name:'Medium',pixels:1200000,shadow:512,lod:30});
  assert.equal(q.set,undefined);
  let reads=0,fps=20;
  q.connect(()=>{reads++;return {fps,gpuElapsedMs:null,frameIntervalP95Ms:1000/fps,worstFrameIntervalMs:1000/fps+5};});

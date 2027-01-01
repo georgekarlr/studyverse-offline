@@ -1,3 +1,4 @@
+import {createSkin} from '../native-skin.js';
 import {samplePalette} from './animation-playback.js';
 import {Mesh} from 'playcanvas';
 import {PART_FLOATS,VERTEX_FLOATS} from './composite-format.js';
@@ -78,7 +79,15 @@ export function bakeScenery(device,meshes,items,floor){
   return mesh;
 }
 
-export function createActorMesh(device,asset){
+export function createActorMesh(device,asset,actor,template){
+  if(actor){
+    const skin=createSkin(device,asset,false,template);
+    const pose=new Float32Array(asset.slots*PART_FLOATS);
+    return {mesh:skin.mesh,bind:skin.bind,template:skin.template,update(item){
+      samplePalette(asset,item,pose,0);
+      skin.update(pose,item.color,item.glow);
+    }};
+  }
   const mesh=new Mesh(device);
   const out=buffers(asset.vertices.length/VERTEX_FLOATS);
   const previous=asset.animated?new Float32Array(asset.slots*PART_FLOATS):null;

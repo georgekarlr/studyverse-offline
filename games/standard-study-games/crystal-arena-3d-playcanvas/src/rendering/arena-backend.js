@@ -26,7 +26,7 @@ export async function createArenaBackend({canvas,layout,assets,signal,camera,qua
     if(signal.aborted)throw Error('Cancelled');
     crystals=createCrystalPresentation(assets.meshes);
     poses=createPoseWork(assets.meshes);
-    temple=createTempleScene(stage.app,assets,layout);
+    temple=createTempleScene(stage.app,assets,layout,stage.size.lowPower||quality.config().shadow===0);
     signal.addEventListener('abort',dispose,{once:true});
   }catch(error){dispose();throw error;}
   function draw(view){
@@ -34,14 +34,15 @@ export async function createArenaBackend({canvas,layout,assets,signal,camera,qua
     try{
       const now=performance.now(),config=quality.config(),size=stage.prepare(config);
       if(!size)return;
+      const low=size.lowPower||config.shadow===0;
       if(view.layout!==layout){
-        layout=view.layout;temple.rebuild(layout);crystals.clear();poses.reset();
+        layout=view.layout;temple.rebuild(layout,low);crystals.clear();poses.reset();
       }
       const frame=camera.frame(view,size.width,size.height);
       const visuals=crystals.frame(view,frame.reduced);
-      const commands=presentation.frame(view,frame.reduced,visuals,size.lowPower);
+      const commands=presentation.frame(view,frame.reduced,visuals,low);
       poses.prepare(commands);
-      temple.submit(commands,size.contacts);
+      temple.submit(commands,size.contacts,frame,size.height,config.lod,low);
       stage.render(frame.eye,frame.target);
       labels.update(view,visuals,stage.camera,size.cssWidth,size.cssHeight);
       quality.record(size,stage.kind,performance.now()-now,view.presentation);

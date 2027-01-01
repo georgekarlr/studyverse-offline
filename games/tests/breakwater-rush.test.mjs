@@ -38,10 +38,13 @@ import {
 } from '../study-session-games/breakwater-rush-3d-playcanvas/src/course.js';
 const base = new URL('../study-session-games/breakwater-rush-3d-playcanvas/', import.meta.url);
 
-test('all assets are local GLBs, with named nodes and one animated rig', () => {
+test('local GLBs share one deck texture and use one animated rig', () => {
   const meta = JSON.parse(readFileSync(new URL('studyverse.game.json', base)));
   assert.equal(meta.supported_types.length, 7);
   assert.equal(meta.session_requirements.requiredCheckMode, 'after_answering');
+  const wood = readFileSync(new URL('assets/timber.jpg', base));
+  assert.equal(wood.readUInt16BE(0), 0xffd8);
+  assert.equal(wood.readUInt16BE(wood.length - 2), 0xffd9);
   for (const [id, entry] of Object.entries(assets)) {
     const bytes = readFileSync(new URL(entry.path, base));
     assert.equal(bytes.byteLength, entry.bytes);
@@ -68,8 +71,12 @@ test('all assets are local GLBs, with named nodes and one animated rig', () => {
       entry.clips,
     );
     assert.equal(doc.materials[0].name, entry.material);
-    // All color maps must travel inside the model, including low-tier scenery.
-    if (id !== 'courier') assert.ok(doc.images.length > 0);
+    if (entry.section) {
+      assert.equal(doc.images, undefined);
+      assert.ok(entry.timber.includes('Course'));
+      assert.deepEqual(entry.timber, doc.meshes.filter(mesh =>
+        mesh.primitives[0].attributes.TEXCOORD_0 !== undefined).map(mesh => mesh.name));
+    } else if (id !== 'courier') assert.ok(doc.images.length > 0);
     for (const image of doc.images || []) {
       assert.equal(image.uri, undefined);
       assert.equal(image.mimeType, 'image/jpeg');

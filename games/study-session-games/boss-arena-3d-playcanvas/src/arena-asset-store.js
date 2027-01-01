@@ -11,11 +11,11 @@ async function read(path,limit,signal){
  if(signal.aborted||!(bytes instanceof ArrayBuffer)||!bytes.byteLength||bytes.byteLength>limit||(meta&&bytes.byteLength!==meta.byteLength))throw Error('Arena resource read failed.');return bytes;
 }
 export async function loadArenaAssets(app,signal,onProgress=()=>{}){
- // High-detail rigid pieces are baked into the composed actor assets offline.
+ // Only loose effects need the rigid library. Actors carry their own geometry.
  const {meshes:base}=await loadLibrary(app,'assets/celestial-base.glb',BASE_NAMES,signal,512*1024);
  onProgress(1,14);
  const environment=decodeCompositeAsset(await read('assets/'+COMPOSITE_FILES.environment,8*1024*1024,signal),'environment');
- const material=environment.material;if(material.byteLength!==256*256*5)throw Error('Invalid arena material data.');onProgress(2,14);
+ onProgress(2,14);
  const art=await read('assets/celestial-ui.svg',64*1024,signal),svg=new TextDecoder('utf-8',{fatal:true}).decode(art);
  if(!svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg"')||!svg.endsWith('</svg>')||!svg.includes('viewBox="0 0 24 360"')||/<(?:script|foreignObject|image|use|style|a)\b|\son[a-z]+\s*=|\bhref\s*=|<!/i.test(svg))throw Error('Invalid arena interface artwork.');
  onProgress(3,14);
@@ -46,5 +46,5 @@ export async function loadArenaAssets(app,signal,onProgress=()=>{}){
  }
  if(signal.aborted)throw Error('Arena loading canceled.');
  const uiUrl=URL.createObjectURL(new Blob([art],{type:'image/svg+xml'})),hudUrl=URL.createObjectURL(new Blob([hud],{type:'image/svg+xml'}));onProgress(14,14);
- let disposed=false;return {base,shield,composites,material:{bytes:material,size:256},uiUrl,hudUrl,dispose(){if(disposed)return;disposed=true;URL.revokeObjectURL(uiUrl);URL.revokeObjectURL(hudUrl);}};
+ let disposed=false;return {base,shield,composites,uiUrl,hudUrl,dispose(){if(disposed)return;disposed=true;URL.revokeObjectURL(uiUrl);URL.revokeObjectURL(hudUrl);}};
 }

@@ -427,8 +427,11 @@ export const assets = {
   },
   "section1": {
     "path": "assets/section1.glb",
-    "revision": 3,
+    "revision": 4,
     "section": 1,
+    "timber": [
+      "Course"
+    ],
     "tier": "shared",
     "fallback": null,
     "dependencies": [
@@ -436,8 +439,8 @@ export const assets = {
     ],
     "required": true,
     "material": "Harbor",
-    "bytes": 259912,
-    "bufferBytes": 256636,
+    "bytes": 203228,
+    "bufferBytes": 200224,
     "nodes": [
       "Course",
       "ShadowCourse",
@@ -503,8 +506,11 @@ export const assets = {
   },
   "section2": {
     "path": "assets/section2.glb",
-    "revision": 3,
+    "revision": 4,
     "section": 2,
+    "timber": [
+      "Course"
+    ],
     "tier": "shared",
     "fallback": null,
     "dependencies": [
@@ -512,8 +518,8 @@ export const assets = {
     ],
     "required": true,
     "material": "Harbor",
-    "bytes": 246472,
-    "bufferBytes": 242580,
+    "bytes": 189784,
+    "bufferBytes": 186168,
     "nodes": [
       "Course",
       "ShadowCourse",
@@ -592,8 +598,13 @@ export const assets = {
   },
   "section3": {
     "path": "assets/section3.glb",
-    "revision": 3,
+    "revision": 4,
     "section": 3,
+    "timber": [
+      "Course",
+      "Ferry0",
+      "Ferry1"
+    ],
     "tier": "shared",
     "fallback": null,
     "dependencies": [
@@ -601,8 +612,8 @@ export const assets = {
     ],
     "required": true,
     "material": "Harbor",
-    "bytes": 244328,
-    "bufferBytes": 237012,
+    "bytes": 187636,
+    "bufferBytes": 180600,
     "nodes": [
       "Course",
       "ShadowCourse",
@@ -746,8 +757,11 @@ export const assets = {
   },
   "section4": {
     "path": "assets/section4.glb",
-    "revision": 3,
+    "revision": 4,
     "section": 4,
+    "timber": [
+      "Course"
+    ],
     "tier": "shared",
     "fallback": null,
     "dependencies": [
@@ -755,8 +769,8 @@ export const assets = {
     ],
     "required": true,
     "material": "Harbor",
-    "bytes": 232216,
-    "bufferBytes": 226428,
+    "bytes": 175532,
+    "bufferBytes": 170016,
     "nodes": [
       "Course",
       "ShadowCourse",
@@ -874,8 +888,11 @@ export const assets = {
   },
   "section5": {
     "path": "assets/section5.glb",
-    "revision": 3,
+    "revision": 4,
     "section": 5,
+    "timber": [
+      "Course"
+    ],
     "tier": "shared",
     "fallback": null,
     "dependencies": [
@@ -883,8 +900,8 @@ export const assets = {
     ],
     "required": true,
     "material": "Harbor",
-    "bytes": 252232,
-    "bufferBytes": 248368,
+    "bytes": 195544,
+    "bufferBytes": 191956,
     "nodes": [
       "Course",
       "ShadowCourse",
@@ -963,8 +980,11 @@ export const assets = {
   },
   "section6": {
     "path": "assets/section6.glb",
-    "revision": 3,
+    "revision": 4,
     "section": 6,
+    "timber": [
+      "Course"
+    ],
     "tier": "shared",
     "fallback": null,
     "dependencies": [
@@ -972,8 +992,8 @@ export const assets = {
     ],
     "required": true,
     "material": "Harbor",
-    "bytes": 367696,
-    "bufferBytes": 363180,
+    "bytes": 311012,
+    "bufferBytes": 306768,
     "nodes": [
       "Course",
       "ShadowCourse",
@@ -1065,8 +1085,11 @@ export const assets = {
   },
   "section7": {
     "path": "assets/section7.glb",
-    "revision": 3,
+    "revision": 4,
     "section": 7,
+    "timber": [
+      "Course"
+    ],
     "tier": "shared",
     "fallback": null,
     "dependencies": [
@@ -1074,8 +1097,8 @@ export const assets = {
     ],
     "required": true,
     "material": "Harbor",
-    "bytes": 265956,
-    "bufferBytes": 261420,
+    "bytes": 209272,
+    "bufferBytes": 205008,
     "nodes": [
       "Course",
       "ShadowCourse",
@@ -1167,8 +1190,11 @@ export const assets = {
   },
   "section8": {
     "path": "assets/section8.glb",
-    "revision": 3,
+    "revision": 4,
     "section": 8,
+    "timber": [
+      "Course"
+    ],
     "tier": "shared",
     "fallback": null,
     "dependencies": [
@@ -1176,8 +1202,8 @@ export const assets = {
     ],
     "required": true,
     "material": "Harbor",
-    "bytes": 340648,
-    "bufferBytes": 336108,
+    "bytes": 283964,
+    "bufferBytes": 279696,
     "nodes": [
       "Course",
       "ShadowCourse",
@@ -1269,8 +1295,11 @@ export const assets = {
   },
   "section9": {
     "path": "assets/section9.glb",
-    "revision": 3,
+    "revision": 4,
     "section": 9,
+    "timber": [
+      "Course"
+    ],
     "tier": "shared",
     "fallback": null,
     "dependencies": [
@@ -1278,8 +1307,8 @@ export const assets = {
     ],
     "required": true,
     "material": "Harbor",
-    "bytes": 265536,
-    "bufferBytes": 262260,
+    "bytes": 208848,
+    "bufferBytes": 205848,
     "nodes": [
       "Course",
       "ShadowCourse",
@@ -1345,8 +1374,13 @@ export const assets = {
   },
   "section10": {
     "path": "assets/section10.glb",
-    "revision": 3,
+    "revision": 4,
     "section": 10,
+    "timber": [
+      "Course",
+      "Raft0",
+      "Raft1"
+    ],
     "tier": "shared",
     "fallback": null,
     "dependencies": [
@@ -1354,8 +1388,8 @@ export const assets = {
     ],
     "required": true,
     "material": "Harbor",
-    "bytes": 276652,
-    "bufferBytes": 270572,
+    "bytes": 219968,
+    "bufferBytes": 214160,
     "nodes": [
       "Course",
       "ShadowCourse",
@@ -1473,8 +1507,11 @@ export const assets = {
   },
   "section11": {
     "path": "assets/section11.glb",
-    "revision": 3,
+    "revision": 4,
     "section": 11,
+    "timber": [
+      "Course"
+    ],
     "tier": "shared",
     "fallback": null,
     "dependencies": [
@@ -1482,8 +1519,8 @@ export const assets = {
     ],
     "required": true,
     "material": "Harbor",
-    "bytes": 217448,
-    "bufferBytes": 212940,
+    "bytes": 160760,
+    "bufferBytes": 156528,
     "nodes": [
       "Course",
       "ShadowCourse",
@@ -1575,8 +1612,11 @@ export const assets = {
   },
   "section12": {
     "path": "assets/section12.glb",
-    "revision": 3,
+    "revision": 4,
     "section": 12,
+    "timber": [
+      "Course"
+    ],
     "tier": "shared",
     "fallback": null,
     "dependencies": [
@@ -1584,8 +1624,8 @@ export const assets = {
     ],
     "required": true,
     "material": "Harbor",
-    "bytes": 261516,
-    "bufferBytes": 256324,
+    "bytes": 204824,
+    "bufferBytes": 199912,
     "nodes": [
       "Course",
       "ShadowCourse",
@@ -1690,8 +1730,11 @@ export const assets = {
   },
   "section13": {
     "path": "assets/section13.glb",
-    "revision": 3,
+    "revision": 4,
     "section": 13,
+    "timber": [
+      "Course"
+    ],
     "tier": "shared",
     "fallback": null,
     "dependencies": [
@@ -1699,8 +1742,8 @@ export const assets = {
     ],
     "required": true,
     "material": "Harbor",
-    "bytes": 220860,
-    "bufferBytes": 216360,
+    "bytes": 164172,
+    "bufferBytes": 159948,
     "nodes": [
       "Course",
       "ShadowCourse",
@@ -1792,8 +1835,11 @@ export const assets = {
   },
   "section14": {
     "path": "assets/section14.glb",
-    "revision": 3,
+    "revision": 4,
     "section": 14,
+    "timber": [
+      "Course"
+    ],
     "tier": "shared",
     "fallback": null,
     "dependencies": [
@@ -1801,8 +1847,8 @@ export const assets = {
     ],
     "required": true,
     "material": "Harbor",
-    "bytes": 256128,
-    "bufferBytes": 252228,
+    "bytes": 199440,
+    "bufferBytes": 195816,
     "nodes": [
       "Course",
       "ShadowCourse",
@@ -1881,8 +1927,11 @@ export const assets = {
   },
   "section15": {
     "path": "assets/section15.glb",
-    "revision": 3,
+    "revision": 4,
     "section": 15,
+    "timber": [
+      "Course"
+    ],
     "tier": "shared",
     "fallback": null,
     "dependencies": [
@@ -1890,8 +1939,8 @@ export const assets = {
     ],
     "required": true,
     "material": "Harbor",
-    "bytes": 229640,
-    "bufferBytes": 225172,
+    "bytes": 172956,
+    "bufferBytes": 168760,
     "nodes": [
       "Course",
       "ShadowCourse",
@@ -1983,8 +2032,11 @@ export const assets = {
   },
   "section16": {
     "path": "assets/section16.glb",
-    "revision": 3,
+    "revision": 4,
     "section": 16,
+    "timber": [
+      "Course"
+    ],
     "tier": "shared",
     "fallback": null,
     "dependencies": [
@@ -1992,8 +2044,8 @@ export const assets = {
     ],
     "required": true,
     "material": "Harbor",
-    "bytes": 274908,
-    "bufferBytes": 270348,
+    "bytes": 218224,
+    "bufferBytes": 213936,
     "nodes": [
       "Course",
       "ShadowCourse",
@@ -2085,8 +2137,11 @@ export const assets = {
   },
   "section17": {
     "path": "assets/section17.glb",
-    "revision": 3,
+    "revision": 4,
     "section": 17,
+    "timber": [
+      "Course"
+    ],
     "tier": "shared",
     "fallback": null,
     "dependencies": [
@@ -2094,8 +2149,8 @@ export const assets = {
     ],
     "required": true,
     "material": "Harbor",
-    "bytes": 233620,
-    "bufferBytes": 229076,
+    "bytes": 176932,
+    "bufferBytes": 172664,
     "nodes": [
       "Course",
       "ShadowCourse",
@@ -2187,8 +2242,14 @@ export const assets = {
   },
   "section18": {
     "path": "assets/section18.glb",
-    "revision": 3,
+    "revision": 4,
     "section": 18,
+    "timber": [
+      "Course",
+      "Tile0",
+      "Tile1",
+      "Tile2"
+    ],
     "tier": "shared",
     "fallback": null,
     "dependencies": [
@@ -2196,8 +2257,8 @@ export const assets = {
     ],
     "required": true,
     "material": "Harbor",
-    "bytes": 268224,
-    "bufferBytes": 260740,
+    "bytes": 211528,
+    "bufferBytes": 204328,
     "nodes": [
       "Course",
       "ShadowCourse",
@@ -2341,8 +2402,11 @@ export const assets = {
   },
   "section19": {
     "path": "assets/section19.glb",
-    "revision": 3,
+    "revision": 4,
     "section": 19,
+    "timber": [
+      "Course"
+    ],
     "tier": "shared",
     "fallback": null,
     "dependencies": [
@@ -2350,8 +2414,8 @@ export const assets = {
     ],
     "required": true,
     "material": "Harbor",
-    "bytes": 312056,
-    "bufferBytes": 307548,
+    "bytes": 255368,
+    "bufferBytes": 251136,
     "nodes": [
       "Course",
       "ShadowCourse",
@@ -2443,8 +2507,11 @@ export const assets = {
   },
   "section20": {
     "path": "assets/section20.glb",
-    "revision": 3,
+    "revision": 4,
     "section": 20,
+    "timber": [
+      "Course"
+    ],
     "tier": "shared",
     "fallback": null,
     "dependencies": [
@@ -2452,8 +2519,8 @@ export const assets = {
     ],
     "required": true,
     "material": "Harbor",
-    "bytes": 242428,
-    "bufferBytes": 239152,
+    "bytes": 185740,
+    "bufferBytes": 182740,
     "nodes": [
       "Course",
       "ShadowCourse",

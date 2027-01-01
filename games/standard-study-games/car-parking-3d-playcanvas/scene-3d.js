@@ -37,10 +37,9 @@ export function createScene3D(canvas,onAvailability){
     const sx=w/50,sy=l/82;
     const part=(x,y,z,a,b,h,color,asset=false,material=0)=>box(car,x*sx,y*sy,z,a*sx,b*sy,h,color,asset,material);
     for(const x of [-19,19])for(const y of [-25,25]){wheel(car,x*sx,y*sy,sx,sy,visual?.wheelPhase||0,y<0?(visual?.steer||0)*.32:0);}
-    part(0,0,7,40,82,17,colors,'study-detail',0);
+    part(0,0,7,46,82,39,colors,'shell',0);
     part(0,4,24,33,38,20,palette.glass,'cabin',1);
-    part(0,5,43,28,26,3,colors,'roof',0);
-    for(const side of [-1,1]){part(side*19,-6,29,6,8,4,colors,'mirror',0);part(side*19,5,19,2,10,2,palette.rubber,'trim',2);}
+    for(const side of [-1,1])part(side*19,5,19,2,10,2,palette.rubber,'trim',2);
     part(0,-40,13,21,2,6,palette.rubber,'grille',2);
     for(const x of [-13,13]){part(x,-38,23,9,4,2,palette.light,'lamp-lens',1);part(x,38,20,9,4,3,visual?.braking?bright:visual&&car.speed< -2?palette.light:rear,'lamp-lens',1);}
     part(0,-36,7,32,5,5,palette.rubber,'bumper',2);part(0,36,7,32,5,5,palette.rubber,'bumper',2);

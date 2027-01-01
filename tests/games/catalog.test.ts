@@ -74,6 +74,7 @@ test('Compile and run the combined catalog with the platform PlayCanvas package'
     const methods=['has','getMetadata'];
     if (project.assetManifest.some(f=>f.path.endsWith('.bin'))) methods.push('readArrayBuffer');
     if (project.assetManifest.some(f=>f.path.endsWith('.glb'))) methods.push('loadModel');
+    if (project.assetManifest.some(f=>f.path.endsWith('.jpg'))) methods.push('loadTexture');
     assert.deepEqual(analysis.assetMethods?.slice().sort(),methods.sort());
     const source=buildGuestAssetRuntimeScript({tokenExpr:'"test"',methods:analysis.assetMethods,manifest:project.assetManifest});
     assert.doesNotMatch(source,/__cachedAssetUrls|__loadProgressive|__createStreamedLod|__createLod/);

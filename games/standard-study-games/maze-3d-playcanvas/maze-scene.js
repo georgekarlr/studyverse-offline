@@ -5,9 +5,14 @@ import {blend,reducedMotion} from './visual-motion.js';
 
 export function createMazeScene(canvas,onAvailability){
   const view=createWorldView(canvas,onAvailability);
-  let pose=null,clock=0;
+  let pose=null,clock=0,pulsing=false,arrow=false,lastReduced;
   function draw({world,position,cell,tileView,hazard,dt=0,instant=false}){
     const reduced=instant||reducedMotion();clock+=reduced?0:dt;
+    // A zero-delta call is an explicit map, tracking, resize or reset request.
+    const visible=!!hazard&&view.visible(hazard.x,hazard.y);
+    if(dt>0&&pose?.t===1&&pose.toX===position.x&&pose.toY===position.y&&lastReduced===reduced&&
+      !pulsing&&!arrow&&!visible&&!view.invalidated())return;
+    lastReduced=reduced;arrow=visible;pulsing=false;
     if(!pose||reduced)pose={x:position.x,y:position.y,fromX:position.x,fromY:position.y,toX:position.x,toY:position.y,t:1,dx:0,dy:-1};
     if(pose.toX!==position.x||pose.toY!==position.y){const dx=position.x-pose.toX,dy=position.y-pose.toY;pose={x:pose.toX,y:pose.toY,fromX:pose.toX,fromY:pose.toY,toX:position.x,toY:position.y,t:Math.abs(dx)+Math.abs(dy)===1?0:1,dx,dy};}
     pose.t=Math.min(1,pose.t+dt/.12);const k=view.motion(pose.t);pose.x=blend(pose.fromX,pose.toX,k);pose.y=blend(pose.fromY,pose.toY,k);
@@ -26,6 +31,7 @@ export function createMazeScene(canvas,onAvailability){
       }else if(kind==='gate'||kind==='target'){
         const colors=kind==='target'?TILES.target:TILES.gate;
         for(const [dx,dy,z,w,d,h,mesh] of GATE_PARTS)view.model(x+dx,y+dy,z,w,d,h,colors,mesh,3);
+        pulsing=!reduced;
         const pulse=reduced?0:sampleMotion(PULSE,((clock*2.5+x+y)/(2*Math.PI))%1);
         view.model(x,y-.28,.07,.42,.035,.66,TILES.panel,'portal-panel',1);
         view.model(x,y-.22,.08,.14+pulse*.07,.035,.57,TILES.rune,'portal-panel',1);
@@ -43,6 +49,7 @@ export function createMazeScene(canvas,onAvailability){
     for(const side of [-1,1]){view.model(px+sideX*side*.11+forwardX*side*step,py+sideY*side*.11+forwardY*side*step,0,.15,.19,.21,boots,'explorer-boot',2);view.model(px+sideX*side*.26-forwardX*side*step,py+sideY*side*.26-forwardY*side*step,.23+bob,.12,.14,.27,cloth,'explorer-arm',0);}
     view.model(px,py,.19+bob,.38,.32,.30,cloth,'explorer-torso',0);view.model(px-forwardX*.16,py-forwardY*.16,.23+bob,.27,.19,.23,boots,'explorer-pack',2);view.model(px,py,.49+bob,.30,.29,.22,skin,'explorer-head',1);view.model(px,py,.70+bob,.36,.36,.05,boots,'explorer-hat',0);view.label(px,py,.98,'YOU','#a7f3d0');
     if(hazard&&view.visible(hazard.x,hazard.y)){
+      arrow=true;
       view.model(hazard.x,hazard.y,.28,.34,.34,.13,TILES.hazard,'hazard',0,hazard.rotation*Math.PI/180);
       view.shadow(hazard.x,hazard.y,.33,.33);
     }

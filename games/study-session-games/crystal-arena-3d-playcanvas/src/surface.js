@@ -20,7 +20,7 @@ export function initScene(app,device,{systems,handlers=[],soundManager}){
 
 // CSS determines layout. The platform applies dynamic resolution once, within
 // the scene's detail and pixel limits. Never resize the backing store by hand.
-export function createSurface(app,camera,{maxDpr,pixels,scale=1,shadows,invalidate}){
+export function createSurface(app,camera,{maxDpr,pixels,shadows,invalidate}){
   const device=app.graphicsDevice, canvas=device.canvas;
   canvas.style.width='100%';
   canvas.style.height='100%';
@@ -40,7 +40,7 @@ export function createSurface(app,camera,{maxDpr,pixels,scale=1,shadows,invalida
   // A single managed observer handles rotation, DPR and dynamic resolution.
   // Only the 3D buffer is capped. Labels and controls stay at CSS resolution.
   function limits(){
-    return {scale,maxDimension:4096,
+    return {maxDimension:4096,
       maxDpr:size.lowPower?Math.min(1,maxDpr):maxDpr,
       maxPixels:size.lowPower?Math.min(960*540,pixels):pixels};
   }
@@ -84,9 +84,9 @@ export function createSurface(app,camera,{maxDpr,pixels,scale=1,shadows,invalida
       shadows(level,size.lowPower);
       changed();
     }:undefined});
-    return {size,configure(nextScale,nextPixels=pixels){
-      if(!closed&&(scale!==nextScale||pixels!==nextPixels)){
-        scale=nextScale;pixels=nextPixels;viewport.setLimits(limits());
+    return {size,configure(nextPixels=pixels){
+      if(!closed&&pixels!==nextPixels){
+        pixels=nextPixels;viewport.setLimits(limits());
       }
       return size;
     },dispose};
