@@ -19,5 +19,5 @@ export function createDisplay(app,camera,options){
       light.light.castShadows=level==='medium'||level==='high';
       if(light.light.castShadows)light.light.shadowResolution=level==='medium'?1024:1536;
     }});
-  return {get contacts(){return contacts;},prepare:surface.prepare,dispose:surface.dispose};
+  return {get shadows(){return light.light.castShadows;},get contacts(){return contacts;},prepare:surface.prepare,dispose:surface.dispose};
 }

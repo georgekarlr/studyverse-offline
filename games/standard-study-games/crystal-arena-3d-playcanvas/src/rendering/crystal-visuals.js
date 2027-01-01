@@ -1,30 +1,56 @@
 import {sampleTransfer} from './animation-playback.js';
-// Read-only presentation. A crystal has one rendered instance while ownership changes.
-const mix=(a,b,t)=>a+(b-a)*t;
-const clamp=t=>Math.max(0,Math.min(1,t));
-function destination(c,view,reduced,meshes){
+
+const components=['x','y','z','sx','sy','sz','angle'];
+function place(out,x,y,z,sx,sy,angle){
+ out.x=x;out.y=y;out.z=z;out.sx=out.sz=sx;out.sy=sy;out.angle=angle;
+}
+function destination(out,c,view,reduced){
+ if(c.owner==='carried'){
+  const p=view.player;
+  return place(out,p.x+.45,1.48,p.z+.25,.23,.36,p.heading||0);
+ }
+ if(c.owner==='holder'){
+  const h=view.holders[c.holderSlot];
+  return place(out,h.x,.72,h.z,.23,.36,0);
+ }
  if(c.owner==='core'){
-  const ring=Math.floor(c.slot/20),n=Math.min(20,view.crystals.length-ring*20),a=(c.slot%20)*Math.PI*2/Math.max(1,n),r=.87+ring*.105;
-  return {x:Math.cos(a)*r,y:.41+ring*.14,z:Math.sin(a)*r,sx:.085,sy:.16,sz:.085,angle:a};
+  const ring=Math.floor(c.slot/20),n=Math.min(20,view.crystals.length-ring*20);
+  const a=(c.slot%20)*Math.PI*2/Math.max(1,n),r=.87+ring*.105;
+  return place(out,Math.cos(a)*r,.41+ring*.14,Math.sin(a)*r,.085,.16,a);
  }
  const a=c.heading||0,bob=reduced?0:.035*Math.abs(Math.sin(c.gait||0));
- return {x:c.x+Math.sin(a)*.35,y:1.08+bob,z:c.z+Math.cos(a)*.35,sx:.18,sy:.29,sz:.18,angle:a};
+ place(out,c.x+Math.sin(a)*.35,1.08+bob,c.z+Math.cos(a)*.35,.18,.29,a);
 }
+
+// Reuse presentation slots within a question. Simulation snapshots remain
+// read-only, including while a transfer is redirected by recovery.
 export function createCrystalPresentation(meshes){
- const cache=new Map();
+ const slots=[],visuals=[];
  function frame(view,reduced){
-  return view.crystals.map(c=>{
-   const target=destination(c,view,reduced,meshes);let record=cache.get(c.id);
-   if(!record){record={owner:c.owner,position:target,from:null,start:view.elapsed};cache.set(c.id,record);}
-   else if(record.owner!==c.owner){record.from={...record.position};record.start=view.elapsed;record.owner=c.owner;}
-   let position=target,transition=0;
-   if(record.from&&!reduced){
-    const t=clamp((view.elapsed-record.start)/.23);
-    if(t<1){transition=t;const [blend,lift]=sampleTransfer(meshes.answerCrystal,t);position={};for(const k of ['x','y','z','sx','sy','sz','angle'])position[k]=mix(record.from[k],target[k],blend);position.y+=lift;}
-    else record.from=null;
-   }else record.from=null;
-   record.position=position;return {...c,...position,transition};
-  });
+  visuals.length=view.crystals.length;
+  for(let i=0;i<visuals.length;i++){
+   const c=view.crystals[i],slot=slots[i]??={position:{},from:{},moving:false};
+   const out=slot.position;
+   if(out.id!==c.id||reduced)slot.moving=false;
+   else if(out.owner!==c.owner||out.holderId!==c.holderId){
+    for(const k of components)slot.from[k]=out[k];
+    slot.start=view.elapsed;slot.moving=true;
+   }
+   out.id=c.id;out.slot=c.slot;out.letter=c.letter;out.owner=c.owner;out.holderId=c.holderId;
+   destination(out,c,view,reduced);
+   out.transition=0;
+   if(slot.moving){
+    const t=Math.max(0,(view.elapsed-slot.start)/.23);
+    if(t<1){
+     const [blend,lift]=sampleTransfer(meshes.answerCrystal,t);
+     for(const k of components)out[k]=slot.from[k]+(out[k]-slot.from[k])*blend;
+     out.y+=lift;out.transition=t;
+    }else slot.moving=false;
+   }
+   out.transferring=slot.moving;
+   visuals[i]=out;
+  }
+  return visuals;
  }
- return {frame,clear(){cache.clear();}};
+ return {frame,clear(){slots.length=visuals.length=0;}};
 }

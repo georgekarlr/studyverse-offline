@@ -1,3 +1,4 @@
+import {createActorTint} from './actor-tint.js';
 import {AnimCurve,AnimTrack,ANIM_LAYER_ADDITIVE,StandardMaterial,BoundingBox,Vec3} from 'playcanvas';
 
 // Both detail levels use the same joint names. The detail GLB only supplies curves
@@ -83,11 +84,7 @@ function createActor(app,model,material){
   mesh.setCustomAabb(new BoundingBox(new Vec3(0,r*.45,0),new Vec3(r,r,r)));
   app.root.addChild(node);
   const animation=animator(node,model.clips);
-  const color=new Float32Array([1,1,1]);
-  mesh.setParameter('material_diffuse',color);
-  function tint(r=1,g=1,b=1){
-    color[0]=r;color[1]=g;color[2]=b;
-  }
+  const tint=createActorTint(mesh,true);
   // Disabling a render component destroys its PlayCanvas skin. Park the
   // character outside the draw layers instead. This keeps the bone texture
   // resident without updating hidden skeletons in the renderer.

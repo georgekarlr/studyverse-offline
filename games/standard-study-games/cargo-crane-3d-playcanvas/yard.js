@@ -14,7 +14,8 @@ export function makeYard(content,rng=Math.random){
   const bays=shuffleEntries(right,rng).map((e,i)=>({...e,number:i+1,x:2+2*(i%columns),y:1+2*Math.floor(i/columns)}));
   const cargo=shuffleEntries(left,rng).map((e,i)=>({...e,number:i+1,x:2+2*(i%columns),y:lane+2+2*Math.floor(i/columns)}));
   const blocks=[{x:0,y:lane-1},{x:width-1,y:lane+1}];
-  return {width,height,lane,bays,cargo,blocks,start:{x:1,y:height-1},forkStart:width-1};
+  const bayByCell=new Map(bays.map(b=>[b.y*width+b.x,b]));
+  return {width,height,lane,bays,bayByCell,cargo,blocks,start:{x:1,y:height-1},forkStart:width-1};
 }
 
 export function newRun(yard){
@@ -24,11 +25,15 @@ export function newRun(yard){
 export function sameCell(a,b){return !!a&&!!b&&a.x===b.x&&a.y===b.y;}
 
 export function currentPairs(run){
-  return run.yard.cargo.flatMap(c=>{
-    if(run.holding===c.id)return [];
-    const bay=run.yard.bays.find(b=>sameCell(b,run.positions.get(c.id)));
-    return bay?[{left:c.id,right:bay.id}]:[];
-  });
+  const {cargo,width,bayByCell}=run.yard,pairs=[];
+  for(const c of cargo){
+    if(run.holding===c.id)continue;
+    const p=run.positions.get(c.id);
+    if(!p)continue;
+    const bay=bayByCell.get(p.y*width+p.x);
+    if(sameCell(bay,p))pairs.push({left:c.id,right:bay.id});
+  }
+  return pairs;
 }
 
 export function hitForklift(run){

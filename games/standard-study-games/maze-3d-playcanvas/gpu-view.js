@@ -10,6 +10,7 @@ export function createGpuView(canvas,onAvailability=()=>{},capacity){
   let task,stage,batches,assets,ready=false,closed=false;
   let vp,color,view,started,settings,detailTask,lastColor,lastRevision=-1;
   const previous=new Float32Array(16);
+  let sameView=false;
   function availability(active,message){
     if(closed)return;
     ready=active;lastRevision=-1;
@@ -56,7 +57,7 @@ export function createGpuView(canvas,onAvailability=()=>{},capacity){
         if(closed)return false;
       }
       step='init';
-      batches=createBatches(stage.app,assets,capacity);
+      batches=createBatches(stage.app,assets,capacity,stage.size.compact);
       availability(true,'Ready');
       return ready;
     }catch(error){return fail(error,step);}
@@ -65,13 +66,15 @@ export function createGpuView(canvas,onAvailability=()=>{},capacity){
     if(!ready)return false;
     try{
       started=performance.now();
-      const config=graphics.frame();settings=config;
+      const config=graphics.frame();
       if(config.lod<Infinity&&!detailTask){
         detailTask=loadDetail().catch(error=>fail(error,'decode'));
       }
       view=stage.prepare(config);
       if(!view)return false;
-      vp=matrix;color=background;
+      sameView=view.revision===lastRevision&&config===settings&&background===lastColor;
+      for(let i=0;sameView&&i<16;i++)if(previous[i]!==matrix[i])sameView=false;
+      settings=config;vp=matrix;color=background;
       batches.begin(matrix,config,view);
       return true;
     }catch(error){return fail(error,'render');}
@@ -79,12 +82,17 @@ export function createGpuView(canvas,onAvailability=()=>{},capacity){
   function model(x,y,z,w,d,h,palette,angle,name,layer,options){
     if(ready)try{batches.model(x,y,z,w,d,h,palette,angle,name,layer,options);}catch(error){fail(error,'upload');}
   }
+  function retainScenery(){
+    if(!ready||!sameView)return false;
+    batches.retainScenery();
+    return true;
+  }
   function end(){
     if(!ready)return false;
     try{
       const stats=batches.flush();
       // The managed clock continues even when no visible copy has moved.
-      if(stats.changed||view.revision!==lastRevision||color!==lastColor||previous.some((v,i)=>v!==Math.fround(vp[i]))){
+      if(stats.changed||!sameView){
         previous.set(vp);lastColor=color;lastRevision=view.revision;
         stage.render(vp,color);
       }
@@ -106,17 +114,24 @@ export function createGpuView(canvas,onAvailability=()=>{},capacity){
     return !settings||settings.lod!==config.lod||settings.texture!==config.texture||settings.pixels!==config.pixels;
   }
   // PlayCanvas refreshes this CSS rectangle before each application update.
-  return {get clientRect(){return stage?.app.graphicsDevice.clientRect;},invalidated,warm,clock:()=>stage?.clock,prepare:()=>task??=initialize(),ready:()=>ready,begin,model,end,
+  return {get clientRect(){return stage?.app.graphicsDevice.clientRect;},retainScenery,invalidated,warm,clock:()=>stage?.clock,prepare:()=>task??=initialize(),ready:()=>ready,begin,model,end,
+    visible:(x,y,z,r)=>batches.visible(x,y,z,r),
     motion:t=>sampleMotion(assets?.curve,t),dispose};
 }
 
-export function orthographicMatrix(cx,cy,w,h,scale){
+export function orthographicMatrix(cx,cy,w,h,scale,out=new Float32Array(16)){
  const ax=2*scale/w,ay=2*scale/h,depth=1/Math.max(8,w/scale+h/scale+12);
- return new Float32Array([ax,0,0,0,0,-.76*ay,-.65*depth,0,0,.65*ay,-.76*depth,0,-cx*ax,cy*.76*ay,cy*.65*depth,1]);
+ out[0]=ax;out[5]=-.76*ay;out[6]=-.65*depth;out[9]=.65*ay;out[10]=-.76*depth;
+ out[12]=-cx*ax;out[13]=cy*.76*ay;out[14]=cy*.65*depth;out[15]=1;
+ return out;
 }
-export function perspectiveMatrix(cam,right,up,forward,focal,w,h,near=30,far=12000){
+export function perspectiveMatrix(cam,right,up,forward,focal,w,h,near=30,far=12000,out=new Float32Array(16)){
  const fx=2*focal/w,fy=2*focal/h,a=(far+near)/(far-near),b=-2*far*near/(far-near);
- const dot=(v)=>v[0]*cam.x+v[1]*cam.y+v[2]*cam.z,tx=-dot(right),ty=-dot(up),tz=-dot(forward),out=[];
- for(let k=0;k<3;k++)out.push(fx*right[k],fy*up[k]+.08*forward[k],a*forward[k],forward[k]);
- out.push(fx*tx,fy*ty+.08*tz,a*tz+b,tz);return new Float32Array(out);
+ const dot=(v)=>v[0]*cam.x+v[1]*cam.y+v[2]*cam.z,tx=-dot(right),ty=-dot(up),tz=-dot(forward);
+ for(let k=0;k<3;k++){
+   const i=4*k;
+   out[i]=fx*right[k];out[i+1]=fy*up[k]+.08*forward[k];out[i+2]=a*forward[k];out[i+3]=forward[k];
+ }
+ out[12]=fx*tx;out[13]=fy*ty+.08*tz;out[14]=a*tz+b;out[15]=tz;
+ return out;
 }

@@ -1,3 +1,4 @@
+import {createCommands} from './commands.js';
 import {DECOR} from '../../scenery-data.js';
 import {VOLLEY_SPACING} from '../gameplay/fireballs.js';
 import {createHeroPlayback} from './animation-playback.js';
@@ -27,21 +28,15 @@ function showAim(add,boss,warning){
   }
 }
 export function createAssetPresentation(){
-  const hero=createHeroPlayback(),commands=[],pool=[];
-  function add(mesh,x,y,z,angle=0,sx=1,sy=1,sz=1,extra){
-    const i=commands.length;
-    const item=pool[i]||(pool[i]={});
-    item.mesh=mesh;item.x=x;item.y=y;item.z=z;item.angle=angle;
-    item.sx=sx;item.sy=sy;item.sz=sz;item.color=extra?.color||white;
-    item.glow=extra?.glow||0;item.time=extra?.time;item.clip=extra?.clip;
-    item.actor=extra?.actor;item.hero=extra?.hero;item.warden=extra?.warden;
-    commands.push(item);
-  }
-  return {frame(v,reduced,particleScale=1){
+  const hero=createHeroPlayback(),{commands,add}=createCommands();
+  return {frame(v,reduced,particleScale=1,visible){
     commands.length=0;
     const p=v.player,b=v.boss,w=v.warning;
-    for(const tower of v.towers)add('tower',tower.x,0,tower.z,0,1,1,1,{
-      actor:tower,clip:reduced?'base':tower.clip,time:tower.time,glow:tower.charging ? .32 : 0});
+    for(const tower of v.towers){
+      const item=add('tower',tower.x,0,tower.z);
+      item.actor=tower;item.clip=reduced?'base':tower.clip;
+      item.time=tower.time;item.glow=tower.charging ? .32 : 0;
+    }
     add('shadow',p.x,.008,p.z,0,.52,1,.34);
     add('knight',p.x,0,p.z,p.heading,1.18,1.18,1.18,{hero:hero.frame(v,reduced)});
     if(v.phase!=='victory'){
@@ -56,15 +51,20 @@ export function createAssetPresentation(){
     for(const orb of v.bolts){
       const lag=Math.min(v.renderLag||0,orb.age),age=orb.age-lag;
       const lift=reduced?0:Math.max(0,1-age/.25)*(orb.fromTower?1.67:1.06);
-      add('fireball',orb.x-orb.dx*lag,lift,orb.z-orb.dz*lag,orb.angle,1,1,1,{
-        actor:orb,color:orb.fromTower?white:wardenBolt,time:(age*1.5)%1,clip:reduced?'reduced':'base'});
+      const x=orb.x-orb.dx*lag,z=orb.z-orb.dz*lag;
+      if(visible&&!visible('fireball',x,lift,z))continue;
+      const item=add('fireball',x,lift,z,orb.angle);
+      item.actor=orb;item.color=orb.fromTower?white:wardenBolt;
+      item.time=(age*1.5)%1;item.clip=reduced?'reduced':'base';
     }
     if(!reduced){
       // Keep the newest visual echoes. Never thin warnings, bolts or hit cues.
       const first=p.effects.length-Math.ceil(p.effects.length*particleScale);
       for(let i=first;i<p.effects.length;i++){
-        const e=p.effects[i];
-        add(e.kind+'Effect',e.x,0,e.z,0,1,1,1,{actor:e,time:1-e.remaining/e.life});
+        const e=p.effects[i],name=e.kind+'Effect';
+        if(visible&&!visible(name,e.x,0,e.z))continue;
+        const item=add(name,e.x,0,e.z);
+        item.actor=e;item.time=1-e.remaining/e.life;
       }
       if(p.skill==='dash')add('dashTrail',p.x,0,p.z,p.heading);
     }

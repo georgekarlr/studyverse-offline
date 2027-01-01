@@ -445,7 +445,50 @@ test('changing visible road tiles reuses storage and parked batches survive idle
     assert.equal(mesh.indexBuffer[0],indices);
     assert.equal(marker.visible,true);
     assert.equal(marker.instancingData.vertexBuffer,buffer);
+    batches.begin(matrix,{lod:Infinity,texture:false},{height:400});
+    assert.equal(batches.visible(1.05,0,0,.1),true);
+    assert.equal(batches.visible(2,0,0,.1),false);
+    batches.retainScenery();
+    const retained=batches.flush();
+    assert.equal(retained.groups,1);
+    assert.equal(retained.triangles,6);
+    assert.equal(marker.visible,false,'retaining tiles must not freeze a moving actor');
+    assert.equal(mesh.primitive[0].count,18);
+    assert.equal(draw(2).triangles,2);
   }finally{
     batches.dispose();app.destroy();
   }
+});
+
+test('baked scenery preserves alpha and restores the original colors for live shadows',async()=>{
+  const {Color,Mesh,NullGraphicsDevice,StandardMaterial}=await import('playcanvas');
+  const {createSceneryLight}=await import(new URL('scenery-light.js',project));
+  const sun={entity:{up:new Vec3(0,1,0)},color:new Color(1,.95,.88),intensity:1.12,castShadows:false};
+  const lighting=createSceneryLight({root:{findComponent:()=>sun},scene:{ambientLight:new Color(.57,.62,.71)}});
+  const device=new NullGraphicsDevice(),mesh=new Mesh(device);
+  const live=new StandardMaterial(),baked=lighting.configure(new StandardMaterial());
+  const original=new Uint8Array([131,82,17,33,131,82,17,66,131,82,17,99]);
+  const colors=()=>{
+    const data=new Uint8Array(original.length);
+    mesh.getColors(data);
+    return data;
+  };
+  try{
+    mesh.setPositions([0,0,0,0,0,1,1,0,0]);
+    mesh.setNormals([0,1,0,0,-1,0,1,0,0]);
+    mesh.setColors32(original);
+    mesh.update();
+    const instance={mesh,material:live},sync=lighting.prepare(instance,baked,true),lit=colors();
+    assert.equal(instance.material,baked);
+    assert.equal(baked.useLighting,false);
+    assert.ok(lit[0]>lit[4]);
+    assert.deepEqual([lit[3],lit[7],lit[11]],[33,66,99]);
+    for(let i=0;i<3;i++){
+      sun.castShadows=true;sync();
+      assert.equal(instance.material,live);
+      assert.deepEqual(colors(),original);
+      sun.castShadows=false;sync();
+      assert.deepEqual(colors(),lit,'repeated switches must not rebake painted vertices');
+    }
+  }finally{mesh.destroy();live.destroy();baked.destroy();device.destroy();}
 });

@@ -4,12 +4,16 @@ import {interpolateView} from './rendering/presentation-clock.js';
 export function createArenaController({state,renderer,onFrame,onDisconnect,root}){
  const step=1/60;let last=null,closed=false,invalidated=true,previous=null,current=null,discarded=0;
  const {draw,clock,size}=renderer;
+ // Interpolate from the last simulation tick, even when a presentation
+ // spans multiple ticks. Only a displayed frame needs a complete snapshot.
+ const motion={player:{},crystals:[]};
  const physics=createFixedStep(dt=>{
-  previous=current||state.view();
+  state.captureMotion(motion);
+  previous=motion;
   state.step(dt);
-  current=state.view();stepped=true;
+  current=null;
  },{fixedDt:step,maxSubSteps:3,maxFrameDt:3*step});
- let stepped=false,lastPhase,lastActive,lastCrystals,lastRevision,lastX,lastZ,lastSize;
+ let lastPhase,lastActive,lastCrystals,lastRevision,lastX,lastZ,lastSize;
  function needsUpdate(){
   const phase=state.phase(),playing=state.active();
   const crystals=state.crystals.revision(),revision=state.revision(),{x,z}=state.player;
@@ -22,7 +26,6 @@ export function createArenaController({state,renderer,onFrame,onDisconnect,root}
  function resetClock(){last=null;physics.reset();previous=current=null;}
  function loop(now,present){
   if(closed)return;if(!root.isConnected){onDisconnect();return;}
-  stepped=false;
   const active=(state.active()||state.phase()==='complete'&&!state.paused)&&!document.hidden;
   if(active){
    const raw=last===null?0:Math.max(0,(now-last)/1000);
@@ -32,7 +35,7 @@ export function createArenaController({state,renderer,onFrame,onDisconnect,root}
   }
   else resetClock();
   const changed=needsUpdate();
-  if(changed){if(!stepped)current=state.view();onFrame(current);}
+  if(changed){current=null;onFrame();}
   if(active?present:changed){
    current=current||state.view();
    const alpha=physics.getAlpha();

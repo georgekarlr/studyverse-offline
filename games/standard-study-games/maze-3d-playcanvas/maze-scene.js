@@ -7,6 +7,8 @@ export function createMazeScene(canvas,onAvailability){
   const view=createWorldView(canvas,onAvailability,{
     slab:160,'study-detail':80,'wall-cap':96,'floor-inlay':24,'portal-column':16
   });
+  const gates=[];
+  let gateCount=0;
   let pose=null,clock=0,pulsing=false,arrow=false,lastReduced;
   function draw({world,position,cell,tileView,hazard,dt=0,instant=false}){
     const reduced=instant||reducedMotion();clock+=reduced?0:dt;
@@ -18,30 +20,41 @@ export function createMazeScene(canvas,onAvailability){
     if(!pose||reduced)pose={x:position.x,y:position.y,fromX:position.x,fromY:position.y,toX:position.x,toY:position.y,t:1,dx:0,dy:-1};
     if(pose.toX!==position.x||pose.toY!==position.y){const dx=position.x-pose.toX,dy=position.y-pose.toY;pose={x:pose.toX,y:pose.toY,fromX:pose.toX,fromY:pose.toY,toX:position.x,toY:position.y,t:Math.abs(dx)+Math.abs(dy)===1?0:1,dx,dy};}
     pose.t=Math.min(1,pose.t+dt/.12);const k=view.motion(pose.t);pose.x=blend(pose.fromX,pose.toX,k);pose.y=blend(pose.fromY,pose.toY,k);
-    present(world,cell,tileView,hazard,reduced);
+    present(world,cell,tileView,hazard,reduced,dt>0);
   }
-  function present(world,cell,tileView,hazard,reduced){
+  function present(world,cell,tileView,hazard,reduced,canReuse){
     if(!view.begin({x:pose.x,y:pose.y,cell,background:'#091b25'}))return true;
-    // The live grid selects prebuilt pieces. Gates and answer labels remain dynamic.
-    const range=view.range(world.size,world.size);for(let y=range.y0;y<range.y1;y++)for(let x=range.x0;x<range.x1;x++){
-      if(!view.visible(x,y))continue;
-      const [kind,label]=tileView(x,y,false);
-      view.ground(x,y,1,1,kind==='start'?'#235d58':kind==='target'?'#734597':kind==='gate'?'#40366c':'#243f49','#152d37');
-      if(kind==='stone'||kind==='wall'){
-        view.model(x,y,0,.98,.98,.48,(x+y)%3===0?TILES.stone:TILES.wall,'study-detail',3);
-        view.model(x,y,.48,.99,.99,.11,TILES.cap,'wall-cap',3);
-      }else if(kind==='gate'||kind==='target'){
-        const colors=kind==='target'?TILES.target:TILES.gate;
-        for(const [dx,dy,z,w,d,h,mesh] of GATE_PARTS)view.model(x+dx,y+dy,z,w,d,h,colors,mesh,3);
-        pulsing=!reduced;
-        const pulse=reduced?0:sampleMotion(PULSE,((clock*2.5+x+y)/(2*Math.PI))%1);
-        view.model(x,y-.28,.07,.42,.035,.66,TILES.panel,'portal-panel',1);
-        view.model(x,y-.22,.08,.14+pulse*.07,.035,.57,TILES.rune,'portal-panel',1);
-        view.label(x,y+.13,.32,label,kind==='target'?'#f5d0fe':'#e8e3ff');
-      }else if(kind==='start'){
-        view.model(x,y,.002,.72,.72,.025,TILES.start,'floor-inlay',3);
-        view.label(x,y,.08,'START','#a7f3d0');
-      }else if((x*13+y*7)%9===0)view.model(x,y,.002,.60,.60,.012,TILES.inlay,'floor-inlay',3);
+    // Explicit zero-delta draws rebuild the gate set after a page,
+    // target, level or layout change. A moving arrow can reuse all tiles.
+    if(!canReuse||!view.retainScenery()){
+      gateCount=0;
+      // The live grid selects prebuilt pieces. Gates and answer labels remain dynamic.
+      const range=view.range(world.size,world.size);for(let y=range.y0;y<range.y1;y++)for(let x=range.x0;x<range.x1;x++){
+        if(!view.visible(x,y))continue;
+        const [kind,label]=tileView(x,y,false);
+        view.ground(x,y,1,1,kind==='start'?'#235d58':kind==='target'?'#734597':kind==='gate'?'#40366c':'#243f49','#152d37');
+        if(kind==='stone'||kind==='wall'){
+          view.model(x,y,0,.98,.98,.48,(x+y)%3===0?TILES.stone:TILES.wall,'study-detail',3);
+          view.model(x,y,.48,.99,.99,.11,TILES.cap,'wall-cap',3);
+        }else if(kind==='gate'||kind==='target'){
+          const colors=kind==='target'?TILES.target:TILES.gate;
+          for(const [dx,dy,z,w,d,h,mesh] of GATE_PARTS)view.model(x+dx,y+dy,z,w,d,h,colors,mesh,3);
+          const gate=gates[gateCount++]??={};
+          gate.x=x;gate.y=y;
+          view.label(x,y+.13,.32,label,kind==='target'?'#f5d0fe':'#e8e3ff');
+        }else if(kind==='start'){
+          view.model(x,y,.002,.72,.72,.025,TILES.start,'floor-inlay',3);
+          view.label(x,y,.08,'START','#a7f3d0');
+        }else if((x*13+y*7)%9===0)view.model(x,y,.002,.60,.60,.012,TILES.inlay,'floor-inlay',3);
+      }
+      view.markScenery();
+    }
+    pulsing=!reduced&&gateCount>0;
+    for(let i=0;i<gateCount;i++){
+      const {x,y}=gates[i];
+      const pulse=reduced?0:sampleMotion(PULSE,((clock*2.5+x+y)/(2*Math.PI))%1);
+      view.model(x,y-.28,.07,.42,.035,.66,TILES.panel,'portal-panel',1);
+      view.model(x,y-.22,.08,.14+pulse*.07,.035,.57,TILES.rune,'portal-panel',1);
     }
     const {x:px,y:py}=pose,walk=!reduced&&pose.t<1;
     const step=walk?sampleMotion(STEP,pose.t):0,bob=walk?sampleMotion(BOB,pose.t):0;

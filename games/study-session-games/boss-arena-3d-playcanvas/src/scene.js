@@ -49,7 +49,7 @@ export function createScene(stage,assets){
     if(!frustum.visibleActor(base,RADII[name]||2)){metrics.cull();return;}
     meshes.draw(name,base,color,glow);
   }
-  meshes=createArenaMeshes(stage.app,assets);
+  meshes=createArenaMeshes(stage.app,assets,stage.size.compact);
   shieldRenderer=createShields(stage.app,assets.shield);
   contacts=createContacts(stage.app);
   // The echo and warning transforms are rotation plus scale. Test their
@@ -70,10 +70,20 @@ export function createScene(stage,assets){
    else{
     const start=performance.now();
     const rig=actors.acquire(kind+state,actorLod==='low');
-    rig.node.setLocalPosition(actor.x,0,actor.z);
-    rig.node.setLocalEulerAngles(0,(actor.heading||0)*180/Math.PI,0);
+    if(rig.x!==actor.x||rig.z!==actor.z){
+      rig.x=actor.x;rig.z=actor.z;
+      rig.node.setLocalPosition(rig.x,0,rig.z);
+    }
+    const heading=actor.heading||0;
+    if(rig.heading!==heading){
+      rig.heading=heading;
+      rig.node.setLocalEulerAngles(0,heading*180/Math.PI,0);
+    }
     rig.render.meshInstances[0].visible=visible;
-    energy=animateCharacter(rig,kind,actor,world,actorLod==='low'?farAnimationInterval:1,frame);
+    // Low-detail meshes are also used close to the player on phones.
+    // Only distant hovering familiars may defer a decorative pose.
+    const far=actorLod==='low'&&(actor.x-world.player.x)**2+(actor.z-world.player.z)**2>5.5**2;
+    energy=animateCharacter(rig,kind,actor,world,far?farAnimationInterval:1,frame);
     animationMs+=performance.now()-start;
     if(needsAttachment){
       const socket=rig.socket.getWorldTransform().data;
@@ -97,7 +107,9 @@ export function createScene(stage,assets){
     if(actor.state==='charge')effectPart(badge,'crystal','gold',0,.22,0,.10,.16,.10,0,0,0,1.1);
    }
   }
-  const groups=GROUPS,occluded=new WeakMap(),visibilityKey=createRenderKey(11),visibleGroups=[];let hiddenProps=0;
+  const cameraKey=createRenderKey(7),viewEye={x:0,z:0};
+  const groups=GROUPS,occluded=new WeakMap(),visibilityKey=createRenderKey(7),visibleGroups=[];
+  let hiddenProps=0;
 
   // Only ambient motes use a deferred visual clock. Guardian telegraphs,
   // movement, summons, protection and damage always use the encounter clock.
@@ -114,7 +126,11 @@ export function createScene(stage,assets){
      motes[i*3+2]=Math.cos(angle)*r;
     }
    }
-   for(let i=0;i<count*3;i+=3)draw('facet',transform(motes[i],motes[i+1],motes[i+2],.035,.045,.035),'cyan',.8);
+   for(let i=0;i<count*3;i+=3){
+    const x=motes[i],y=motes[i+1],z=motes[i+2];
+    if(!frustum.visibleSphere(x,y,z,(RADII.facet||2)*.045)){metrics.cull();continue;}
+    meshes.draw('facet',transform(x,y,z,.035,.045,.035),'cyan',.8);
+   }
   }
   function render(world,settings){
     if(closed)return;
@@ -137,15 +153,18 @@ export function createScene(stage,assets){
     lastTime=t;
     framing.prepare(visualDt,world.reducedMotion,camera.mode);
     const placement=cameraPlacement(camera,anchor,boss,size.width<size.height,framing,w/h);eye=placement.eye;const target=placement.target;
-    stage.cameraEntity.setPosition(...eye);
-    stage.cameraEntity.lookAt(target.x,1.55,target.z);
-    frustum.update(stage.cameraEntity);
+    const sameCamera=cameraKey.matches(eye[0],eye[1],eye[2],target.x,target.z,w/h,size.revision);
+    if(!sameCamera){
+      stage.cameraEntity.setPosition(...eye);
+      stage.cameraEntity.lookAt(target.x,1.55,target.z);
+      frustum.update(stage.cameraEntity);
+    }
     const visibilityStarted=performance.now();
     // Only Guardian focus checks scenery against the guardian directly.
-    const sameVisibility=visibilityKey.matches(eye[0],eye[1],eye[2],target.x,target.z,
-      player.x,player.z,guardianFocus?boss.x:0,guardianFocus?boss.z:0,w/h,guardianFocus?1:0);
-    if(!sameVisibility){
-      const viewEye={x:eye[0],z:eye[2]};
+    const sameVisibility=visibilityKey.matches(player.x,player.z,guardianFocus?boss.x:0,
+      guardianFocus?boss.z:0,+follow,+guardianFocus,size.revision);
+    if(!sameCamera||!sameVisibility){
+      viewEye.x=eye[0];viewEye.z=eye[2];
       visibleGroups.length=0;hiddenProps=0;
       for(const group of groups){
         if(!frustum.visibleBox(group.bounds)){hiddenProps+=group.count;continue;}

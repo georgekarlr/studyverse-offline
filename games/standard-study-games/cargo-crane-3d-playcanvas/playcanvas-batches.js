@@ -1,5 +1,6 @@
 import {BoundingSphere,Entity,Frustum,Mat4,Mesh,MeshInstance} from 'playcanvas';
 import {createInstances} from './native-instances.js';
+import {createSceneryLight} from './scenery-light.js';
 import {createMaterials} from './playcanvas-materials.js';
 
 // Test the source bounds before expanding visible geometry. The same custom
@@ -124,7 +125,7 @@ function groundBatch(app,source,surface,mat){
   return {add,flush,get count(){return count;},dispose(){node.destroy();}};
 }
 
-function rigidBatch(app,source,surface,mat,palette,capacity){
+function rigidBatch(app,source,surface,mat,palette,capacity,lighting){
   const {points,directions,indices}=source,n=points.length/3;
   const colors=new Uint8Array(n*4),uv=new Float32Array(n*2);
   const paint=palette.map(color=>parseInt(color.slice(1),16));
@@ -137,7 +138,10 @@ function rigidBatch(app,source,surface,mat,palette,capacity){
     uv[v*2]=points[i]+.5;uv[v*2+1]=points[i+1]+.5+(surface===0?points[i+2]:0);
   }
   const node=new Entity('Scene copies',app),mesh=new Mesh(app.graphicsDevice);
-  mesh.setPositions(points);mesh.setNormals(directions);mesh.setColors32(colors);
+  mesh.setPositions(points);
+  if(lighting)lighting.bake(directions,colors);
+  else if(surface===0)mesh.setNormals(directions);
+  mesh.setColors32(colors);
   mesh.setUvs(0,source.uv||uv);mesh.setIndices(indices);mesh.update();
   const instance=new MeshInstance(mesh,mat,node),copies=createInstances(app.graphicsDevice,instance,capacity);
   node.addComponent('render',{meshInstances:[instance],castShadows:false,receiveShadows:false});
@@ -146,13 +150,22 @@ function rigidBatch(app,source,surface,mat,palette,capacity){
     dispose(){copies.dispose();node.destroy();}};
 }
 
-export function createBatches(app,assets,capacity={}){
-  const clip=clipVolume(),groups=new Map(),materials=createMaterials(app.graphicsDevice,assets);
-  let config,shadow;
+// These props have fixed, unrotated instances. Vehicles, the explorer,
+// cargo and moving mechanisms always use their original lit materials.
+const plain={};
+const scenery=new Set(['curb','lamp-post','lamp-head','wheel-stop','barrier','bay-marker',
+  'study-detail','wall-cap','floor-inlay','portal-column','portal-lintel']);
+export function createBatches(app,assets,capacity={},compact=false){
+  const lighting=compact?createSceneryLight(app):null;
+  const clip=clipVolume(),groups=new Map(),materials=createMaterials(app.graphicsDevice,assets,lighting);
+  // A stationary camera can keep the previous GPU batches for the road,
+  // maze or yard. Dynamic actors, contacts and cues are never retained.
+  const cache=new WeakMap(),stats={groups:0,triangles:0,changed:false};
+  let config,shadow,retain=false;
   function begin(matrix,settings,view){
-    clip.set(matrix,view.height);config=settings;shadow=view.shadow;
+    retain=false;clip.set(matrix,view.height);config=settings;shadow=view.shadow;
   }
-  function model(x,y,z,w,d,h,palette,angle=0,name='block',layer=0,options={}){
+  function model(x,y,z,w,d,h,palette,angle=0,name='block',layer=0,options=plain){
     if(!Number.isFinite(x+y+z+w+d+h+angle)||w<=0||d<=0||h<=0)return;
     if(options.contact&&shadow==='off')return;
     const size=clip.diameter(x,y,z+h/2,Math.hypot(w,d,h)*.501);
@@ -165,16 +178,24 @@ export function createBatches(app,assets,capacity={}){
     else batch.add(x,y,z,w,d,h,angle,options.spin||0);
   }
   function getGroup(name,palette,layer,surface,opacity,high){
+    const previous=cache.get(palette);
+    if(previous&&!previous.disposed&&previous.name===name&&previous.layer===layer&&
+       previous.high===high&&previous.texture===config.texture&&previous.surface===surface&&
+       previous.opacity===opacity)return previous;
     const ground=surface===2||surface===3;
     const key=name+'/'+high+'/'+layer+'/'+surface+'/'+opacity+'/'+config.texture+'/'+(ground?'':palette.join(''));
     let group=groups.get(key);
     if(!group){
       const source=high?assets.high[name]:assets.base[name];
-      const mat=materials.get(layer,surface,config.texture,opacity);
-      const batch=ground?groundBatch(app,source,surface,mat):rigidBatch(app,source,surface,mat,palette,capacity[name]);
-      group={batch,triangles:source.indices.length/3,idle:0,visible:false,reserved:false};
+      const baked=lighting&&surface===0&&scenery.has(name);
+      const mat=materials.get(layer,surface,config.texture,opacity,!!baked);
+      const batch=ground?groundBatch(app,source,surface,mat):rigidBatch(app,source,surface,mat,palette,capacity[name],baked?lighting:null);
+      group={name,layer,surface,opacity,high,texture:config.texture,batch,
+        fixed:scenery.has(name)||(name==='slab'&&surface!==-1),
+        triangles:source.indices.length/3,lastCount:0,idle:0,visible:false,reserved:false};
       groups.set(key,group);
     }
+    if(!ground)cache.set(palette,group);
     return group;
   }
   // Give the native shader scan one copy of each upcoming vehicle, gate
@@ -200,14 +221,19 @@ export function createBatches(app,assets,capacity={}){
     return ()=>{for(const batch of staged)batch.flush();};
   }
   function flush(){
-    const stats={groups:0,triangles:0,changed:false};
+    stats.groups=stats.triangles=0;stats.changed=false;
     for(const [key,group] of groups){
       const batch=group.batch;
+      if(retain&&group.fixed){
+        if(group.visible){stats.groups++;stats.triangles+=group.triangles*group.lastCount;}
+        continue;
+      }
       if(batch.count){
+        group.lastCount=batch.count;
         stats.groups++;stats.triangles+=group.triangles*batch.count;group.idle=0;
         group.visible=true;
       }else{
-        if(!group.reserved&&++group.idle>180){batch.dispose();groups.delete(key);continue;}
+        if(!group.reserved&&++group.idle>180){group.disposed=true;batch.dispose();groups.delete(key);continue;}
         if(!group.visible)continue;
         group.visible=false;
       }
@@ -219,5 +245,5 @@ export function createBatches(app,assets,capacity={}){
     for(const {batch} of groups.values())batch.dispose();
     groups.clear();materials.dispose();
   }
-  return {begin,model,stageVariants,flush,dispose};
+  return {begin,model,visible:(x,y,z,r)=>clip.diameter(x,y,z,r)>=0,stageVariants,retainScenery(){retain=true;},flush,dispose};
 }

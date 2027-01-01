@@ -1,6 +1,13 @@
-// Observe hazard edges once; presentation does not modify gameplay.
+// Observe warning edges even between presentations without copying the arena.
 export function createSceneCues(audio){
- let prior=null;
- return {frame(view){const state={wave:view.hazards.wave?.warning===true,orb:!!view.hazards.orbWarning};
- if(prior){if(state.wave&&!prior.wave)audio.play('wave');if(state.orb&&!prior.orb)audio.play('orb');}prior=state;},event(e){if(e.kind==='wave'||e.kind==='orb')audio.play('impact');}};
+ let initialized=false,wave=false,orb=false;
+ function frame(state){
+  const live=state.phase()!=='complete';
+  const nextWave=live&&state.hazardStatus().phase==='warning';
+  const nextOrb=live&&state.towerStatus().phase==='warning';
+  if(initialized&&nextWave&&!wave)audio.play('wave');
+  if(initialized&&nextOrb&&!orb)audio.play('orb');
+  initialized=true;wave=nextWave;orb=nextOrb;
+ }
+ return {frame,event(e){if(e.kind==='wave'||e.kind==='orb')audio.play('impact');}};
 }

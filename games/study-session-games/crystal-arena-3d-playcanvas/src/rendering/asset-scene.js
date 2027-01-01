@@ -1,3 +1,4 @@
+import {createCommands} from './commands.js';
 import {DECOR} from '../../scenery-data.js';
 import {towerPosition} from '../gameplay/arena-hazards.js';
 import {CAST_COMBO} from '../gameplay/attack-combo.js';
@@ -19,18 +20,27 @@ export function createTemple(layout){
  const tower=towerPosition(layout);c.push(object('tower',tower.x,0,tower.z),object('startRing',layout.start.x,0,layout.start.z));return c;
 }
 export function createAssetPresentation(meshes){
- const heroPlayback=createHeroPlayback();
- return {frame(view,reduced,visuals,lowPower=false){const c=[],add=(...a)=>c.push(object(...a)),p=view.player,t=view.elapsed;
+ const heroPlayback=createHeroPlayback(),{commands:c,add,golem}=createCommands();
+ return {frame(view,reduced,visuals,lowPower=false,visible){
+  c.length=0;
+  const p=view.player,t=view.elapsed;
   const morph=view.phase==='transforming'||view.phase==='emerging',scale=morph&&!reduced?sampleValue(meshes.sessionEnergy,view.phase==='transforming'?'retire':'emerge',view.transition,30):1;
-  for(const h of view.holders||[]){add('sessionHolder',h.x,0,h.z,0,scale,scale,scale,{clip:h.occupied?'filled':'base'});if(!morph&&view.interactTarget?.kind==='holder'&&view.interactTarget.id===h.id)add('target',h.x,0,h.z);}
+  for(const h of view.holders||[]){add('sessionHolder',h.x,0,h.z,0,scale,scale,scale).clip=h.occupied?'filled':'base';if(!morph&&view.interactTarget?.kind==='holder'&&view.interactTarget.id===h.id)add('target',h.x,0,h.z);}
   add('sessionEnergy',0,0,0,0,1,1,1,{clip:view.phase==='complete'?'gold':view.energyReady?'ready':'base',time:reduced?0:cycle(t,2)});
   if(!morph&&view.interactTarget?.kind==='energy')add('target',0,0,0,0,2,1,2);
   if(view.phase==='transforming')add(reduced?'waveReduced':'wave',0,0,0,0,1,1,1,{time:clamp(view.transition*view.layout.waveRadius/MAX_WAVE)});
   add('shadow',p.x,.008,p.z,0,.52,1,.34);add('hero',p.x,0,p.z,p.heading,1,1,1,{hero:heroPlayback.frame(view,reduced)});
   for(const crystal of visuals){
    const aimed=view.attackTarget?.id===crystal.id,g=view.crystals[crystal.slot];
-   if(crystal.owner==='world'){add('shadow',g.x,.008,g.z,0,.55,1,.48);add('golem',g.x,0,g.z,g.heading||0,scale,scale,scale,{golem:{aimed,id:g.id,slot:crystal.slot,gait:g.gait||0,reduced,flash:g.flash}});if(aimed&&!morph)add('target',g.x,0,g.z);}
-   add('sessionCollectible',crystal.x,crystal.y*scale,crystal.z,crystal.angle,crystal.sx*scale,crystal.sy*scale,crystal.sz*scale,{glow:aimed?.35:0,clip:crystal.owner==='carried'&&!reduced?'float':'base',time:cycle(t,2)});
+   if(crystal.owner==='world'){
+    // Enclose the entire rig, raised crystal and contact. Keep targets,
+    // reactions and in-flight transfers active regardless of visibility.
+    if(visible&&!aimed&&!g.flash&&!crystal.transferring&&!visible(g.x,1,g.z,2.8*Math.max(1,scale)))continue;
+    golem(g,aimed,reduced,scale);
+    if(aimed&&!morph)add('target',g.x,0,g.z);
+   }
+   const item=add('sessionCollectible',crystal.x,crystal.y*scale,crystal.z,crystal.angle,crystal.sx*scale,crystal.sy*scale,crystal.sz*scale);
+   item.glow=aimed?.35:0;item.clip=crystal.owner==='carried'&&!reduced?'float':'base';item.time=cycle(t,2);
    if(!morph&&!reduced&&crystal.transition)add('transfer',crystal.x,crystal.y,crystal.z,0,1,1,1,{time:crystal.transition});
   }
   for(const e of p.effects){add(e.kind+'Effect'+(reduced?'Reduced':''),e.x,0,e.z,0,1,1,1,{time:clamp(1-e.remaining/e.life)});}

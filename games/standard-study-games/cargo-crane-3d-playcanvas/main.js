@@ -26,9 +26,14 @@ async function start(){
   const driveButtons=root.querySelectorAll('[data-move],[data-ui="reset"]');
   function announce(message,brief=''){if(!message)return;setText(status,message);const notice=$('.cc-notice');setText(notice,brief);notice.hidden=!brief;}
   const meter=$('#delivery-meter'),loadLabel=$('#cc-load'),targetLabel=$('#cc-target'),alignmentLabel=$('#cc-alignment-text'),alignmentNode=$('#cc-alignment');
+  // Cargo can change its bay only on a pickup, drop, reset or collision.
+  // Those interactions paint explicitly. Traffic ticks reuse the result.
+  let pairedRun,pairedHeld,pairs;
   function paint(dt=0){
     if(failed)return false;
-    const pairs=currentPairs(run);
+    if(!dt||pairedRun!==run||pairedHeld!==run.holding){
+      pairs=currentPairs(run);pairedRun=run;pairedHeld=run.holding;
+    }
     let rendered=false;
     try{if(graphicsReady)rendered=scene({yard,run,target,pairs,cell:tile,dt})===true;}catch(error){failed=true;graphicsReady=false;stopHold();scene.dispose();const message=startup.reportFailure(error,'render','supported');startup.showStartupFailure(root,message);announce(message,'Unable to render yard');return false;}
     setText(progress,'Delivered '+pairs.length+'/'+yard.cargo.length);setMeter(meter,pairs.length,yard.cargo.length);

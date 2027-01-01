@@ -1,5 +1,6 @@
 import {Entity,Mat4,MeshInstance,StandardMaterial,Texture,VertexBuffer,VertexFormat,
   BUFFER_DYNAMIC,TYPE_FLOAT32,SEMANTIC_ATTR11,SEMANTIC_ATTR12,SEMANTIC_ATTR14,SEMANTIC_ATTR15,SEMANTIC_COLOR} from 'playcanvas';
+import {createSceneryLight} from './scenery-light.js';
 import {PALETTE} from './arena-art.js';
 import {EFFECT_CAPACITY,sceneryName} from './arena-mesh-library.js';
 import {GROUPS} from '../scenery-data.js';
@@ -62,12 +63,20 @@ function effectBatch(app,mesh,mat,format,name,capacity){
   return {add,flush,dispose,instance};
 }
 
-export function createArenaMeshes(app,assets){
+export function createArenaMeshes(app,assets,compact=false){
   const lit=material(true),cue=material(false);
-  const environment=new Map(),visible=new Set();
+  const lighting=compact?createSceneryLight(app):null;
+  const baked=lighting?.configure(new StandardMaterial());
+  if(baked)baked.cull=0;
+  const environment=new Map(),visible=[];
+  let generation=0;
   for(const {id} of GROUPS){
     const name=sceneryName(id);
-    environment.set(id,attach(app,assets.environment[name],lit,name));
+    const node=attach(app,assets.environment[name],lit,name);
+    const instance=node.render.meshInstances[0];
+    lighting?.prepare(instance,baked,false);
+    instance.visible=false;
+    environment.set(id,{node,instance,generation:0});
   }
   const format=new VertexFormat(app.graphicsDevice,
     [SEMANTIC_ATTR11,SEMANTIC_ATTR12,SEMANTIC_ATTR14,SEMANTIC_ATTR15,SEMANTIC_COLOR]
@@ -78,7 +87,7 @@ export function createArenaMeshes(app,assets){
   const effects=Object.values(batches);
   function draw(name,matrix,color,glow=0){batches[name].add(matrix,color,glow);}
   function finish(){
-    let draws=visible.size,uploadBytes=0;
+    let draws=visible.length,uploadBytes=0;
     for(const batch of effects){
       uploadBytes+=batch.flush();
       if(batch.instance.visible)draws++;
@@ -86,9 +95,22 @@ export function createArenaMeshes(app,assets){
     return {draws,uploadBytes};
   }
   function setEnvironment(groups){
-    visible.clear();
-    for(const group of groups)visible.add(group.id);
-    for(const [id,node] of environment)node.render.meshInstances[0].visible=visible.has(id);
+    // Touch only the union of the old and new camera selections.
+    generation++;
+    for(const group of groups){
+      const entry=environment.get(group.id);
+      entry.generation=generation;
+      if(!entry.instance.visible){
+        entry.instance.visible=true;
+        visible.push(entry);
+      }
+    }
+    let count=0;
+    for(const entry of visible){
+      if(entry.generation===generation)visible[count++]=entry;
+      else entry.instance.visible=false;
+    }
+    visible.length=count;
   }
   function prepareEffects(){
     for(const batch of effects){
@@ -98,8 +120,8 @@ export function createArenaMeshes(app,assets){
   }
   function dispose(){
     for(const batch of effects)batch.dispose();
-    for(const node of environment.values())node.destroy();
-    lit.destroy();cue.destroy();
+    for(const {node} of environment.values())node.destroy();
+    lit.destroy();cue.destroy();baked?.destroy();
   }
   return {draw,setEnvironment,prepareEffects,finish,dispose};
 }
@@ -121,15 +143,23 @@ export function createShields(app,asset){
   });
   function render(shells){
     for(let i=0;i<entries.length;i++){
-      const {node,mat}=entries[i],s=shells[i];
+      const slot=entries[i],{node,mat}=slot,s=shells[i];
       node.render.meshInstances[0].visible=!!s;
       if(!s)continue;
-      node.setLocalPosition(s.actor.x,.035,s.actor.z);
-      node.setLocalScale(s.r,s.h,s.r);
-      mat.diffuse.set(...s.tint);
-      mat.opacity=(s.reducedMotion?1:.94+.06*Math.sin(s.t*2.2))*(.62+.38*s.flash);
+      if(slot.x!==s.actor.x||slot.z!==s.actor.z){
+        slot.x=s.actor.x;slot.z=s.actor.z;node.setLocalPosition(slot.x,.035,slot.z);
+      }
+      if(slot.r!==s.r||slot.h!==s.h){
+        slot.r=s.r;slot.h=s.h;node.setLocalScale(s.r,s.h,s.r);
+      }
+      const opacity=(s.reducedMotion?1:.94+.06*Math.sin(s.t*2.2))*(.62+.38*s.flash);
       // A whole repeat keeps the UV transform active even during warmup.
-      mat.opacityMapOffset.set(1+(s.reducedMotion?0:s.t*.035%1),0);
+      const offset=1+(s.reducedMotion?0:s.t*.035%1);
+      if(mat.opacity===opacity&&mat.opacityMapOffset.x===offset&&
+         mat.diffuse.r===s.tint[0]&&mat.diffuse.g===s.tint[1]&&mat.diffuse.b===s.tint[2])continue;
+      mat.diffuse.set(...s.tint);
+      mat.opacity=opacity;
+      mat.opacityMapOffset.set(offset,0);
       mat.update();
     }
   }

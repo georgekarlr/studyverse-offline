@@ -103,6 +103,17 @@ test('overlapping effects share a draw per shape and reuse geometry and tint buf
     for(let i=0;i<limit;i++)arena.draw(name,transform(i,0,0),'gold');
   }
   assert.equal(arena.finish().draws,1+BASE_NAMES.length);
+  const firstGroup=app.root.findByName(sceneryName(GROUPS[0].id)).render.meshInstances[0];
+  const secondGroup=app.root.findByName(sceneryName(GROUPS[1].id)).render.meshInstances[0];
+  arena.setEnvironment(GROUPS.slice(0,2));
+  assert.equal(arena.finish().draws,2);
+  arena.setEnvironment(GROUPS.slice(1,2));
+  assert.equal(firstGroup.visible,false);
+  assert.equal(secondGroup.visible,true);
+  arena.setEnvironment([]);
+  assert.equal(secondGroup.visible,false);
+  assert.equal(arena.finish().draws,0);
+  arena.setEnvironment(GROUPS.slice(0,1));
   assert.equal(first.instancingData.vertexBuffer,stream);
   assert.equal(mesh.vertexBuffer,vertices);
   assert.deepEqual(arena.finish(),{draws:1,uploadBytes:0});

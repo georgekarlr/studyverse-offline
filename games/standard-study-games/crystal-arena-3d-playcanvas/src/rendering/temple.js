@@ -1,4 +1,5 @@
 import {getPerformanceProfile} from 'studyverse/sdk';
+import {createSceneryLight} from '../scenery-light.js';
 import {createContacts} from '../contacts.js';
 import {presentCharacter} from './character.js';
 import {createInstances} from '../native-instances.js';
@@ -68,11 +69,13 @@ export function stageEffects(commands,meshes,reduced,projectiles=2){
   else add('answerCrystal',1,'base',.35);
 }
 
-export function createTempleScene(app,assets,actors,layout,initialLow=false){
+export function createTempleScene(app,assets,actors,layout,initialLow=false,compact=false){
   const device=app.graphicsDevice,{meshes}=assets;
   const texture=stone(device,assets.material);
   const floor=surface(texture),solid=surface(null),cue=surface(null,false);
-  let slab,inlays,coarse=false,tick=0;
+  const lighting=compact?createSceneryLight(app):null;
+  const bakedFloor=lighting?.configure(surface(texture)),bakedStone=lighting?.configure(surface(null));
+  let slab,inlays,shadeFloor,shadeStone,coarse=false,tick=0;
   const batches=new Map(),shadows=createContacts(app);
   const bounds=meshes.sessionHolder?new BoundingBox():null;
   function addCopy(name,item,frustum){
@@ -84,7 +87,8 @@ export function createTempleScene(app,assets,actors,layout,initialLow=false){
       stream.update(item);
       const node=place(app,name,stream.mesh,asset.shadow?solid:cue,asset.shadow,asset.shadow);
       // Either pose can fill the whole arena after a question change.
-      const copies=createInstances(device,node.render.meshInstances[0],holder?100:8);
+      const capacity=holder?100:name==='aim'?15:item.glow?8:Math.max(8,layout.spawns?.length||0);
+      const copies=createInstances(device,node.render.meshInstances[0],capacity);
       batch={copies,box:stream.mesh.aabb};
       batches.set(key,batch);
     }
@@ -107,6 +111,8 @@ export function createTempleScene(app,assets,actors,layout,initialLow=false){
     if(low)for(const item of scenery)if(meshes[item.mesh+'Low'])item.mesh+='Low';
     slab=place(app,'Temple',bakeScenery(device,meshes,scenery.slice(0,1),true),floor,false,true);
     inlays=place(app,'Inlays',bakeScenery(device,meshes,scenery.slice(1),false),solid,false,true);
+    shadeFloor=lighting?.prepare(slab.render.meshInstances[0],bakedFloor,true);
+    shadeStone=lighting?.prepare(inlays.render.meshInstances[0],bakedStone,true);
   }
   rebuild(layout,initialLow);
   // Grow each pool only to its peak simultaneous count. Hidden slots retain
@@ -114,6 +120,7 @@ export function createTempleScene(app,assets,actors,layout,initialLow=false){
   const pools=new Map();
   function submit(commands,contacts,frame,height,lod,low,frustum){
     if(coarse!==low)rebuild(layout,low);
+    shadeFloor?.();shadeStone?.();
     const interval=getPerformanceProfile().farAnimationInterval;
     tick++;actors.begin(low);
     for(const pool of pools.values()){pool.previous=pool.used;pool.used=0;}
@@ -177,6 +184,7 @@ export function createTempleScene(app,assets,actors,layout,initialLow=false){
   function dispose(){
     for(const batch of batches.values())batch.copies.dispose();
     actors.dispose();shadows.dispose();batches.clear();pools.clear();
+    bakedFloor?.destroy();bakedStone?.destroy();
     floor.destroy();solid.destroy();cue.destroy();texture.destroy();
   }
   return {submit,rebuild,dispose};

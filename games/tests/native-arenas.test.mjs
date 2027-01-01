@@ -347,3 +347,74 @@ test('native transitions leave no travel offset, charge scale or cast motion in 
     }
   });
 });
+
+test('the camera keeps partial bounds and updates before the first frame after rotation',async()=>{
+  const {createVisibility}=await import(new URL('src/rendering/visibility.js',crystal));
+  const camera={fov:60,nearClip:.1,farClip:100,viewMatrix:new Mat4()};
+  const {update,visible}=createVisibility();
+  update(camera,360,720);
+  assert.equal(visible(0,0,-10,1),true);
+  assert.equal(visible(3,0,-10,.5),true);
+  assert.equal(visible(7,0,-10,1),false);
+  update(camera,720,360);
+  assert.equal(visible(7,0,-10,1),true);
+  assert.equal(visible(0,0,10,1),false);
+});
+
+test('compacted draws reuse slots without leaking hero, golem, glow or pose state',async()=>{
+  const {createCommands}=await import(new URL('src/rendering/commands.js',crystal));
+  const {add,commands,golem}=createCommands();
+  const first=add('hero',0,0,0,0,1,1,1,{hero:{},loop:true,actor:{},time:.5,glow:1});
+  first.pose=new Float32Array(32);
+  golem({x:1,z:2,id:22,slot:3,gait:.8},true,false);
+  commands[0]=commands[2];
+  commands.length=0;
+  const next=add('target',1,0,1);
+  assert.equal(next,first);
+  assert.ok(!next.hero&&!next.actor&&!next.loop&&!next.pose&&!next.glow&&!next.time);
+  add('shadow',2,0,2);
+  const last=add('pulse',1,2,0);
+  assert.equal(last.golem,null);
+  assert.equal(new Set(commands).size,3);
+});
+
+test('a hidden golem skips draw work but still reacts, transfers and reappears at its current gait',async()=>{
+  const {createAssetPresentation}=await import(new URL('src/rendering/asset-scene.js',crystal));
+  const {createCrystalPresentation}=await import(new URL('src/rendering/crystal-visuals.js',crystal));
+  const answerCrystal={slots:1,clips:{transfer:{count:1,start:0}},palette:new Float32Array(32)};
+  const visuals=createCrystalPresentation({answerCrystal}),presentation=createAssetPresentation();
+  const g={id:'g',letter:'A',slot:0,owner:'world',x:5,z:6,gait:1};
+  const view={crystals:[g],player:{x:0,z:0,speed:0,gait:0,effects:[]},elapsed:0};
+  const draw=visible=>presentation.frame(view,false,visuals.frame(view,false),true,()=>visible);
+  assert.equal(draw(false).some(c=>c.golem||c.mesh==='answerCrystal'),false);
+  g.flash=true;
+  assert.equal(draw(false).some(c=>c.golem?.flash),true);
+  g.flash=false;view.attackTarget={id:g.id};
+  assert.equal(draw(false).some(c=>c.golem?.aimed),true);
+  view.attackTarget=null;g.gait=2;
+  assert.equal(draw(true).find(c=>c.golem).golem.gait,2);
+  g.owner='core';
+  const items=visuals.frame(view,false);
+  assert.equal(items[0].transferring,true);
+  assert.equal(presentation.frame(view,false,items,true,()=>false).filter(c=>c.mesh==='answerCrystal').length,1);
+  assert.equal(visuals.frame(view,true)[0].transferring,false);
+  assert.equal(g.x,5);
+});
+
+test('ordinary golems share lighting and changing a live actor tint updates the native parameter',async()=>{
+  const {createActorTint}=await import(new URL('src/actor-tint.js',crystal));
+  const colors=[];
+  const mesh={
+    setParameter(name,value){assert.equal(name,'material_diffuse');colors.push([...value]);},
+    deleteParameter(name){assert.equal(name,'material_diffuse');colors.push(null);},
+  };
+  const golem=createActorTint(mesh,false);
+  golem();assert.equal(colors.length,0);
+  golem(2.1,2.1,2.1);golem(2.1,2.1,2.1);golem();
+  assert.equal(colors.length,2);
+  assert.equal(colors[0][0],Math.fround(2.1));
+  assert.equal(colors[1],null);
+  const hero=createActorTint(mesh,true);
+  hero(1,1.5,2);hero(1,1.5,2);hero();
+  assert.deepEqual(colors.slice(2),[[1,1,1],[1,1.5,2],[1,1,1]]);
+});

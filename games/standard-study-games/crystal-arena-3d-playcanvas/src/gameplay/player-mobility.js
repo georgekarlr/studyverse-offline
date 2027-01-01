@@ -43,5 +43,5 @@ export function createPlayerMobility(start,radius){
   }
   const moved=Math.hypot(player.x-before.x,player.z-before.z);player.speed=moved/Math.max(dt,.001);player.gait=(player.gait+moved*3.8)%(Math.PI*2);version++;
  }
- return {player,setMovement,halt,returnToStart,step,use,ready:kind=>Object.hasOwn(cooldowns,kind)&&cooldowns[kind]<=0&&!dash&&recovery<=0&&player.skill!=='blink',cooldowns:()=>({...cooldowns}),view:()=>({...player,respawnSerial,effects:effects.map(e=>({...e}))}),revision:()=>version};
+ return {player,get respawnSerial(){return respawnSerial;},setMovement,halt,returnToStart,step,use,ready:kind=>Object.hasOwn(cooldowns,kind)&&cooldowns[kind]<=0&&!dash&&recovery<=0&&player.skill!=='blink',cooldowns:()=>({...cooldowns}),view:()=>({...player,respawnSerial,effects:effects.map(e=>({...e}))}),revision:()=>version};
 }

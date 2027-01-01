@@ -124,7 +124,7 @@ export function renderSession(ctx){
    await renderer.prepare(state.view());
    if(disposed)return;
    graphicsBlocked=false;controls=createControls({joystick:root.querySelector('[data-joystick]'),thumb:root.querySelector('[data-thumb]'),field,onMove:state.setMovement,onQuestion:openQuestion,onSkill:useSkill,onAttack:attack,onInteract:interact,onInfo:openInfo,actions:[{button:ui('attack'),activate:()=>attack()},{button:ui('dash'),activate:()=>useSkill('dash')},{button:ui('blink'),activate:()=>useSkill('blink')},{button:ui('interact'),activate:interact}],enabled:interactive,signal});
-   controller=createArenaController({state,renderer,onFrame:view=>{for(const result of state.crystals.drainAttacks())reportAttack(result);hud.render(state);sceneCues.frame(view);for(const e of state.drainEvents()){sceneCues.event(e);controls.release();notice('Returned to START.'+(e.resetCount?' Affected crystals returned.':''));}},onDisconnect:dispose,root});
+   controller=createArenaController({state,renderer,onFrame:()=>{for(const result of state.crystals.drainAttacks())reportAttack(result);hud.render(state);sceneCues.frame(state);for(const e of state.drainEvents()){sceneCues.event(e);controls.release();notice('Returned to START.'+(e.resetCount?' Affected crystals returned.':''));}},onDisconnect:dispose,root});
    loading=false;lastPaused=null;lastInteractive=null;notice('');install(host,true);controller.start();updatePause();
   }catch(e){if(disposed)return;loading=false;graphicsBlocked=true;updatePause();reportGraphicsDiagnostic({code:'unknown_error',stage:stage==='asset_read'?'decode':'init',severity:'error'});dialogs.result(safeArenaMessage(e,stage)+' Use the session controls to exit.',()=>requests.issue('exit'));}
  }

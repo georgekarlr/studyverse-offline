@@ -9,6 +9,7 @@ import {createArenaCamera} from './camera.js';
 import {createDisplay} from './display.js';
 import {createTempleScene,stageEffects} from './temple.js';
 import {createAssetPresentation} from './asset-scene.js';
+import {createVisibility} from './visibility.js';
 import {createPoseScheduler} from './pose-scheduler.js';
 
 // A fresh canvas per attempt lets WebGL take over after a WebGPU setup
@@ -47,7 +48,8 @@ export async function createPlayCanvasScene({assets,canvas,layout,signal,onAvail
   const element=device.canvas;
   let app,camera,display,temple,poses,closed=false,paused=false,failed=false;
   let lastView;
-  const presentation=createAssetPresentation();
+  const presentation=createAssetPresentation(),visibility=createVisibility();
+  function visible(mesh,x,y,z){return visibility.visible(x,y,z,assets.meshes[mesh].radius+.1);}
   const reduced=!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
   function resetClock(){camera?.resetClock();poses?.reset();}
@@ -83,9 +85,9 @@ export async function createPlayCanvasScene({assets,canvas,layout,signal,onAvail
         if(!closed&&!failed)onAvailability(false,'Still restoring graphics. The duel is paused.',true);
       }
     });
-    poses=createPoseScheduler(assets.meshes);
+    poses=createPoseScheduler(assets.meshes,PROJECTILE_LIMIT);
     const actors=await loadActors(app,signal,[['knight',2.6],['warden',3]],loadPairs,false);
-    temple=createTempleScene(app,assets,actors,layout);
+    temple=createTempleScene(app,assets,actors,layout,false,compact);
     app.start();
     signal.addEventListener('abort',dispose,{once:true});
   }catch(error){dispose();throw error;}
@@ -103,7 +105,9 @@ export async function createPlayCanvasScene({assets,canvas,layout,signal,onAvail
   function submit(view,mark,warm=false){
     try{
       camera.frame(view,device.width,device.height);
-      const commands=presentation.frame(view,reduced,getPerformanceProfile().particleScale??1);
+      const cull=compact&&!warm&&!display.shadows;
+      if(cull)visibility.update(camera.component,device.width,device.height);
+      const commands=presentation.frame(view,reduced,getPerformanceProfile().particleScale??1,cull?visible:null);
       mark?.('effects');
       if(warm)stageEffects(commands,assets.meshes,reduced,PROJECTILE_LIMIT);
       poses.prepare(commands);

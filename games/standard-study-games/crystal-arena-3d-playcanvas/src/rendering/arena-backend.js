@@ -1,9 +1,10 @@
 import {HAZARD_RULES} from '../gameplay/arena-hazards.js';
 import {loadActors} from '../native-actors.js';
 import {loadPairs} from './asset-stream.js';
-import {SoundManager,AnimComponentSystem,RenderHandler,Frustum,Mat4} from 'playcanvas';
+import {SoundManager,AnimComponentSystem,RenderHandler} from 'playcanvas';
 import {reportGraphicsDiagnostic} from 'studyverse/sdk';
 import {openStage} from '../platform-display.js';
+import {createVisibility} from './visibility.js';
 import {createCrowd} from './crowd.js';
 import {createPoseWork} from './pose-work.js';
 import {createCrystalPresentation} from './crystal-visuals.js';
@@ -25,7 +26,7 @@ export async function createArenaBackend({canvas,layout,assets,signal,camera,qua
   const stage=await openStage(canvas,signal,status,{createAudio:()=>new SoundManager(),systems:[AnimComponentSystem],handlers:[RenderHandler]});
   quality.connect(stage.clock.getStats);
   const presentation=createAssetPresentation(assets.meshes);
-  const frustum=new Frustum(),projection=new Mat4(),matrix=new Mat4();
+  const visibility=createVisibility(),{frustum}=visibility;
   function dispose(){
     if(closed)return;
     closed=true;signal.removeEventListener('abort',dispose);
@@ -37,7 +38,7 @@ export async function createArenaBackend({canvas,layout,assets,signal,camera,qua
     poses=createPoseWork(assets.meshes);
     const low=stage.size.lowPower||quality.config().shadow===0;
     actors=await loadActors(stage.app,signal,[['hero',2.3,true],['golem',2,true]],loadPairs,low);
-    temple=createTempleScene(stage.app,assets,actors,layout,low);
+    temple=createTempleScene(stage.app,assets,actors,layout,low,stage.size.compact);
     signal.addEventListener('abort',dispose,{once:true});
   }catch(error){dispose();throw error;}
   async function prepare(view){
@@ -55,19 +56,15 @@ export async function createArenaBackend({canvas,layout,assets,signal,camera,qua
         layout=view.layout;temple.rebuild(layout,low);crystals.clear();poses.reset();
       }
       const frame=camera.frame(view,size.width,size.height);
-      const visuals=crystals.frame(view,frame.reduced);
-      const commands=presentation.frame(view,frame.reduced,visuals,low);
-      if(warm)stageEffects(commands,assets.meshes,frame.reduced,towerShots);
       stage.render(frame.eye,frame.target);
       if(size.compact&&view.crystals.length>=8&&!crowd)crowd=createCrowd(stage.app,actors,view.crystals.length);
-      // Batch culling needs the new camera before the renderer updates its
-      // frustum. Keep offscreen holders in the shadow pass when it is enabled.
-      const cullHolders=view.holders?.length&&!size.shadow&&!warm;
-      if(crowd||cullHolders){
-        const lens=stage.camera;
-        projection.setPerspective(lens.fov,size.width/size.height,lens.nearClip,lens.farClip);
-        frustum.setFromMat4(matrix.mul2(projection,lens.viewMatrix));
-      }
+      // Warm every variant. Offscreen casters can still affect visible shadows.
+      const cull=!size.shadow&&!warm,cullHolders=cull&&view.holders?.length;
+      const cullActors=cull&&size.compact;
+      if(crowd||cullActors||cullHolders)visibility.update(stage.camera,size.width,size.height);
+      const visuals=crystals.frame(view,frame.reduced);
+      const commands=presentation.frame(view,frame.reduced,visuals,low,cullActors?visibility.visible:null);
+      if(warm)stageEffects(commands,assets.meshes,frame.reduced,towerShots);
       crowd?.submit(commands,view,stage.camera,size,warm,frustum);
       poses.prepare(commands);
       temple.submit(commands,size.contacts,frame,size.height,config.lod,low,cullHolders?frustum:null);

@@ -1,3 +1,4 @@
+import {createCommands} from './commands.js';
 import {DECOR} from '../../scenery-data.js';
 import {towerPosition} from '../gameplay/arena-hazards.js';
 import {CAST_COMBO} from '../gameplay/attack-combo.js';
@@ -19,13 +20,21 @@ export function createTemple(layout){
  const tower=towerPosition(layout);c.push(object('tower',tower.x,0,tower.z),object('startRing',layout.start.x,0,layout.start.z),object('altar'));return c;
 }
 export function createAssetPresentation(){
- const heroPlayback=createHeroPlayback();
- return {frame(view,reduced,visuals,lowPower=false){const c=[],add=(...a)=>c.push(object(...a)),p=view.player,t=view.elapsed;
+ const heroPlayback=createHeroPlayback(),{commands:c,add,golem}=createCommands();
+ return {frame(view,reduced,visuals,lowPower=false,visible){
+  c.length=0;
+  const p=view.player,t=view.elapsed;
   add('shadow',p.x,.008,p.z,0,.52,1,.34);add('hero',p.x,0,p.z,p.heading,1,1,1,{hero:heroPlayback.frame(view,reduced)});
   for(const crystal of visuals){
    const aimed=view.attackTarget?.id===crystal.id,g=view.crystals[crystal.slot];
-   if(crystal.owner==='world'){add('shadow',g.x,.008,g.z,0,.55,1,.48);add('golem',g.x,0,g.z,g.heading||0,1,1,1,{golem:{aimed,id:g.id,slot:crystal.slot,gait:g.gait||0,reduced,flash:g.flash}});if(aimed)add('target',g.x,0,g.z);}
-   add('answerCrystal',crystal.x,crystal.y,crystal.z,crystal.angle,crystal.sx,crystal.sy,crystal.sz,{glow:aimed?.35:0});
+   if(crystal.owner==='world'){
+    // Enclose the entire rig, raised crystal and contact. Keep targets,
+    // reactions and in-flight transfers active regardless of visibility.
+    if(visible&&!aimed&&!g.flash&&!crystal.transferring&&!visible(g.x,1,g.z,2.8))continue;
+    golem(g,aimed,reduced);
+    if(aimed)add('target',g.x,0,g.z);
+   }
+   add('answerCrystal',crystal.x,crystal.y,crystal.z,crystal.angle,crystal.sx,crystal.sy,crystal.sz).glow=aimed?.35:0;
    if(!reduced&&crystal.transition)add('transfer',crystal.x,crystal.y,crystal.z,0,1,1,1,{time:crystal.transition});
   }
   for(const e of p.effects){add(e.kind+'Effect'+(reduced?'Reduced':''),e.x,0,e.z,0,1,1,1,{time:clamp(1-e.remaining/e.life)});}

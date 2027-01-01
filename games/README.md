@@ -19,6 +19,8 @@ Start with **Automatic**. StudyVerse targets 30 FPS on devices identified as low
 
 On a phone, the last frame stays on screen during a resize until the next draw. Changing **3D resolution** while paused refreshes the picture without advancing play. If graphics are interrupted, wait for the scene to reappear. The game pauses until PlayCanvas draws a restored frame. Changes to size or resolution made while the game is hidden or graphics are unavailable take effect together on the next visible draw. Breakwater Rush keeps the current course through repeated interruptions. If an interruption happens in a guide or question, close it when you are ready to play.
 
+On low-power phones, the games prepare lighting for fixed scenery at startup. Characters, vehicles and machinery keep live lighting. Car Parking, Cargo Crane and Maze reuse the stationary view while moving objects continue to update. In the arenas, nearby combat and warning animations keep their timing even when distant movement shares poses.
+
 The four arena games load native GLB characters. Keep all model variants together when importing so PlayCanvas can share their animation clips. Existing imported games keep their own code. Import each updated folder as a new project to use these changes.
 
 ## Run the checks

@@ -88,6 +88,28 @@ async function openScene(game:string,mod:Module,canvas:ReturnType<typeof canvasS
     const question=mod('main').renderGame ? {options} : mod('questions/mode-registry').createQuestionMode({
       item_type:'multiple_select',content:{question:'Test',options},
     });
+    // Simulate an input-only tick and a presentation spanning two further
+    // physics ticks. No complete world copy should be needed between draws.
+    const simulation=mod('arena-state').createArenaState(question);
+    let tick!:(now:number,present:boolean)=>void;
+    let snapshots=0,events=0;
+    const times:number[]=[];
+    const control=mod('arena-controller').createArenaController({
+      state:{...simulation,view(){snapshots++;return simulation.view();}},
+      renderer:{size:{revision:0},clock:{start(cb:typeof tick){tick=cb;},stop(){}},
+        draw(view:{elapsed:number}){times.push(view.elapsed);}},
+      root:{isConnected:true},onFrame(){events++;},onDisconnect:assert.fail,
+    });
+    control.start();
+    tick(0,true);tick(1000/60,false);
+    assert.equal(snapshots,1);
+    tick(50,true);
+    assert.equal(snapshots,2);
+    assert.equal(events,3);
+    assert.ok(Math.abs(times[1]-.05)<1e-6);
+    control.resetClock();tick(2000,true);
+    assert.equal(times[2],times[1],'resume should discard hidden time');
+    control.dispose();
     const state=mod('arena-state').createArenaState(question);
     const assets=await mod('rendering/asset-loader').loadArenaAssets(signal);
     const scene=await mod('rendering/arena-backend').createArenaBackend({
@@ -237,7 +259,8 @@ export async function checkScene(root:string,folder:string,compiled:CompiledMult
       if(game==='boss-arena'){
         const floor=renders.find(c=>c.entity.name==='Arena 0')?.meshInstances[0];
         assert.ok(floor?.visible && floor.mesh?.vertexBuffer.format.hasColor);
-        assert.ok((floor.material as StandardMaterial).useLighting);
+        assert.equal((floor.material as StandardMaterial).useLighting,!mobile);
+        if(mobile)assert.ok((floor.material as StandardMaterial).emissiveVertexColor);
         assert.equal(lights.length,1);
         assert.equal(lights[0].intensity,1.12);
         assert.equal(lights[0].castShadows,false);
@@ -266,6 +289,12 @@ export async function checkScene(root:string,folder:string,compiled:CompiledMult
         }
       }else if(game.includes('arena')){
         if(game.includes('crystal')){
+          for(const name of ['Temple','Inlays']){
+            const material=renders.find(c=>c.entity.name===name)!.meshInstances[0].material as StandardMaterial;
+            assert.equal(material.useLighting,!mobile);
+            if(mobile)assert.ok(material.emissiveVertexColor);
+          }
+          assert.ok(models.filter(m=>m.skinInstance).every(m=>(m.material as StandardMaterial).useLighting));
           for(const name of ['dashEffect','blinkEffect','pulseImpact','fireball']){
             const prepared=renders.filter(c=>c.entity.name===name);
             assert.ok(prepared.length>0,name+' should be ready before combat');

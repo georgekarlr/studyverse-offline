@@ -1,7 +1,7 @@
 import {StandardMaterial,Texture} from 'playcanvas';
 
 // Expand the offline grayscale layers once per material, on demand.
-export function createMaterials(device,assets){
+export function createMaterials(device,assets,lighting){
   const maps=new Map(),materials=new Map();
   function map(layer,surface,grain){
     const key=[layer,surface,grain].join('/');
@@ -19,8 +19,8 @@ export function createMaterials(device,assets){
     texture.unlock();maps.set(key,texture);
     return texture;
   }
-  function get(layer,surface,grain,opacity){
-    const key=layer+'/'+surface+'/'+grain+'/'+opacity;
+  function get(layer,surface,grain,opacity,baked=false){
+    const key=layer+'/'+surface+'/'+grain+'/'+opacity+'/'+baked;
     if(materials.has(key))return materials.get(key);
     const mat=new StandardMaterial();
     mat.diffuse.set(1,1,1);mat.diffuseVertexColor=true;
@@ -36,7 +36,9 @@ export function createMaterials(device,assets){
     if(opacity<1){
       mat.opacity=opacity;mat.blendType=2;mat.depthWrite=false;
     }
-    mat.update();materials.set(key,mat);
+    if(baked)lighting.configure(mat);
+    else mat.update();
+    materials.set(key,mat);
     return mat;
   }
   function dispose(){

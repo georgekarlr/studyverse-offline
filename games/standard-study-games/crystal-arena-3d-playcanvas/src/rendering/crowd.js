@@ -82,7 +82,7 @@ export function createCrowd(app,actors,count){
         if(dx*dx+dz*dz>5.5*5.5&&size.height*1.5*item.sy<distance*threshold){
           bounds.center.set(item.x,item.y+.9*item.sy,item.z);
           bounds.radius=2*item.sy;
-          if(frustum.containsSphere(bounds)){
+          if(size.shadow||frustum.containsSphere(bounds)){
             const phase=g.reduced?0:Math.round(g.gait*poses/(2*Math.PI))%poses;
             batches[phase].copies.addY(item.x,item.y,item.z,item.sx,item.sy,item.sz,item.angle);
           }

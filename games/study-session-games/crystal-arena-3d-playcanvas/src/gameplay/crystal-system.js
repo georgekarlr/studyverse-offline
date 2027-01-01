@@ -98,5 +98,12 @@ export function createCrystalSystem(options,layout,holders=[]){
   holders:()=>holderView??=Object.freeze(holders.map(h=>Object.freeze({...h,occupied:occupied.get(h.id)?.letter??null}))),
   place,returnCarried,restore,selectAttack,attackTarget,strike,tick,resetDeposits,
   cancelAttack,drainAttacks(){const events=attackEvents;attackEvents=[];return events;},attackRemaining:()=>Math.max(0,attackAt-clock),attackDuration:()=>pulse?pulse.until-pulse.start:R.cooldown,queued:()=>!!queued,pulse:()=>pulse?{from:{...pulse.from},to:{...pulse.to},combo:pulse.combo,progress:Math.max(0,Math.min(1,(clock-pulse.start)/(pulse.until-pulse.start)))}:null,
+  captureMotion(out){
+   out.length=crystals.length;
+   for(let i=0;i<crystals.length;i++){
+    const c=crystals[i],p=out[i]??={};
+    p.id=c.id;p.owner=c.owner;p.x=c.x;p.z=c.z;p.heading=c.heading;p.gait=c.gait;
+   }
+  },
   revision:()=>revision,view:()=>crystals.map(c=>({...c,holderSlot:holderSlots.get(c.holderId),flash:c.flashUntil>clock}))};
 }
