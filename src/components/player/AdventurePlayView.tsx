@@ -1,4 +1,4 @@
-import { RunnableLaunch } from '../../engine/runtime/runnableLaunch';
+import { RunnableLaunch, sameLaunchModule, snapshotLaunchModule } from '../../engine/runtime/runnableLaunch';
 import { usePlayerDiagnostics } from '../games/usePlayerDiagnostics';
 import {useGamePerformance} from '../games/GamePerformance';
 import { ResumeHeading } from '../ui/WorkspaceUi';
@@ -75,7 +75,7 @@ const primary =
 export function AdventurePlayView(props: AdventurePlayViewProps) {
   const [launch] = useState(() => ({
     config: structuredClone(props.config),
-    module: structuredClone(props.module),
+    module: snapshotLaunchModule(props.module),
     selection: buildAdventureStudySelection(
       props.sets,
       props.config.selectedSetIds,
@@ -188,7 +188,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
         if(!handle.isCurrent())return;
         const latest = managed?.module ?? props.repo.getSavedAdventureProject(modId);
         const launchToken = props.repo.getAdventureLaunchToken(modId);
-        if (!latest || !launchToken||!latest.installed||(managed===null&&JSON.stringify(latest)!==JSON.stringify(launch.module))) {
+        if (!latest || !launchToken || !latest.installed || (!managed && !sameLaunchModule(latest, launch.module))) {
           throw new Error('The selected adventure game is no longer available.');
         }
 

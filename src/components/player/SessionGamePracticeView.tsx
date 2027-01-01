@@ -14,7 +14,7 @@ import {
 } from '../../engine/runtime/sessionSandbox';
 import type { PreparedSessionSandboxOptions } from '../../engine/runtime/preparedSessionSandbox';
 import { prepareLocalEngineSource } from '../../engine/runtime/localEngineProject';
-import type { RunnableLaunch } from '../../engine/runtime/runnableLaunch';
+import { type RunnableLaunch, sameLaunchModule, snapshotLaunchModule } from '../../engine/runtime/runnableLaunch';
 import { sessionGameEligibility } from '../../engine/runtime/sessionEligibility';
 import {
   prepareSessionAssetCandidate,
@@ -69,6 +69,7 @@ import {
 } from '../../persistence/recoveryStore';
 import {
   capturePinnedModuleRevision,
+  matchesPinnedRevision,
   createRevisionedStudyCheckpointWriter,
   captureSessionStudyCheckpoint,
   type RevisionedStudyCheckpointWriter,
@@ -191,19 +192,17 @@ function SessionGameRound(
   const pinnedMismatch = useMemo(() => {
     if (!restored || restoredCompleted) return false;
     return !isPinnedSessionModuleStillCompatible(p.repo, restored.pinnedModule,p.owner);
-  }, [restored, restoredCompleted, p.repo]);
+  }, [restored, restoredCompleted, p.repo, p.owner]);
 
   const [launch] = useState(() => ({
     config: {...structuredClone({...p.config,queue:[]}),queue:immutableSessionQueue(p.config.queue)},
-    module: { ...structuredClone({ ...p.module, compiled_html: undefined }), compiled_html: p.module.compiled_html },
+    module: snapshotLaunchModule(p.module),
+    pinnedModule: restored?.pinnedModule ?? capturePinnedModuleRevision(p.repo, p.module),
     runnable: p.runnable,
     queue: restored
       ? structuredClone(restored.controllerSnapshot.queue)
       : buildSessionQueue(p.config.queue, p.config.shuffle),
   }));
-  const pinnedModuleRef = useRef(
-    restored?.pinnedModule ?? capturePinnedModuleRevision(p.repo, launch.module)
-  );
   const host = useRef<HTMLDivElement>(null),
     mounted = useRef<MountedSessionSandbox | null>(null);
   const alive = useRef(false),
@@ -271,7 +270,7 @@ function SessionGameRound(
         config: readPlatform ? { ...launch.config, platform: readPlatform() } : launch.config,
         moduleId: launch.module.id,
         moduleName: launch.module.name,
-        pinnedModule: pinnedModuleRef.current,
+        pinnedModule: launch.pinnedModule,
         startedAt: startedAt.current,
         controllerSnapshot: snapshot,
         pendingCompletion,
@@ -283,7 +282,7 @@ function SessionGameRound(
         if (strict) throw error;
       });
     },
-    [p.sessionId, p.round, p.checkpointWriter, readPlatform, launch.config, launch.module.id, launch.module.name,managedTeardown]
+    [p.sessionId, p.round, p.checkpointWriter, readPlatform, launch, managedTeardown]
   );
 
   const completionRef = useRef(completion);
@@ -482,10 +481,10 @@ function SessionGameRound(
           { checkMode: config.checkMode, encounterMode: config.encounterMode ?? 'standard',metadataOnlySelection:Boolean(managed?.preparedPackage), launch: launch.runnable }
         );
         if (!eligibility.ok) throw Error(eligibility.reason);
-        const saved = p.repo.getSavedSessionProject(m.id);
-        const expected = p.repo.getProjectAssetSaveToken(m.id);
-        if (!managed && (!saved || !expected || saved.compiled_html !== m.compiled_html ||
-            JSON.stringify({ ...saved, compiled_html: undefined }) !== JSON.stringify({ ...m, compiled_html: undefined })))
+        const saved = managed ? null : p.repo.getSavedSessionProject(m.id);
+        const expected = managed ? null : p.repo.getProjectAssetSaveToken(m.id);
+        if (!managed && (!saved || !expected || !sameLaunchModule(saved, m) ||
+            !matchesPinnedRevision(launch.pinnedModule, expected)))
           throw Error('The saved session project changed. Reopen Practice Setup.');
         const validationStartMs = performance.now();
         let inlineAssets: InlineSessionAssets | undefined;
@@ -516,7 +515,7 @@ function SessionGameRound(
         diagnosticsStore.recordStageTimings({
           validationMs: performance.now() - validationStartMs,
         });
-        const current = p.repo.getProjectAssetSaveToken(m.id);
+        const current = managed ? null : p.repo.getProjectAssetSaveToken(m.id);
         if(managed)await managed.recheck();
         if(!handle.isCurrent()||!host.current)return;
         if (!managed && !sameProjectSaveToken(current, expected))

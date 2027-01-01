@@ -116,7 +116,7 @@ import {
 import { UNIVERSAL_SESSION_DRAFT_BUDGET, type UniversalDraftAsset } from '../engine/runtime/assets/universalSessionDraft';
 import type { PreparedCandidateAsset } from '../engine/runtime/assetPreflight';
 import { decodeStaticPng } from '../engine/runtime/staticPngDecode.js';
-import { createDefaultContentObjectBackend, IndexedDbChunkContentBackend, OpfsContentObjectBackend, type ContentObjectBackend } from './projectContent/contentStore';
+import { createDefaultContentObjectBackend, IndexedDbChunkContentBackend, OpfsContentObjectBackend, verifiesOwnedBytes, type ContentObjectBackend } from './projectContent/contentStore';
 import { requestPersistentStorage, assertQuotaForStagedBytes } from './projectContent/quotaManager';
 import { getUniversalAssetFormatSpec, validateAssetReferenceGraph, validateUniversalAssetBatchAsync } from '../engine/runtime/assets/assetFormatRegistry';
 import {
@@ -182,36 +182,48 @@ export interface ProjectAssetSaveToken {
   readonly universalRevision?:string;
 }
 
-function projectSaveToken(db:Database,moduleId:string):ProjectAssetSaveToken|null {
-  if(isProtectedMarketplaceModuleId(db,moduleId))return null;
-  const row=queryOne(db,'SELECT * FROM game_modules WHERE id=?',[moduleId]);
-  if(!row)return null;
-  const assetRevision=getAssetReference(db,moduleId);
-  const universalRevision=assetRevision?undefined:readUniversalAssetManifest(db,moduleId)?.revision;
-  return {moduleId,sourceSignature:JSON.stringify(row),assetRevision,...(universalRevision?{universalRevision}:{})};
+// Read only indexed revision metadata. A legacy reference takes precedence over
+// its migration mirror. Actual asset reads still validate the full owned manifest.
+const moduleRevisionTables = `FROM game_module_revisions r
+  LEFT JOIN game_asset_refs a ON a.module_id = r.module_id
+  LEFT JOIN project_asset_manifests m ON m.module_id = r.module_id AND a.revision IS NULL`;
+
+function projectSaveToken(db: Database, moduleId: string): ProjectAssetSaveToken | null {
+  const row = queryOne(db, `SELECT r.source_revision, a.revision AS asset_revision, m.revision AS universal_revision
+    ${moduleRevisionTables} WHERE r.module_id = ? AND ${ordinaryModuleSql('r.module_id')}`, [moduleId]);
+  if (!row) return null;
+  return {
+    moduleId,
+    sourceSignature: String(row.source_revision),
+    assetRevision: row.asset_revision as string | null,
+    ...(row.universal_revision ? { universalRevision: String(row.universal_revision) } : {}),
+  };
 }
+
+// Asset deletion runs before these callbacks, so only the saved source can be compared.
+function assertProjectSource(db: Database, expected: ProjectAssetSaveToken, editable = false): void {
+  const row = queryOne(db, `SELECT g.is_compiled_app FROM game_module_revisions r
+    JOIN game_modules g ON g.id = r.module_id
+    WHERE r.module_id = ? AND r.source_revision = ? AND g.is_builtin = 0 AND ${ordinaryModuleSql('g.id')}`,
+    [expected.moduleId, expected.sourceSignature]);
+  if (!row || (editable && Number(row.is_compiled_app))) throw new LocalLibraryConflictError();
+}
+
 export function sameProjectSaveToken(a:ProjectAssetSaveToken|null,b:ProjectAssetSaveToken|null):boolean {
   return a===null||b===null?a===b:a.moduleId===b.moduleId&&a.sourceSignature===b.sourceSignature&&a.assetRevision===b.assetRevision&&a.universalRevision===b.universalRevision;
 }
-function computeAdventureLaunchToken(row: Record<string, unknown>, assetRevision: string | null): string {
-  return JSON.stringify({
-    id: row.id,
-    game_type: row.game_type,
-    installed: row.installed,
-    framework: row.framework,
-    supported_types_json: row.supported_types_json,
-    is_compiled_app: row.is_compiled_app ?? 0,
-    compiled_html: row.compiled_html ?? null,
-    source_code: row.source_code ?? '',
-    files_json: row.files_json ?? null,
-    entry_file: row.entry_file ?? null,
-    state_version: row.state_version ?? 1,
-    assetRevision,
-  });
+
+// Save, reset and receipt transactions must check exactly the same revision as
+// launch. Neither source text nor compiled HTML belongs in a recovery checkpoint.
+function readGameLaunch(db: Database, moduleId: string) {
+  return queryOne(db, `SELECT g.game_type, g.is_builtin, g.installed, g.state_version,
+      r.launch_revision, COALESCE(a.revision, m.revision) AS asset_revision
+    ${moduleRevisionTables} JOIN game_modules g ON g.id = r.module_id
+    WHERE r.module_id = ?`, [moduleId]);
 }
 
-function getEffectiveAssetRevisionToken(db: Database, moduleId: string): string | null {
-  return getAssetReference(db, moduleId) ?? readUniversalAssetManifest(db, moduleId)?.revision ?? null;
+function computeAdventureLaunchToken(row: Record<string, unknown>): string {
+  return JSON.stringify([row.launch_revision, row.asset_revision]);
 }
 
 function generateId(prefix: string): string {
@@ -601,8 +613,7 @@ export class StudyRepository {
       const serialized = JSON.stringify(stagedManifest);
       const journalId = `amj_${crypto.randomUUID()}`;
       await this.sqlite.deleteProjectWithAssets(moduleId, legacyRef, (db) => {
-        const currentRow = queryOne(db, 'SELECT * FROM game_modules WHERE id = ?', [moduleId]);
-        if (!currentRow || JSON.stringify(currentRow) !== sourceToken.sourceSignature) {
+        if (projectSaveToken(db, moduleId)?.sourceSignature !== sourceToken.sourceSignature) {
           throw new LocalLibraryConflictError();
         }
         db.run('UPDATE game_modules SET installed = 0, updated_at = ? WHERE id = ?', [stagedManifest.updatedAt, moduleId]);
@@ -696,9 +707,10 @@ export class StudyRepository {
   readUniversalProjectAssetBytes(
     moduleId: string,
     assetPath: string,
-    expected?: { revision: string; digest: string }
+    expected?: { revision: string; digest: string },
+    onVerified?: (bytes: Uint8Array) => void
   ): Promise<Uint8Array | null> {
-    return this.readProjectAsset(moduleId, assetPath, expected);
+    return this.readProjectAsset(moduleId, assetPath, expected, undefined, onVerified);
   }
 
   async readUniversalProjectAssetRange(
@@ -715,7 +727,8 @@ export class StudyRepository {
     moduleId: string,
     assetPath: string,
     expected?: { revision: string; digest: string },
-    range?: { offset: number; length: number }
+    range?: { offset: number; length: number },
+    onVerified?: (bytes: Uint8Array) => void
   ): Promise<Uint8Array | null> {
     const manifest = this.currentAssetIndex(moduleId);
     if (!manifest) return null;
@@ -732,14 +745,18 @@ export class StudyRepository {
 
     const store = await this.assetReadBackend(manifest.storageBackend);
     let bytes: Uint8Array | null;
+    let verified = false;
     if (range) {
       if (!store.getByteRange) throw new Error('Verified asset range unsupported; use full asset delivery.');
       bytes = await store.getByteRange(entry.digest, offset, length);
     } else {
-      bytes = await store.getBytes(entry.digest);
+      const read = store.getBytes;
+      bytes = await read.call(store, entry.digest);
+      verified = !!onVerified && verifiesOwnedBytes(read);
     }
     if (bytes && bytes.byteLength !== length) throw new Error('Stored asset byte length mismatch.');
     if (this.currentAssetIndex(moduleId)?.raw !== manifest.raw) throw new LocalLibraryConflictError();
+    if (verified && bytes) onVerified?.(bytes);
     return bytes;
   }
 
@@ -1220,6 +1237,13 @@ export class StudyRepository {
     return row?rowToGameModule(row):undefined;
   }
 
+  getInstalledSessionMetadata(moduleId: string): Pick<GameModuleRecord, 'installed' | 'updated_at'> | null {
+    const row = queryOne(this.sqlite.raw, `SELECT updated_at FROM game_modules
+      WHERE id = ? AND game_type = 'study_session' AND is_builtin = 0 AND installed = 1
+      AND ${ordinaryModuleSql('game_modules.id')}`, [moduleId]);
+    return row ? { installed: true, updated_at: String(row.updated_at) } : null;
+  }
+
   async saveSessionRunnableProject(raw:string,decoder?:typeof decodeStaticPng):Promise<GameModuleRecord>{
     const parsed=parseSessionRunnableApp(raw);
     if(parsed.assets?.length)await verifyParsedSessionRunnableAssets(parsed.assets,decoder);
@@ -1283,8 +1307,8 @@ export class StudyRepository {
     assertSessionRunnableRecord(compiled);
     let retained:GameModuleRecord|undefined;
     const convert=(db:Database)=>{
-      const current=queryOne(db,'SELECT * FROM game_modules WHERE id=?',[moduleId]);
-      if(!current||Number(current.is_builtin)||Number(current.is_compiled_app)||JSON.stringify(current)!==expected.sourceSignature)throw new LocalLibraryConflictError();
+      // The coordinated delete already removed the asset reference.
+      assertProjectSource(db, expected, true);
       db.run("UPDATE game_modules SET is_compiled_app=1,compiled_html=?,source_code='',files_json=NULL,entry_file=NULL,updated_at=? WHERE id=?",[html,new Date().toISOString(),moduleId]);
       const saved=rowToGameModule(queryOne(db,'SELECT * FROM game_modules WHERE id=?',[moduleId])!);
       assertSessionRunnableRecord(saved);
@@ -1310,15 +1334,7 @@ export class StudyRepository {
       throw new Error('Choose a Study Session game module to delete.');
     }
     const deleteRow = (db: Database) => {
-      const current = queryOne(db, 'SELECT * FROM game_modules WHERE id=?', [expected.moduleId]);
-      if (
-        !current ||
-        Number(current.is_builtin) === 1 ||
-        resolveStoredGameIntegrationType(current.game_type) !== 'study_session' ||
-        JSON.stringify(current) !== expected.sourceSignature
-      ) {
-        throw new LocalLibraryConflictError();
-      }
+      assertProjectSource(db, expected);
       db.run('DELETE FROM asset_migration_journal WHERE module_id = ?', [expected.moduleId]);
       db.run('DELETE FROM project_asset_manifests WHERE module_id = ?', [expected.moduleId]);
       db.run('DELETE FROM activity_completion_receipts WHERE module_id = ?', [expected.moduleId]);
@@ -1690,11 +1706,12 @@ export class StudyRepository {
   }
 
   getAdventureLaunchToken(moduleId: string, db: Database = this.sqlite.raw): string | null {
-    const row = queryOne(db, 'SELECT * FROM game_modules WHERE id = ?', [moduleId]);
+    const row = readGameLaunch(db, moduleId);
     if (!row || Number(row.is_builtin) === 1) return null;
+    if (isProtectedMarketplaceModuleId(db, moduleId) && !hasConsistentManagedProjection(db, moduleId)) return null;
     const gameType = resolveStoredGameIntegrationType(row.game_type);
     if (gameType !== 'study_adventure' && gameType !== 'independent') return null;
-    return computeAdventureLaunchToken(row, getEffectiveAssetRevisionToken(db, moduleId));
+    return computeAdventureLaunchToken(row);
   }
 
   createScopedGameSavePort(expectedLaunchToken?: string | null): GameSavePort {
@@ -1790,7 +1807,7 @@ export class StudyRepository {
     }
 
     return this.sqlite.runInTransaction((db): GameSaveWriteResult => {
-      const modRow = queryOne(db, 'SELECT * FROM game_modules WHERE id = ?', [scope.moduleId]);
+      const modRow = readGameLaunch(db, scope.moduleId);
       if (!modRow) {
         return {
           ok: false,
@@ -1809,7 +1826,7 @@ export class StudyRepository {
         return {ok:false,reason:'stale_launch',error:'Reopen the managed game before changing its saved state.'};
       }
       if (input.expectedLaunchToken !== undefined && input.expectedLaunchToken !== null) {
-        const currentToken = computeAdventureLaunchToken(modRow, getEffectiveAssetRevisionToken(db, scope.moduleId));
+        const currentToken = computeAdventureLaunchToken(modRow);
         if (currentToken !== input.expectedLaunchToken) {
           return {
             ok: false,
@@ -1924,7 +1941,7 @@ export class StudyRepository {
   }): Promise<GameSaveResetResult> {
     const scope = normalizeGameSaveScope(input.scope.moduleId, input.scope.integrationType);
     return this.sqlite.runInTransaction((db): GameSaveResetResult => {
-      const modRow = queryOne(db, 'SELECT * FROM game_modules WHERE id = ?', [scope.moduleId]);
+      const modRow = readGameLaunch(db, scope.moduleId);
       if (!modRow) {
         return {
           ok: false,
@@ -1943,7 +1960,7 @@ export class StudyRepository {
         return {ok:false,reason:'stale_launch',error:'Reopen the managed game before changing its saved state.'};
       }
       if (input.expectedLaunchToken !== undefined && input.expectedLaunchToken !== null) {
-        const currentToken = computeAdventureLaunchToken(modRow, getEffectiveAssetRevisionToken(db, scope.moduleId));
+        const currentToken = computeAdventureLaunchToken(modRow);
         if (currentToken !== input.expectedLaunchToken) {
           return {
             ok: false,
@@ -2381,9 +2398,8 @@ export class StudyRepository {
     if(!prepared.ok)throw Error(prepared.error);
     let retained:GameModuleRecord|undefined;
     const convert=(db:Database)=>{
-      const row=queryOne(db,'SELECT * FROM game_modules WHERE id=?',[moduleId]);
-      // Coordinated deletion removes the asset reference before this callback.
-      if(!row||Number(row.is_builtin)||Number(row.is_compiled_app)||JSON.stringify(row)!==expected.sourceSignature)throw new LocalLibraryConflictError();
+      // The coordinated delete already removed the asset reference.
+      assertProjectSource(db, expected, true);
       db.run("UPDATE game_modules SET is_compiled_app=1,compiled_html=?,source_code='',files_json=NULL,entry_file=NULL,updated_at=? WHERE id=?",[html,new Date().toISOString(),moduleId]);
       retained=rowToGameModule(queryOne(db,'SELECT * FROM game_modules WHERE id=?',[moduleId])!);
     };
@@ -2401,8 +2417,7 @@ export class StudyRepository {
     if(!sameProjectSaveToken(this.getProjectAssetSaveToken(moduleId),expected))throw new LocalLibraryConflictError();
     if(!assetRevision)throw Error('Expected a saved binary project.');
     await this.sqlite.deleteProjectWithAssets(moduleId,assetRevision,db=>{
-      const row=queryOne(db,'SELECT * FROM game_modules WHERE id=?',[moduleId]);
-      if(!row||Number(row.is_builtin)||JSON.stringify(row)!==expected.sourceSignature)throw new LocalLibraryConflictError();
+      assertProjectSource(db, expected);
       db.run('DELETE FROM asset_migration_journal WHERE module_id=?',[moduleId]);
       db.run('DELETE FROM project_asset_manifests WHERE module_id=?',[moduleId]);
       db.run('DELETE FROM activity_completion_receipts WHERE module_id=?',[moduleId]);
@@ -2845,14 +2860,12 @@ export class StudyRepository {
     if(Object.keys(summary).some(k=>summary[k as keyof AdventureRewardSummary]!==input.summary[k as keyof AdventureRewardSummary]))throw Error('Activity reward summary does not match reviewed attempts.');
 
     return this.sqlite.runInTransaction((db): ActivityCompletionReceipt => {
-      const modRow = queryOne(db, 'SELECT * FROM game_modules WHERE id = ?', [
-        input.moduleId,
-      ]);
+      const modRow = readGameLaunch(db, input.moduleId);
       if (!modRow || Number(modRow.is_builtin) === 1 || resolveStoredGameIntegrationType(modRow.game_type) !== 'study_adventure') {
         throw new Error('Official study receipts require a Study Adventure game module.');
       }
       if(isProtectedMarketplaceModuleId(db,input.moduleId)&&(!input.expectedLaunchToken||!hasConsistentManagedProjection(db,input.moduleId)))throw Error('Reopen the managed game before recording progress.');
-      if(input.expectedLaunchToken!==undefined&&(Number(modRow.installed)!==1||computeAdventureLaunchToken(modRow,getEffectiveAssetRevisionToken(db,input.moduleId))!==input.expectedLaunchToken))throw Error('Adventure launch changed before activity completion.');
+      if(input.expectedLaunchToken!==undefined&&(Number(modRow.installed)!==1||computeAdventureLaunchToken(modRow)!==input.expectedLaunchToken))throw Error('Adventure launch changed before activity completion.');
 
       const existing = queryOne(
         db,
@@ -2933,8 +2946,8 @@ export class StudyRepository {
   ): Promise<ActivityCompletionReceipt | null> {
     proof={...proof};
     return this.sqlite.runInTransaction((db): ActivityCompletionReceipt | null => {
-      const mod=queryOne(db,'SELECT * FROM game_modules WHERE id=?',[moduleId]);
-      if(!mod||Number(mod.installed)!==1||computeAdventureLaunchToken(mod,getEffectiveAssetRevisionToken(db,moduleId))!==proof.expectedLaunchToken)throw Error('Adventure launch changed before reward acknowledgement.');
+      const mod = readGameLaunch(db, moduleId);
+      if(!mod||Number(mod.installed)!==1||computeAdventureLaunchToken(mod)!==proof.expectedLaunchToken)throw Error('Adventure launch changed before reward acknowledgement.');
       const save=queryOne(db,'SELECT * FROM game_saves WHERE module_id=? AND game_type=\'study_adventure\'',[moduleId]);
       if(!save||Number(save.revision)!==proof.committedRevision||!hasAppliedAdventureReceipt(JSON.parse(String(save.state_json)),activityId))throw Error('Reward acknowledgement requires the committed world checkpoint containing this receipt.');
       const existing = queryOne(

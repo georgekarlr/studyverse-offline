@@ -36,6 +36,10 @@ import {
   OfflineSqliteDatabase,
 } from '../../sqliteDatabase';
 import { StudyRepository } from '../../repository';
+import { createRepositoryAssetByteSource } from '../../../services/universalProjectAssetSource';
+import {
+  ASSET_BROKER_PROTOCOL_VERSION, attachScopedAssetBroker, type AssetByteSource,
+} from '../../../engine/runtime/assets/scopedAssetBroker';
 
 const MINIMAL_PNG = new Uint8Array([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
@@ -438,6 +442,82 @@ test('Project asset reads open once and recheck the exact saved manifest across 
   });
   await assert.rejects(read(), LocalLibraryConflictError, 'same revision with a changed digest must fail after I/O');
   await assert.rejects(read(), LocalLibraryConflictError, 'the next read must reject the stale digest before I/O');
+});
+
+// Exercise actual ArrayBuffer detachment rather than inspecting a mock transfer list.
+async function requestBytes(source: AssetByteSource, path: string) {
+  let dispatch!: (event: MessageEvent) => void;
+  type Response = { code?: string; buffer?: ArrayBuffer };
+  let resolve!: (response: Response) => void;
+  const promise = new Promise<Response>(done => { resolve = done; });
+  const target = {
+    postMessage(message: unknown, _origin: string, transfer?: Transferable[]) {
+      resolve(structuredClone(message, { transfer }) as Response);
+    },
+  };
+  const broker = attachScopedAssetBroker({
+    source, token: 'launch', getExpectedWindow: () => target,
+    hostWindow: { addEventListener: (_, listener) => { dispatch = listener; }, removeEventListener() {} },
+  });
+  try {
+    dispatch({ source: target, origin: 'null', data: {
+      type: 'STUDYVERSE_ASSET_REQUEST', version: ASSET_BROKER_PROTOCOL_VERSION,
+      token: 'launch', mode: 'bytes', requestId: 'asset', path,
+    } } as unknown as MessageEvent);
+    return await promise;
+  } finally {
+    broker.dispose();
+  }
+}
+
+test('Repository delivery shares one verified read, transfers the owner and isolates other readers', async t => {
+  const sqlite = await OfflineSqliteDatabase.open({ backend: new MemoryPersistenceBackend() });
+  t.after(() => sqlite.close());
+  const { rootHandle, reads } = createMockOpfsRoot();
+  const store = new OpfsContentObjectBackend(async () => rootHandle);
+  const repo = new StudyRepository(sqlite, store);
+  const code = 'export function mountAdventure(){return{dispose(){}}}';
+  const path = 'mesh.bin';
+  const data = new Uint8Array([1, 2, 3, 4]);
+  const saved = await repo.saveEditableProjectWithUniversalAssets({
+    name: 'Delivery', description: '', game_type: 'study_adventure', framework: 'vanilla',
+    supported_types: ['flashcard'], installed: false, source_code: code, state_version: 1,
+    entry_file: 'main.js', files: [{ path: 'main.js', content: code }],
+  }, { expected: null, inputs: [{ path, bytes: data }] });
+  const source = createRepositoryAssetByteSource(repo, saved.module.id, saved.manifest!);
+  const digest = t.mock.method(crypto.subtle, 'digest');
+  const full = t.mock.method(repo, 'readUniversalProjectAssetBytes');
+  reads.opens = 0;
+  const [first, other] = await Promise.all([requestBytes(source, path), requestBytes(source, path)]);
+  assert.equal(reads.opens, 1);
+  assert.equal(digest.mock.calls.length, 1);
+  assert.equal((await full.mock.calls[0].result)?.byteLength, 0, 'one transfer took the storage buffer');
+  assert.ok(first.buffer && other.buffer);
+  assert.deepEqual(new Uint8Array(first.buffer), data);
+  assert.deepEqual(new Uint8Array(other.buffer), data);
+  const single = await source.readBytes(path);
+  assert.equal(single, await full.mock.calls[1].result, 'no single-reader copy');
+  const range = t.mock.method(repo, 'readUniversalProjectAssetRange');
+  const [one, two] = await Promise.all([source.readRange!(path, 1, 2), source.readRange!(path, 1, 2)]);
+  assert.equal(range.mock.calls.length, 1);
+  assert.equal(one, await range.mock.calls[0].result);
+  one[0] = 0;
+  assert.deepEqual(two, new Uint8Array([2, 3]));
+
+  const controller = new AbortController();
+  const cancelled = source.readBytes(path, controller.signal);
+  const survivor = source.readBytes(path);
+  controller.abort();
+  await assert.rejects(cancelled, /aborted/);
+  assert.deepEqual(await survivor, data);
+
+  // A different source cannot replay a verified buffer after changing it.
+  single[0]++;
+  const wrapped = { ...source, readBytes: async () => single };
+  assert.equal((await requestBytes(wrapped, path)).code, 'integrity_failed');
+  // A custom reader returning the right size has no storage verification.
+  t.mock.method(store, 'getBytes', async () => new Uint8Array(data.length));
+  assert.equal((await requestBytes(source, path)).code, 'integrity_failed');
 });
 
 test('P06: OPFS and IndexedDB backends support streaming, chunked storage, and stale temp-file purge', async () => {

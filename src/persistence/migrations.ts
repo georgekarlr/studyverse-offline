@@ -400,6 +400,43 @@ export const MIGRATIONS: Migration[] = [
       ) WITHOUT ROWID;
     `,
   },
+  {
+    id: '023_game_module_revisions',
+    sql: `
+      -- Keep revisions outside the game payload and its managed projection.
+      -- SQLite rotates them in the same transaction as every writer, including restore.
+      CREATE TABLE game_module_revisions (
+        module_id TEXT PRIMARY KEY REFERENCES game_modules(id) ON DELETE CASCADE ON UPDATE CASCADE,
+        source_revision TEXT NOT NULL DEFAULT (lower(hex(randomblob(16)))),
+        launch_revision TEXT NOT NULL DEFAULT (lower(hex(randomblob(16))))
+      ) WITHOUT ROWID;
+      INSERT INTO game_module_revisions (module_id) SELECT id FROM game_modules;
+
+      CREATE TRIGGER game_revision_insert AFTER INSERT ON game_modules
+      BEGIN
+        INSERT INTO game_module_revisions (module_id) VALUES (NEW.id);
+      END;
+      CREATE TRIGGER game_revision_update AFTER UPDATE ON game_modules
+      BEGIN
+        UPDATE game_module_revisions SET source_revision = lower(hex(randomblob(16)))
+          WHERE module_id = NEW.id;
+      END;
+      -- Launch compatibility ignores display-only edits and timestamps.
+      CREATE TRIGGER game_launch_revision_update AFTER UPDATE OF
+        id, game_type, is_builtin, installed, framework, supported_types_json, is_compiled_app,
+        compiled_html, source_code, files_json, entry_file, state_version ON game_modules
+      WHEN OLD.id IS NOT NEW.id OR OLD.game_type IS NOT NEW.game_type
+        OR OLD.is_builtin IS NOT NEW.is_builtin OR OLD.installed IS NOT NEW.installed
+        OR OLD.framework IS NOT NEW.framework OR OLD.supported_types_json IS NOT NEW.supported_types_json
+        OR OLD.is_compiled_app IS NOT NEW.is_compiled_app OR OLD.compiled_html IS NOT NEW.compiled_html
+        OR OLD.source_code IS NOT NEW.source_code OR OLD.files_json IS NOT NEW.files_json
+        OR OLD.entry_file IS NOT NEW.entry_file OR OLD.state_version IS NOT NEW.state_version
+      BEGIN
+        UPDATE game_module_revisions SET launch_revision = lower(hex(randomblob(16)))
+          WHERE module_id = NEW.id;
+      END;
+    `,
+  },
 ];
 
 export function runMigrations(db: Database): string[] {

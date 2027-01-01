@@ -1,4 +1,5 @@
 import { assetLayout, type AssetLayout } from './assetLayout';
+import { takeVerifiedRead } from './verifiedAssetRead';
 // Scoped host-to-guest binary asset transfer broker.
 // Must remain strictly decoupled from persistence (SQLite/OPFS) and compilers
 // so standalone category host bundles stay lean and isolated.
@@ -376,7 +377,7 @@ export function attachScopedAssetBroker(
           sendErrorResponse(currentExpected, token, ASSET_BROKER_PROTOCOL_VERSION, job.requestId, 'integrity_failed', 'Asset digest is invalid.');
           return;
         }
-        if (expectedDigest) {
+        if (expectedDigest && !takeVerifiedRead(source, job.descriptor, bytes)) {
           const actualDigest = await computeSha256Hex(bytes);
           if (disposed || abortController.signal.aborted || getExpectedWindow() !== job.expectedWindow) return;
           if (!isActive()) {

@@ -1079,6 +1079,18 @@ export class OpfsContentObjectBackend implements ContentObjectBackend {
   }
 }
 
+// Only these readers verify the complete digest and return a fresh, exclusively
+// owned buffer. A replacement reader or custom backend must be checked at delivery.
+const verifiedReaders = new Set<ContentObjectBackend['getBytes']>([
+  MemoryContentObjectBackend.prototype.getBytes,
+  IndexedDbChunkContentBackend.prototype.getBytes,
+  OpfsContentObjectBackend.prototype.getBytes,
+]);
+
+export function verifiesOwnedBytes(read: ContentObjectBackend['getBytes']): boolean {
+  return verifiedReaders.has(read);
+}
+
 /* -------------------------------------------------------------------------- */
 /* AUTO-NEGOTIATED CONTENT STORE WITH OPFS -> IDB -> MEMORY FALLBACK          */
 /* -------------------------------------------------------------------------- */

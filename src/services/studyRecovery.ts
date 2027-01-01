@@ -1,6 +1,6 @@
 import { validStudyPlatform } from '../engine/studyPlatform';
 import {immutableSessionQueue} from '../engine/runtime/immutableSessionQueue';
-import type { StudyRepository } from '../persistence/repository';
+import type { ProjectAssetSaveToken, StudyRepository } from '../persistence/repository';
 import { isReservedMarketplaceModuleId } from '../marketplace/managedLifecycle';
 import {
   deleteRecoveryCheckpoint,
@@ -35,6 +35,7 @@ export interface PinnedModuleRevision {
   moduleId: string;
   name: string;
   updatedAt: string;
+  sourceRevision: string | null;
   assetRevision: string | null;
 }
 
@@ -169,8 +170,17 @@ export function capturePinnedModuleRevision(
     moduleId: mod.id,
     name: mod.name,
     updatedAt: mod.updated_at,
+    sourceRevision: token?.sourceSignature ?? null,
     assetRevision: token?.assetRevision ?? token?.universalRevision ?? null,
   };
+}
+
+export function matchesPinnedRevision(pinned: PinnedModuleRevision, token: ProjectAssetSaveToken | null): boolean {
+  // Managed modules are pinned by generation in their module ID, outside ordinary project storage.
+  if (!token) return isReservedMarketplaceModuleId(pinned.moduleId) &&
+    pinned.sourceRevision === null && pinned.assetRevision === null;
+  return token.moduleId === pinned.moduleId && token.sourceSignature === pinned.sourceRevision &&
+    (token.assetRevision ?? token.universalRevision ?? null) === pinned.assetRevision;
 }
 
 export function findChangedPinnedModules(
@@ -190,12 +200,11 @@ export function findChangedPinnedModules(
     const currentMod = owner&&isReservedMarketplaceModuleId(modId)?repo.getManagedLaunchProjection(owner,modId):catalog.get(modId);
     const currentToken = repo.getProjectAssetSaveToken(modId);
     const currentUpdatedAt = currentMod?.updated_at;
-    const currentAssetRev = currentToken?.assetRevision ?? currentToken?.universalRevision ?? null;
     if (
       !currentMod ||
       !currentMod.installed ||
       currentUpdatedAt !== pinned.updatedAt ||
-      currentAssetRev !== pinned.assetRevision
+      !matchesPinnedRevision(pinned, currentToken)
     ) {
       changed.push(pinned);
     }
@@ -208,12 +217,11 @@ export function isPinnedSessionModuleStillCompatible(
   pinned: PinnedModuleRevision,
   owner?:string
 ): boolean {
-  const current = owner&&isReservedMarketplaceModuleId(pinned.moduleId)?repo.getManagedLaunchProjection(owner,pinned.moduleId):repo.getSavedSessionProject(pinned.moduleId);
-  if (!current || !current.installed) return false;
-  const token = repo.getProjectAssetSaveToken(pinned.moduleId);
-  const updatedAt = current.updated_at;
-  const assetRevision = token?.assetRevision ?? token?.universalRevision ?? null;
-  return updatedAt === pinned.updatedAt && assetRevision === pinned.assetRevision;
+  const current = owner && isReservedMarketplaceModuleId(pinned.moduleId)
+    ? repo.getManagedLaunchProjection(owner, pinned.moduleId)
+    : repo.getInstalledSessionMetadata(pinned.moduleId);
+  return !!current?.installed && current.updated_at === pinned.updatedAt &&
+    matchesPinnedRevision(pinned, repo.getProjectAssetSaveToken(pinned.moduleId));
 }
 
 /**
@@ -332,7 +340,8 @@ function validKeyedMap(value: unknown, keys: Set<string>, validate: (v: unknown)
 }
 function validPinned(value: unknown): value is PinnedModuleRevision {
   return plainRecord(value) && textId(value.moduleId) && typeof value.name === 'string' &&
-    typeof value.updatedAt === 'string' && (value.assetRevision === null || textId(value.assetRevision));
+    typeof value.updatedAt === 'string' && (value.sourceRevision === null || textId(value.sourceRevision)) &&
+    (value.assetRevision === null || textId(value.assetRevision));
 }
 // Use the pinned question, not a question embedded in a completion record,
 // to validate recovered progress. Partial Standard answers remain supported.

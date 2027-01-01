@@ -1,4 +1,5 @@
 import { assetLayout } from '../engine/runtime/assets/assetLayout';
+import { copyOwnedRead, recordVerifiedRead } from '../engine/runtime/assets/verifiedAssetRead';
 import { sha256 } from '@noble/hashes/sha256';
 import type { StudyRepository } from '../persistence/repository';
 import type { UniversalAssetManifest } from '../persistence/projectContent/migrationJournal';
@@ -34,21 +35,25 @@ export function createRepositoryAssetByteSource(
     )
   );
   const byPath = new Map(descriptors.map((d) => [d.path, d]));
-  // Coalesce concurrent reads of small, revision-pinned pages. Never retain
-  // completed bytes or share a transferable buffer across guest requests.
-  const pending=new Map<string,Promise<Uint8Array|null>>();
-  function readShared(key:string,length:number,load:()=>Promise<Uint8Array|null>):Promise<Uint8Array|null>{
-    if(length>256*1024)return load();
-    const existing=pending.get(key);
-    if(existing)return existing.then(bytes=>bytes?.slice()??null);
-    if(pending.size>=8)return load();
-    const task=load();pending.set(key,task);
-    void task.then(()=>pending.delete(key),()=>pending.delete(key));
-    return task.then(bytes=>bytes?.slice()??null);
+  const revision = manifest.revision;
+  // The first reader receives the owned buffer. Copy for every other waiter
+  // before exposing it to a consumer that can transfer or change it.
+  const pending = new Map<string, Promise<Uint8Array | null>>();
+  function readShared(key: string, length: number, load: () => Promise<Uint8Array | null>) {
+    if (length > 256 * 1024) return load();
+    const existing = pending.get(key);
+    if (existing) return existing.then(bytes => bytes && copyOwnedRead(bytes));
+    if (pending.size >= 8) return load();
+    const task = load();
+    pending.set(key, task);
+    const release = () => { pending.delete(key); };
+    // All callbacks already queued on task run before the owner can transfer
+    // its result. Later requests start a new read, even if the first failed.
+    return task.then(bytes => { release(); return bytes; }, error => { release(); throw error; });
   }
 
-  return Object.freeze<AssetByteSource>({
-    revision: manifest.revision,
+  const source = Object.freeze<AssetByteSource>({
+    revision,
     supportsRanges: manifest.entries.length > 0,
     list: () => descriptors,
     getDescriptor: (path: string) => {
@@ -65,7 +70,10 @@ export function createRepositoryAssetByteSource(
         throw new Error(`Asset "${cleanPath}" not found in project manifest.`);
       }
       if (!desc.digest) throw new Error('Missing asset digest in project manifest.');
-      const bytes = await readShared('full:'+desc.path,desc.byteLength,()=>repo.readUniversalProjectAssetBytes(moduleId, desc.path, { revision: manifest.revision, digest: desc.digest }));
+      const bytes = await readShared('full:' + desc.path, desc.byteLength, () =>
+        repo.readUniversalProjectAssetBytes(moduleId, desc.path, { revision, digest: desc.digest },
+          owned => recordVerifiedRead(source, desc, owned))
+      );
       if (signal?.aborted) {
         throw new Error('Asset read aborted.');
       }
@@ -88,7 +96,7 @@ export function createRepositoryAssetByteSource(
         moduleId,
         desc.path,
         { offset, length },
-        { revision: manifest.revision, digest: desc.digest }
+        { revision, digest: desc.digest }
       ));
       if (signal?.aborted) {
         throw new Error('Asset range read aborted.');
@@ -99,6 +107,7 @@ export function createRepositoryAssetByteSource(
       return bytes;
     },
   });
+  return source;
 }
 
 export function createCandidateAssetByteSource(
