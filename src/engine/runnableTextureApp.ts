@@ -1,8 +1,8 @@
 import { buildRunnableAppHtml,standardRunnableHead,parseRunnableAppHtml,type BuildRunnableAppOptions } from './runnableAppBuilder';
 import { normalizeProjectFiles } from './multiFileBundler';
-import { encodeAssetBackupEntries,decodeAssetBackupEntries,type AssetBackupEntry } from './runtime/assetBackupEntries';
+import { decodeAssetBackupEntries,type AssetBackupEntry } from './runtime/assetBackupEntries';
 import type { PreparedCandidateAsset } from './runtime/assetPreflight';
-import { validateNativePngEntries } from './runtime/nativeWebGlPreview';
+import { prepareNativePngAssets,validateNativePngBytes } from './runtime/nativeWebGlPreview';
 import { DRAFT_TEXTURE_LIMITS } from './runtime/draftTextureAssets';
 import { fitsGuestDocumentBudget, PLAYCANVAS_FACTORY, safeJsonForInlineScript } from './runtime/universal/sandboxBootstrap';
 
@@ -10,7 +10,7 @@ const START='<!--STUDYVERSE_PNG_ASSETS_START-->';
 const END='<!--STUDYVERSE_PNG_ASSETS_END-->';
 const PREFIX='<script id="studyverse-inline-assets" type="application/json">';
 const SUFFIX='</script>';
-type Decoder=Parameters<typeof validateNativePngEntries>[2];
+type Decoder=Parameters<typeof validateNativePngBytes>[2];
 function block(entries:readonly AssetBackupEntry[]):string {
   return START+PREFIX+safeJsonForInlineScript(entries)+SUFFIX+END;
 }
@@ -42,8 +42,7 @@ export async function buildAssetRunnableAppHtml(opts:BuildRunnableAppOptions,ass
   if(source.framework!=='vanilla'||!assets.length)throw Error('Runnable textures require a Vanilla JavaScript project with PNG assets.');
   const project=normalizeProjectFiles(source.framework,source.files,source.entryFile,source.sourceCode);
   if(!/\.js$/i.test(project.entryFile))throw Error('Runnable textures require a JavaScript entry.');
-  const entries=await encodeAssetBackupEntries(assets,project.files.map(f=>f.path),DRAFT_TEXTURE_LIMITS.assets);
-  const manifest=await validateNativePngEntries(entries,DRAFT_TEXTURE_LIMITS,decoder);
+  const {entries,manifest}=await prepareNativePngAssets(assets,project.files.map(f=>f.path),DRAFT_TEXTURE_LIMITS,decoder);
   const html=buildRunnableAppHtml(source,{block:()=>block(entries),manifest});
   if (hasRunnableTextureBlock(html)) assertTextureDocument(html);
   else checkTextureBudget(html);
@@ -63,9 +62,11 @@ export async function validateRunnableTextureApp(html:string,decoder?:Decoder):P
   if(end<0)throw Error('Invalid runnable texture data.');
   let entries:unknown;
   try{entries=JSON.parse(html.slice(prologue.length,end));}catch{throw Error('Invalid runnable texture data.');}
+  if(!Array.isArray(entries)||!entries.length)throw Error('Runnable texture block is empty.');
   const assets=await decodeAssetBackupEntries(entries,[],DRAFT_TEXTURE_LIMITS.assets);
-  if(!assets.length)throw Error('Runnable texture block is empty.');
-  const canonical=await encodeAssetBackupEntries(assets,[],DRAFT_TEXTURE_LIMITS.assets);
+  // Strict decoding verified padding, lengths and digests. Rebuild the
+  // canonical field order using those same local strings.
+  const canonical=assets.map(({descriptor},i)=>({...descriptor,dataBase64:entries[i].dataBase64}));
   if(html.slice(head.length,end+SUFFIX.length+END.length)!==block(canonical))throw Error('Noncanonical runnable texture block.');
-  await validateNativePngEntries(canonical,DRAFT_TEXTURE_LIMITS,decoder);
+  await validateNativePngBytes(assets,DRAFT_TEXTURE_LIMITS,decoder);
 }

@@ -617,7 +617,13 @@ test('Standard Study shares scoped PNGs in Live Test, saved practice and PlayCan
   const bundles=await prepareLocalEngineSource(source);
   const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
   const assets=await prepareCandidateAssetBytes([{path:'tile.png',bytes:Buffer.from(png,'base64')}],['main.js'],DRAFT_TEXTURE_LIMITS.assets);
-  const decoder=async()=>({width:1,height:1});
+  const fromBase64=t.mock.method(Uint8Array,'fromBase64');
+  const encode=t.mock.method(Uint8Array.prototype,'toBase64');
+  const decoder=t.mock.fn(async(bytes:Uint8Array)=>{
+    assert.notEqual(bytes,assets[0].bytes);
+    assert.deepEqual(bytes,assets[0].bytes);
+    return {width:1,height:1};
+  });
   const preview=await prepareNativeWebGlPreviewAssets(module,assets,DRAFT_TEXTURE_LIMITS,decoder);
   const saved=await prepareSavedNativeWebGlAssets(module,assets,DRAFT_TEXTURE_LIMITS,decoder);
   assert.ok(Object.isFrozen(saved.entries[0]) && Object.isFrozen(saved.manifest[0]));
@@ -639,7 +645,14 @@ test('Standard Study shares scoped PNGs in Live Test, saved practice and PlayCan
   }
   const html=await buildAssetRunnableAppHtml({...source,...bundles},assets,decoder);
   check(html);
+  assert.equal(fromBase64.mock.callCount(),0);
+  assert.equal(encode.mock.callCount(),3);
+  assert.equal(decoder.mock.callCount(),3);
   await validateRunnableTextureApp(html,decoder);
+  assert.equal(fromBase64.mock.callCount(),1);
+  assert.equal(encode.mock.callCount(),3);
+  assert.equal(decoder.mock.callCount(),4);
+  await assert.rejects(validateRunnableTextureApp(html.replace('"dataBase64":','"dataBase64": '),decoder),/Noncanonical/);
   for (const bad of [html.replace('studyverse-engine','other'),html.replace('Content-Security-Policy','other'),
     html.replace(png,'AAAA'),html+'<!--STUDYVERSE_PNG_ASSETS_END-->',html+'é'.repeat(5*1024**2)])
     await assert.rejects(validateRunnableTextureApp(bad,decoder));

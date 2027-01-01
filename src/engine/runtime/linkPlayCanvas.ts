@@ -88,14 +88,16 @@ export function linkPlayCanvas(bundle: LocalEngineBundle<string>, graph: Resolve
   const index=indices.get(bundle);
   if (!index) throw Error('Prepare the offline PlayCanvas package.');
   const {entries,chunks}=index;
-  const selected=new Set<string>();
+  // Canonicalize only native roots. Project module evaluation order and
+  // dependency order within a PlayCanvas chunk remain unchanged.
   const roots=requiredExports(graph,manifest).map(name=>{
     if (!Object.hasOwn(entries,name)) throw Error(`Unknown PlayCanvas export "${name}".`);
     return entries[name];
-  });
+  }).sort();
   const signature=JSON.stringify([!!physics,roots]);
   const last=previous.get(index);
   if (last?.key===signature) return last.script;
+  const selected=new Set<string>();
   const pending=[...roots];
   while (pending.length) {
     const key=pending.pop()!;

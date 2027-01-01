@@ -4,7 +4,7 @@ import type { TransformedJsModule } from './moduleGraphResolver';
 
 const globals = new Set(['window','globalThis','self','defaultView']);
 const workerMethods = new Set(['runWasm','createPhysicsWorker','createPhysicsPool']);
-const inputDevices = new Set(['Keyboard','Mouse','TouchDevice']);
+const inputDevices = new Set(['Keyboard','Mouse','TouchDevice','Controller']);
 type Fn = Extract<AnyNode,{type:'FunctionDeclaration'|'FunctionExpression'|'ArrowFunctionExpression'}>;
 
 function property(node:MemberExpression | AssignmentProperty) {
@@ -115,6 +115,51 @@ export function collectAssetUsage(
     if (value?.type==='ArrowFunctionExpression' || value?.type==='FunctionExpression') return value;
   }
 
+  function staticReceiver(id:Identifier) {
+    for (const ref of reads.get(id) ?? []) {
+      const access=parents.get(ref);
+      if (access?.type!=='MemberExpression' || access.object!==ref || !property(access)) return false;
+      const use=parents.get(access);
+      if (use?.type==='AssignmentExpression' || use?.type==='UpdateExpression' || use?.type==='UnaryExpression') return false;
+    }
+    return true;
+  }
+
+  function playCanvasConstructor(value:AnyNode) {
+    if (value.type!=='NewExpression' || value.callee.type!=='Identifier') return;
+    const id=bindings.get(value.callee), dep=id && imports.get(id);
+    if (dep?.path==='__builtin:playcanvas') return dep.name;
+  }
+
+  function nativeInput(value:AnyNode,call?:AnyNode) {
+    if (value.type==='Identifier') {
+      const id=bindings.get(value), init=id && constant(id);
+      if (!id || init?.type!=='NewExpression') return false;
+      // A device may be passed into AppOptions after attachment. Accept
+      // the first standalone call in its declaration block before it escapes.
+      const statement=call && parents.get(call);
+      const binding=parents.get(id), declaration=binding && parents.get(binding);
+      const first=declaration && statement?.type==='ExpressionStatement' && reads.get(id)?.[0]===value &&
+        parents.get(statement)===parents.get(declaration);
+      if (!first && !staticReceiver(id)) return false;
+      value=init;
+    }
+    const name=playCanvasConstructor(value);
+    if (value.type!=='NewExpression' || !name || !inputDevices.has(name)) return false;
+    // Controller forwards the target to its keyboard and mouse. Only
+    // narrow a supplied options object when those are native devices too.
+    if (name!=='Controller') return true;
+    if (value.arguments[0]?.type==='SpreadElement') return false;
+    const options=value.arguments[1];
+    if (!options) return true;
+    return options.type==='ObjectExpression' && options.properties.every(prop=>{
+      if (prop.type!=='Property' || prop.kind!=='init' || prop.computed || prop.key.type!=='Identifier') return false;
+      const key=prop.key.name;
+      return key==='gamepads' || (key==='keyboard' && playCanvasConstructor(prop.value)==='Keyboard') ||
+        (key==='mouse' && playCanvasConstructor(prop.value)==='Mouse');
+    });
+  }
+
   // A small factory can return a listener with its own cleanup state. Only
   // trust a single literal return and a receiver used for static reads.
   function returnedMethod(member:MemberExpression):Fn|undefined {
@@ -122,13 +167,7 @@ export function collectAssetUsage(
     const id=member.object.type==='Identifier' && bindings.get(member.object);
     if (!key || !id) return;
     const init=constant(id);
-    if (init?.type!=='CallExpression') return;
-    for (const ref of reads.get(id) ?? []) {
-      const access=parents.get(ref);
-      if (access?.type!=='MemberExpression' || access.object!==ref || !property(access)) return;
-      const use=parents.get(access);
-      if (use?.type==='AssignmentExpression' || use?.type==='UpdateExpression' || use?.type==='UnaryExpression') return;
-    }
+    if (init?.type!=='CallExpression' || !staticReceiver(id)) return;
     const factory=callable(init.callee);
     if (factory?.body.type!=='BlockStatement') return;
     const statements=factory.body.body;
@@ -150,6 +189,26 @@ export function collectAssetUsage(
     for (const ref of reads.get(id) ?? []) use(ref,global);
   }
 
+  // Selecting a method only includes its implementation. Worker access
+  // additionally requires a call through that method or a known binding.
+  const workerBindings=new Set<Identifier>();
+  function followWorker(pattern:AnyNode) {
+    if (pattern.type==='AssignmentPattern') pattern=pattern.left;
+    if (pattern.type!=='Identifier' || workerBindings.has(pattern)) return;
+    workerBindings.add(pattern);
+    for (const ref of reads.get(pattern) ?? []) workerUse(ref);
+  }
+  function workerUse(value:AnyNode) {
+    if (worker) return;
+    const parent=parents.get(value);
+    if (parent?.type==='ChainExpression') return workerUse(parent);
+    if (parent?.type==='CallExpression' && parent.callee===value) worker=true;
+    if (parent?.type==='VariableDeclarator' && parent.init===value) {
+      const declaration=parents.get(parent);
+      if (declaration?.type==='VariableDeclaration' && declaration.kind==='const') followWorker(parent.id);
+    }
+  }
+
   // A default and an explicit argument flow into the same binding. Read
   // literal window keys like member accesses, including nested aliases of
   // the window or asset service. Rest and dynamic keys can expose anything.
@@ -161,8 +220,10 @@ export function collectAssetUsage(
       if (prop.type!=='Property') {opaque=true;continue;}
       const key=property(prop);
       if (!key) {opaque=true;continue;}
-      if (!global) methods.add(key);
-      else if (key==='StudyVerseAssets' || globals.has(key)) {
+      if (!global) {
+        methods.add(key);
+        if (stable && workerMethods.has(key)) followWorker(prop.value);
+      } else if (key==='StudyVerseAssets' || globals.has(key)) {
         if (key==='StudyVerseAssets') referenced=true;
         bind(prop.value,key!=='StudyVerseAssets',stable);
       } else {
@@ -193,8 +254,7 @@ export function collectAssetUsage(
         }
       } else {
         methods.add(name);
-        const call=parents.get(parent);
-        if (workerMethods.has(name) && call?.type==='CallExpression' && call.callee===parent) worker=true;
+        if (workerMethods.has(name)) workerUse(parent);
       }
       return;
     }
@@ -214,9 +274,10 @@ export function collectAssetUsage(
       if ((fn?.type==='FunctionDeclaration' || fn?.type==='ArrowFunctionExpression' ||
            fn?.type==='FunctionExpression') && !indirect.has(fn)) return bind(parent.left,global);
     }
-    if (parent?.type==='NewExpression' && global && parent.callee.type==='Identifier' && parent.arguments[0]===node) {
-      const id=bindings.get(parent.callee), dep=id && imports.get(id);
-      if (dep?.path==='__builtin:playcanvas' && inputDevices.has(dep.name)) return;
+    if (global && parent?.type==='NewExpression' && parent.arguments[0]===node && nativeInput(parent)) return;
+    if (global && parent?.type==='CallExpression' && parent.arguments[0]===node &&
+        parent.callee.type==='MemberExpression' && property(parent.callee)==='attach' && nativeInput(parent.callee.object,parent)) {
+      return;
     }
     if (parent?.type==='CallExpression' && parent.callee!==node) {
       const fn=parent.callee.type==='MemberExpression' ? returnedMethod(parent.callee) : callable(parent.callee);

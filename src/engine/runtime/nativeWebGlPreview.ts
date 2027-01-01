@@ -1,7 +1,7 @@
 import {inspectStaticPng as pngSize,decodeStaticPng as decodeImage} from './staticPngDecode.js';
 import type { GameModuleRecord } from '../../types/study';
 import { normalizeProjectFiles } from '../multiFileBundler';
-import { encodeAssetBackupEntries,type AssetBackupEntry } from './assetBackupEntries';
+import { prepareAssetBackup,type AssetBackupEntry } from './assetBackupEntries';
 import { assertAssetBudget, type AssetBudget, type PreparedCandidateAsset } from './assetPreflight';
 import type { AssetDescriptorEntry } from './assets/scopedAssetBroker';
 
@@ -48,26 +48,29 @@ export async function prepareNativeWebGlPreviewAssets(
   module:GameModuleRecord,assets:readonly PreparedCandidateAsset[],limits:NativeWebGlPreviewLimits,
   decoder:typeof decodeImage=decodeImage
 ):Promise<NativeWebGlPreviewAssets> {
-  checkLimits(limits);
   const project=sourceProject(module),sourceIdentity=identity(module,project),moduleId=module.id;
-  const policy={...limits,assets:{...limits.assets}};
-  const entries=await encodeAssetBackupEntries(assets,project.files.map(file=>file.path),policy.assets);
-  const manifest=await validateNativePngEntries(entries,policy,decoder);
+  const {entries,manifest}=await prepareNativePngAssets(assets,project.files.map(file=>file.path),limits,decoder);
   const inventory=Object.freeze(entries.map(({mediaType,byteLength})=>Object.freeze({mediaType,byteLength})));
-  const bundle=Object.freeze({moduleId,sourceIdentity,inventory,entries:Object.freeze(entries.map(entry=>Object.freeze(entry))),manifest});
+  const bundle=Object.freeze({moduleId,sourceIdentity,inventory,entries,manifest});
   verified.add(bundle);
   return bundle;
 }
 
-/** Call only with entries already checked by the bounded asset codec. */
-export async function validateNativePngEntries(entries:readonly AssetBackupEntry[],policy:NativeWebGlPreviewLimits,decoder:typeof decodeImage=decodeImage):Promise<readonly AssetDescriptorEntry[]> {
+export async function prepareNativePngAssets(assets:readonly PreparedCandidateAsset[],paths:readonly string[],
+  limits:NativeWebGlPreviewLimits,decoder:typeof decodeImage=decodeImage) {
+  const policy={...limits,assets:{...limits.assets}};
   checkLimits(policy);
+  const {entries,prepared}=await prepareAssetBackup(assets,paths,policy.assets);
+  return {entries,manifest:await validateNativePngBytes(prepared,policy,decoder)};
+}
+
+/** Use the private byte snapshot verified by the backup encoder or decoder. */
+export async function validateNativePngBytes(assets:readonly PreparedCandidateAsset[],policy:NativeWebGlPreviewLimits,
+  decoder:typeof decodeImage=decodeImage):Promise<readonly AssetDescriptorEntry[]> {
   let pixels=0;
-  // Validate all dimensions before invoking any decoder. Recompute from the
-  // exact validated base64 snapshot, not mutable caller-owned byte buffers.
-  const candidates=entries.map(entry=>{
+  // Check the entire pixel budget before starting the first browser decode.
+  const candidates=assets.map(({descriptor:entry,bytes})=>{
     if(entry.mediaType!=='image/png') throw new Error('Only static PNG textures are supported by this preview.');
-    const bytes=Uint8Array.fromBase64(entry.dataBase64, {lastChunkHandling: 'strict'});
     const {width,height}=pngSize(bytes);
     if(width>policy.maxDimension||height>policy.maxDimension||width>Math.floor((policy.maxTotalPixels-pixels)/height)) throw new Error('PNG decoded pixel budget exceeded.');
     pixels+=width*height;

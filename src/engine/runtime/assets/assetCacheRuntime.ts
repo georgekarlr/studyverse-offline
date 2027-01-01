@@ -1,4 +1,4 @@
-import { IDLE_LIST_SOURCE } from '../universal/idleListSource';
+import { idleListSource } from '../universal/idleListSource';
 
 // Byte copies and object URLs have separate budgets for eviction. Native
 // decoders can also use ownership tracking without either kind of store.
@@ -7,9 +7,9 @@ export function cacheRuntime(bytes:boolean,urls:boolean,protectedPaths:boolean) 
   const store=bytes && urls ? 'soft ? __cachedEncodedEntries : __cachedAssetUrls' :
     bytes ? '__cachedEncodedEntries' : '__cachedAssetUrls';
   return String.raw`
-  ${IDLE_LIST_SOURCE}
+  ${idleListSource(urls)}
   ${bytes ? 'const __idleBytes=idleList(), __cachedEncodedEntries=new Map();' : ''}
-  ${urls ? URL_CACHE : ''}
+  ${urls ? urlCache(bytes) : ''}
   ${protectedPaths ? `
   // Count both resident copies, but a protected path only once.
   function __pathBytes(path) {
@@ -82,7 +82,6 @@ export function cacheRuntime(bytes:boolean,urls:boolean,protectedPaths:boolean) 
 export function protectionRuntime(cache:boolean) {
   return String.raw`
   const __pinnedPaths=new Set(), __leasesByToken=new Map(), __leasesByPath=new Map();
-  let __leaseSeq = 1;
   function __isPathProtected(path) {
     return __pinnedPaths.has(path) || __leasesByPath.has(path);
   }
@@ -104,38 +103,25 @@ export function protectionRuntime(cache:boolean) {
     }
   }` : ''}
   function __releaseLeaseInternal(leaseOrPath) {
-    if (!leaseOrPath) return false;
-    if (typeof leaseOrPath === 'object' && typeof leaseOrPath.token === 'string') {
-      return __releaseLeaseInternal(leaseOrPath.token);
+    let token=typeof leaseOrPath==='symbol' ? leaseOrPath : leaseOrPath?.token;
+    if (typeof leaseOrPath==='string') {
+      try {token=__leasesByPath.get(__normAssetPath(leaseOrPath))?.values().next().value;}
+      catch {return false;}
     }
-    const tokenOrPath = String(leaseOrPath);
-    if (__leasesByToken.has(tokenOrPath)) {
-      const path = __leasesByToken.get(tokenOrPath);
-      __leasesByToken.delete(tokenOrPath);
-      const set = __leasesByPath.get(path);
-      if (set) {
-        set.delete(tokenOrPath);
-        if (set.size === 0) __leasesByPath.delete(path);
-      }
-      ${cache ? '__unprotectPath(path);' : ''}
-      return true;
-    }
-    // A released token must never fall through to a different path lease.
-    if (/^lease_[0-9]+$/.test(tokenOrPath)) return false;
-    try {
-      const clean = __normAssetPath(tokenOrPath);
-      const set = __leasesByPath.get(clean);
-      if (!set || set.size === 0) return false;
-      return __releaseLeaseInternal(set.values().next().value);
-    } catch {
-      return false;
-    }
+    const path=__leasesByToken.get(token);
+    if (path===undefined) return false;
+    __leasesByToken.delete(token);
+    const set=__leasesByPath.get(path);
+    set.delete(token);
+    if (!set.size) __leasesByPath.delete(path);
+    ${cache ? '__unprotectPath(path);' : ''}
+    return true;
   }
 
 `;
 }
 
-const URL_CACHE=String.raw`
+const urlCache=(bytes:boolean)=>String.raw`
   const __idleUrls=idleList(), __cachedAssetUrls=new Map(), __pendingUrlPromises=new Map();
   function __revokeBlobUrl(url) {
     if (typeof url === 'string' && url.startsWith('blob:') && typeof URL === 'function' && typeof URL.revokeObjectURL === 'function') {
@@ -150,24 +136,33 @@ const URL_CACHE=String.raw`
     if (entry.other) for (const url of entry.other.values()) __revokeBlobUrl(url);
     __urlCount-=1+(entry.other?.size ?? 0);
   }
-  function __cacheUrl(path,url,size,revision='') {
+  function __cacheUrl(path,data,type,revision) {
     const current=__cachedAssetUrls.get(path);
-    const byteLength=(current?.byteLength ?? 0)+size;
+    const byteLength=(current?.byteLength ?? 0)+data.byteLength;
+    const goal=__maxEncodedCacheBytes-data.byteLength;
+    // Recheck after the asynchronous read. Another URL or lease may have
+    // claimed space. The pending path is held outside both idle queues.
+    if (__cacheBytes>goal) {
+      ${bytes ? 'const copy=!__isPathProtected(path) && __cachedEncodedEntries.get(path);' : ''}
+      const reclaimable=__idleUrls.bytes${bytes ? '+__idleBytes.bytes+(copy?.byteLength ?? 0)' : ''};
+      if (__cacheBytes-reclaimable>goal) throw Error('Asset URL exceeds the cache budget. Release unused assets.');
+      ${bytes ? `if (copy) {
+        __changeCache(__cachedEncodedEntries,path);
+        __trimmedCacheBytes+=copy.byteLength;
+      }
+      __trimCache(goal,null,true);` : ''}
+      __trimCache(goal,null,false);
+    }
+    const url=URL.createObjectURL(new Blob([data],{type}));
     // Normally a launch sees a single revision. Keep older URLs usable
     // until release without allocating a second index for that common case.
     let other;
     if (current) {
-      if (byteLength>__maxEncodedCacheBytes) {
-        __revokeBlobUrl(url);
-        throw Error('Release unused asset URLs before loading another revision.');
-      }
       other=current.other ?? new Map();
       other.set(current.revision,current.url);
     }
     __changeCache(__cachedAssetUrls,path,{path,url,revision,other,byteLength});
     __urlCount++;
-    // A pending URL is budgeted once its last creator releases the bytes.
-    if (!__pendingUrlPromises.has(path)) __evictUnprotectedEncodedCache(null,path);
     return url;
   }
 `;
@@ -190,6 +185,9 @@ export function urlApi(bytes:boolean) {
       const hit=__cachedAssetUrls.get(clean);
       const ready=__urlFor(hit,revision);
       if (ready) {hit.queue?.touch(hit);return ready;}
+      const meta=__assetManifest.get(clean);
+      if (meta && meta.byteLength+(hit?.byteLength ?? 0)>__maxEncodedCacheBytes)
+        throw Error('Asset URL exceeds the cache budget. Release unused assets.');
       // Join before asking for bytes. One producer builds the immutable Blob,
       // while callers can independently cancel their wait for its URL.
       let jobs=__pendingUrlPromises.get(clean);
@@ -209,10 +207,8 @@ export function urlApi(bytes:boolean) {
             throw Error('Asset URL request released.');
           const existing=__urlFor(__cachedAssetUrls.get(clean),revision);
           if (existing) return existing;
-          const meta=__assetManifest.get(clean);
           const type=meta?.mimeType || meta?.mediaType || 'application/octet-stream';
-          const url=URL.createObjectURL(new Blob([bytes],{type}));
-          return __cacheUrl(clean,url,bytes.byteLength,revision);
+          return __cacheUrl(clean,bytes,type,revision);
         });
       } finally {
         if (!jobs.size && __pendingUrlPromises.get(clean)===jobs) {
@@ -233,7 +229,8 @@ export function protectionApi(cache:boolean,acquire:boolean) {
       if (!__assetManifest.has(clean)) {
         throw Error('Unknown project asset: ' + clean);
       }
-      const token = 'lease_' + (__leaseSeq++);
+      // Identity stays unique across Play Again and cannot collide with paths.
+      const token = Symbol();
       ${cache ? '__protectPath(clean);' : ''}
       __leasesByToken.set(token, clean);
       let set = __leasesByPath.get(clean);

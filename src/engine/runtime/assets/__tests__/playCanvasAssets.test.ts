@@ -632,6 +632,65 @@ test('Soft and pressure trims visit only eligible cache entries in recency order
   api.dispose();
 });
 
+test('URL budget rejects oversized first reads before fetching or creating a Blob',async t=>{
+  const create=t.mock.method(URL,'createObjectURL');
+  const {api,files,reads}=meteredByteCache(1023);
+  t.after(()=>api.dispose());
+  await assert.rejects(api.getObjectUrl(files[0].path),/budget/);
+  assert.deepEqual(reads,[]);
+  const path='tile.png';
+  const script=buildGuestAssetRuntimeScript({tokenExpr:'"t"',inlineOnly:true,methods:['getObjectUrl'],
+    manifest:[{path,mimeType:'image/png',byteLength:2}]});
+  const inline=new Function('window',script+`
+    __installInlineAssets([{path:'tile.png',mediaType:'image/png',dataBase64:'AQI='}]);
+    return window.StudyVerseAssets;`)({__STUDYVERSE_POLICY__:{encodedCacheBudgetBytes:1}});
+  t.after(()=>inline.dispose());
+  const decode=t.mock.method(Uint8Array,'fromBase64');
+  await assert.rejects(inline.getObjectUrl(path),/budget/);
+  assert.equal(decode.mock.callCount(),0);
+  assert.equal(create.mock.callCount(),0);
+  assert.equal(inline.getStats().cachedUrlCount,0);
+});
+
+test('URL budget accounts for active leases and concurrent revisions before committing',async t=>{
+  const {api,files,scans}=meteredByteCache(2*1024);
+  t.after(()=>api.dispose());
+  const create=t.mock.method(URL,'createObjectURL');
+  const first=files[0].path,second=files[1].path;
+  const anchor=await api.getObjectUrl(first);
+  const lease=api.acquireLease(first);
+  const results=await Promise.allSettled(['a','b'].map(revision=>api.getObjectUrl(second,{revision})));
+  assert.deepEqual(results.map(r=>r.status),['fulfilled','rejected']);
+  assert.equal(create.mock.callCount(),2);
+  assert.equal(await api.getObjectUrl(first),anchor);
+  assert.equal(api.getStats().cachedUrlBytes,2*1024);
+  assert.equal(api.getStats().pinnedBytes,1024);
+  lease.release();
+  assert.ok(await api.getObjectUrl(second,{revision:'b'}));
+  await assert.rejects(api.getObjectUrl(second,{revision:'c'}),/budget/);
+  assert.equal(api.getStats().cachedUrlBytes,2*1024);
+  assert.equal(scans(),0);
+});
+
+test('URL budget reclaims private copies before existing URLs and keeps protected bytes',async t=>{
+  // Two entries stay below the soft trim threshold. A third needs room.
+  const {api,files}=meteredByteCache(2560);
+  t.after(()=>api.dispose());
+  const path=files[0].path,other=files[1].path;
+  await api.readBytes(path);
+  const anchor=await api.getObjectUrl(other);
+  const lease=api.acquireLease(other);
+  api.pin(path);
+  assert.equal(api.getStats().pinnedBytes,2048);
+  await assert.rejects(api.getObjectUrl(path),/budget/);
+  assert.equal(await api.getObjectUrl(other),anchor);
+  api.unpin(path);
+  assert.ok(await api.getObjectUrl(path));
+  assert.equal(api.getStats().encodedCachedBytes,2*1024);
+  assert.equal(api.getStats().cachedUrlCount,2);
+  lease.release();
+});
+
 test('Hard budget eviction respects URL hits and leases without scanning cache maps',async()=>{
   const {api,files,reads,scans}=meteredByteCache(3*1024);
   const url=(i:number)=>api.getObjectUrl(files[i].path);

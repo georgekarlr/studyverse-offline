@@ -66,12 +66,12 @@ test('Play Again cancels the old load, releases leases and URLs, and reuses only
     export function renderGame(ctx){
       const r=ctx.container, api=window.StudyVerseAssets, run=++r.run;
       r.apis.push(api);
-      api.acquireLease('star.png');
+      r.leases.push(api.acquireLease('star.png'));
       r.url=api.getObjectUrl('star.png',{revision:String(run)});
       r.stage=api.loadProgressive({background:['star.png'],load(){r.loaded.push(run);}});
       if(run===2) return ()=>api.dispose();
     }`},{manifest,block:()=>'<script id="studyverse-inline-assets" type="application/json">[]</script>'});
-  const root={run:0,loaded:[] as number[],apis:[] as any[],url:Promise.resolve(''),stage:Promise.resolve<any>(null)};
+  const root={run:0,loaded:[] as number[],apis:[] as any[],leases:[] as any[],url:Promise.resolve(''),stage:Promise.resolve<any>(null)};
   const reset=new EventTarget();
   const block={textContent:JSON.stringify([file]),remove:t.mock.fn()};
   const doc=Object.assign(new EventTarget(),{getElementById:(id:string)=>id==='game-root'?root:
@@ -96,7 +96,13 @@ test('Play Again cancels the old load, releases leases and URLs, and reuses only
     assert.deepEqual([...urls],['blob:sample/'+run]);
     assert.equal(pending.size,1);
     const api=root.apis[run-1];
+    for (const old of root.leases.slice(0,-1)) {
+      assert.equal(api.releaseLease(old),false);
+      assert.equal(api.releaseLease(old.token),false);
+      assert.equal(old.release(),false);
+    }
     assert.equal(api.getStats().leasedCount,1);
+    assert.equal(api.release(file.path),false);
     (await api.readBytes(file.path)).fill(0);
     assert.equal(await api.readText(file.path),'test');
     if (run>1) await assert.rejects(root.apis[run-2].readBytes(file.path),/disposed/);

@@ -1,4 +1,4 @@
-import { IDLE_LIST_SOURCE } from './idleListSource';
+import { idleListSource } from './idleListSource';
 
 // Shared by resource trackers within one isolated game. No browser memory
 // sampling or global cross-game cache. Only the last owner can destroy a handle.
@@ -124,7 +124,7 @@ export const TRACKED_RESOURCE_SOURCE = String.raw`
   // Intrusive LRU lists keep touches and removals allocation-free. A key
   // belongs to its tracker. A shared allocation is separately eligible for
   // global cleanup only after every owner has released and unpinned it.
-  ${IDLE_LIST_SOURCE}
+  ${idleListSource(false)}
   const idleGpu=idleList(),idleOther=idleList();
   function sweepMemory(hidden) {
     if (memoryStopped || !memoryBudget || sweeping) return;

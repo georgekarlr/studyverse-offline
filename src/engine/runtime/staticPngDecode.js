@@ -14,6 +14,6 @@ export function inspectStaticPng(bytes){
 }
 export async function decodeStaticPng(bytes){
  if(typeof createImageBitmap!=='function')throw Error('This browser cannot validate PNG textures.');
- const bitmap=await createImageBitmap(new Blob([Uint8Array.from(bytes)],{type:'image/png'}));
+ const bitmap=await createImageBitmap(new Blob([bytes],{type:'image/png'}));
  try{return {width:bitmap.width,height:bitmap.height};}finally{bitmap.close();}
 }

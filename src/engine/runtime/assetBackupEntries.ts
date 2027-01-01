@@ -35,12 +35,20 @@ function checkDescriptor(value: unknown): asserts value is CandidateAssetDescrip
   }
 }
 
-/** Recompute descriptors from exact bytes before exporting. */
 export async function encodeAssetBackupEntries(
   assets: readonly PreparedCandidateAsset[],
   textPaths: readonly string[],
   budget: AssetBudget
 ): Promise<readonly AssetBackupEntry[]> {
+  return (await prepareAssetBackup(assets,textPaths,budget)).entries;
+}
+
+/** Return the verified snapshot alongside its encoding for local decoders. */
+export async function prepareAssetBackup(
+  assets: readonly PreparedCandidateAsset[],
+  textPaths: readonly string[],
+  budget: AssetBudget
+) {
   assertAssetBudget(budget);
   if (assets.length > budget.maxFiles) throw new Error('Too many backup assets.');
   for (const asset of assets) checkDescriptor(asset.descriptor);
@@ -49,12 +57,13 @@ export async function encodeAssetBackupEntries(
   const prepared = await prepareCandidateAssetBytes(
     assets.map(({descriptor, bytes}) => ({path:descriptor.path, bytes})), textPaths, budget
   );
-  return Object.freeze(prepared.map((asset, index) => {
+  const entries=Object.freeze(prepared.map((asset, index) => {
     if (!sameDescriptor(asset.descriptor, descriptors[index])) {
       throw new Error('Asset integrity mismatch. A complete backup cannot be exported.');
     }
     return Object.freeze({...asset.descriptor, dataBase64:asset.bytes.toBase64()});
   }));
+  return {entries,prepared};
 }
 
 interface CheckedEntry {

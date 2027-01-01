@@ -19,6 +19,7 @@ import type {AssetDescriptorEntry} from '../assets/scopedAssetBroker';
 import {buildPreparedRunnableApp,moduleEngineRequirements,prepareLocalEngineSource} from '../localEngineProject';
 import {PLAYCANVAS_GUIDE_EXPORTS, AMMO_PATH, BASIS_PATH, LOCAL_PLAYCANVAS_PATH} from '../playCanvasPackage.js';
 import {compiledSource,resolveModuleGraph} from '../universal/moduleGraphResolver';
+import {linkPlayCanvas,preparePlayCanvas} from '../linkPlayCanvas';
 import {buildIndependentSandboxDocument} from '../independentSandboxDocument';
 import {buildAdventureSandboxDocument} from '../adventureSandboxDocument';
 import {SESSION_PROTOCOL_VERSION} from '../sessionProtocol.js';
@@ -266,6 +267,37 @@ test('Standalone trackers and streaming keep pressure, visibility, host pause an
   assert.ok(visibilityListeners().every(n=>!n));
 });
 
+test('Only native input targets avoid the full asset runtime',()=>{
+  const graph=(body:string)=>resolveModuleGraph({entryFile:'main.js',allowBundledPackages:true,
+    files:[{path:'main.js',content:"import {Keyboard as Keys,Mouse,TouchDevice,Controller} from 'playcanvas';"+body}]});
+  for(const name of ['Keys','Mouse','TouchDevice','Controller']){
+    for(const code of ['new '+name+'(window);','const k=new '+name+'(); k.attach(window); k.detach();',
+      'const k=new '+name+'(); k.attach(window); options.input=k;',
+      'const w=self;new '+name+'()["attach"](w);']){
+      assert.equal(graph(code).usesAssetApi,false,code);
+      assert.deepEqual(graph(code+'window.StudyVerseAssets.getMetadata("tile.png");').assetMethods,['getMetadata']);
+    }
+  }
+  assert.equal(graph('new Controller(window,{keyboard:new Keys(),mouse:new Mouse()});').usesAssetApi,false);
+  for(const code of ['new Other(window);','other.attach(window);','const k=new Keys();k.custom(window);',
+    'const k=new Keys();modify(k);k.attach(window);','const k=new Keys();function bind(){k.attach(window);}modify(k);bind();',
+    'const k=new Keys(); k.attach=custom; k.attach(window);','function read(Keys){new Keys(window);}',
+    'const k=new Controller(); k.attach(window[key]);','new Controller(window,{keyboard:custom});'])
+    assert.equal(graph(code).assetMethods,undefined,code);
+});
+
+test('The same PlayCanvas roots share one assembly regardless of named import order',()=>{
+  const graph=(names:string)=>resolveModuleGraph({entryFile:'main.js',allowBundledPackages:true,
+    files:[{path:'main.js',content:'import {'+names+'} from "playcanvas"; export {'+names+'};'}]});
+  const bundle={version:'test',script:'/* test */var StudyVersePlayCanvasModule='+JSON.stringify({
+    entries:{Vec2:'a',Vec3:'b'},chunks:{a:[[],'exports.Vec2=2;'],b:[[],'exports.Vec3=3;']}})};
+  preparePlayCanvas(bundle);
+  const first=linkPlayCanvas(bundle,graph('Vec2,Vec3'),'');
+  assert.equal(linkPlayCanvas(bundle,graph('Vec3,Vec2'),''),first);
+  assert.notEqual(linkPlayCanvas(bundle,graph('Vec3'),''),first);
+  assert.notEqual(linkPlayCanvas(bundle,graph('Vec2,Vec3'),'const Ammo={};'),first);
+});
+
 test('Worker permissions require a reachable physics call and a declared Wasm file',()=>{
   function worker(sourceCode:string,wasm=true) {
     return compileMultiFileRuntime({framework:'vanilla',entryFile:'main.js',sourceCode,
@@ -274,6 +306,21 @@ test('Worker permissions require a reachable physics call and a declared Wasm fi
   const call='window.StudyVerseAssets /* worker */ ?.createPhysicsPool("job.wasm");';
   assert.ok(worker(call));
   assert.equal(worker(call,false),false);
+  for(const name of ['runWasm','createPhysicsWorker','createPhysicsPool']){
+    for (const code of [
+      'const launch=window.StudyVerseAssets.'+name+'; const run=launch; run("job.wasm");',
+      'const {'+name+':run}=StudyVerseAssets; run?.("job.wasm");',
+      'const {StudyVerseAssets:{'+name+'}}=window; '+name+'("job.wasm");',
+      'const a=window.StudyVerseAssets; const run=a?.["'+name+'"]; run("job.wasm");',
+    ]) {
+      assert.ok(worker(code),code);
+      assert.equal(worker(code,false),false,code);
+    }
+    for (const code of ['const run=StudyVerseAssets.'+name+'; typeof run;',
+      'const {'+name+':run}=StudyVerseAssets; function start(run){run("job.wasm");}',
+      'const run=custom.'+name+'; run("job.wasm");','const run=StudyVerseAssets[key];run("job.wasm");'])
+      assert.equal(worker(code),false,code);
+  }
   const manifest=[{path:'job.wasm',mimeType:'application/wasm',byteLength:100}];
   assert.doesNotMatch(buildGuestAssetRuntimeScript({manifest,tokenExpr:'"test"',methods:[]}),/__compileProjectWasm/);
   assert.match(buildGuestAssetRuntimeScript({manifest,tokenExpr:'"test"',methods:['instantiateWasm']}),/__compileProjectWasm/);
@@ -399,6 +446,10 @@ test('Path ownership validates leases and blocks release without a byte broker o
   api.pin(path);
   assert.equal(first.release(),true);
   assert.equal(api.releaseLease(second),true);
+  const third=api.acquireLease(path);
+  assert.equal(api.releaseLease(first.token),false);
+  assert.equal(api.releaseLease(third.token),true);
+  assert.equal(api.releaseLease(third.token),false);
   assert.equal(api.release(path),false);
   assert.equal(api.unpin(path),true);
   assert.equal(api.release(path),true);
