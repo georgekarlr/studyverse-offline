@@ -1,4 +1,3 @@
-import {validateBodyPalette} from './arena-body-palettes.js';
 import {decodeMotionLibrary} from './arena-motion-assets.js';
 // Bounded, offline-authored composite geometry. A part is one rigid skin
 // palette entry, not a separate draw. Vertex records are 18 bytes:
@@ -6,9 +5,7 @@ import {decodeMotionLibrary} from './arena-motion-assets.js';
 export const COMPOSITE_STRIDE=18;
 export const MAX_COMPOSITE_PARTS=128;
 export const COMPOSITE_FLOATS=20;
-export const COMPOSITE_FILES=Object.freeze({hero:'celestial-hero-body.bin',guardian:'celestial-guardian-body.bin',crystal:'celestial-crystal-minion.bin',astral:'celestial-astral-wisp.bin',stone:'celestial-stone-familiar.bin',solar:'celestial-solar-wisp.bin',environment:'celestial-environment.bin',effects:'celestial-effects.bin'});
-export const COMPOSITE_KEYS=Object.freeze(Object.keys(COMPOSITE_FILES));
-export const actorVariant=(level,detail,state=0)=>level+':'+detail+':'+state;
+export const COMPOSITE_FILES=Object.freeze({environment:'celestial-environment.bin',effects:'celestial-effects.bin'});
 export const familiarAsset=f=>['crystal','astral','stone','solar'][f.type]||({ 'Crystal Minion':'crystal','Astral Wisp':'astral','Stone Familiar':'stone','Solar Wisp':'solar'})[f.kind];
 export const castVariant=(level,detail,reduced)=>level+':'+detail+':'+(reduced?1:0);
 export const COMPOSITE_PALETTE=Object.freeze({stone:[.28,.32,.36],slate:[.13,.18,.23],gold:[.72,.49,.22],silver:[.65,.71,.76],blue:[.085,.23,.43],cloth:[.07,.10,.24],cyan:[.15,.75,1],purple:[.60,.18,.92],dark:[.045,.065,.11],green:[.09,.28,.23],marble:[.35,.39,.48],ice:[.54,.86,1],violet:[.78,.48,.98],ivory:[1,.88,.58],deepGold:[.34,.23,.10],indigo:[.085,.15,.36]});
@@ -43,11 +40,12 @@ export function decodeCompositeAsset(buffer,kind){
    for(const g of ch.groups){check(Number.isInteger(g.id)&&g.id>=0&&g.id<meta.groupCount&&!seen.has(g.id));seen.add(g.id);check(!g[2]);if(g[1])range(g[1],count);}
   }check(seen.size===meta.groupCount);
  }else{
-  const tiers=['low:0','base:1'],states=kind==='hero'?[0,1]:kind==='guardian'?[1,2,3]:[0];
-  const expected=kind==='effects'?[...tiers.flatMap(t=>['cast:'+t+':0','cast:'+t+':1']),'recharge:2','recharge:3','orb','orb-warning','arc-spark','phase-transition']:tiers.flatMap(t=>states.map(s=>t+':'+s));check(Object.keys(meta.variants).length===expected.length&&expected.every(k=>Object.hasOwn(meta.variants,k)));
+  check(kind==='effects');
+  const expected=['cast:low:0:0','cast:low:0:1','cast:base:1:0','cast:base:1:1',
+    'recharge:2','recharge:3','orb','orb-warning','arc-spark','phase-transition'];
+  check(Object.keys(meta.variants).length===expected.length&&expected.every(k=>Object.hasOwn(meta.variants,k)));
   for(const r of Object.values(meta.variants)){check(Array.isArray(r.shapes)&&Array.isArray(r.locals)&&r.shapes.length>0&&r.shapes.length<=MAX_COMPOSITE_PARTS&&r.locals.length===r.shapes.length&&Array.isArray(r.slots)&&r.slots.length===r.shapes.length&&new Set(r.slots).size===r.slots.length&&r.slots.every(s=>Number.isInteger(s)&&s>=0&&s<MAX_COMPOSITE_PARTS)&&r.shapes.every(s=>typeof s==='string'&&/^[A-Za-z_]+$/.test(s))&&r.locals.every(k=>Number.isInteger(k)&&k>=-1&&k<512));range(r,Math.max(...r.slots)+1,new Set(r.slots));}
  }
  const motion=kind==='environment'?null:decodeMotionLibrary(meta.motion,kind);
- const bodyDescriptor=kind==='environment'||kind==='effects'?null:validateBodyPalette(meta.bodyPalette,kind,meta.variants);
- return {kind,vertices,indices,variants:meta.variants,chunks:meta.chunks||[],groupCount:meta.groupCount||0,motion,bodyDescriptor};
+ return {kind,vertices,indices,variants:meta.variants,chunks:meta.chunks||[],groupCount:meta.groupCount||0,motion};
 }

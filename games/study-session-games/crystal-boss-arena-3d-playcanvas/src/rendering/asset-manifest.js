@@ -15,134 +15,8 @@ export const OBJECTS={
       }
     }
   },
-  "knight": {
-    "id": 2,
-    "path": "assets/knight.bin",
-    "bytes": 93208,
-    "slots": 16,
-    "frames": 241,
-    "radius": 2.6,
-    "shadow": true,
-    "clips": {
-      "base": {
-        "start": 0,
-        "count": 1
-      },
-      "gait": {
-        "start": 1,
-        "count": 33
-      },
-      "breath": {
-        "start": 34,
-        "count": 33
-      },
-      "dash": {
-        "start": 67,
-        "count": 1
-      },
-      "recovery": {
-        "start": 68,
-        "count": 1
-      },
-      "blink": {
-        "start": 69,
-        "count": 1
-      },
-      "reduced": {
-        "start": 70,
-        "count": 1
-      },
-      "cast0": {
-        "start": 71,
-        "count": 33
-      },
-      "reducedCast0": {
-        "start": 104,
-        "count": 1
-      },
-      "cast1": {
-        "start": 105,
-        "count": 33
-      },
-      "reducedCast1": {
-        "start": 138,
-        "count": 1
-      },
-      "cast2": {
-        "start": 139,
-        "count": 33
-      },
-      "reducedCast2": {
-        "start": 172,
-        "count": 1
-      },
-      "cast3": {
-        "start": 173,
-        "count": 33
-      },
-      "reducedCast3": {
-        "start": 206,
-        "count": 1
-      },
-      "cast4": {
-        "start": 207,
-        "count": 33
-      },
-      "reducedCast4": {
-        "start": 240,
-        "count": 1
-      }
-    },
-    "motion": {
-      "path": "assets/knight-motion.bin",
-      "bytes": 493584
-    }
-  },
-  "warden": {
-    "id": 3,
-    "path": "assets/warden.bin",
-    "bytes": 76544,
-    "slots": 12,
-    "frames": 91,
-    "radius": 2.65,
-    "shadow": true,
-    "clips": {
-      "base": {
-        "start": 0,
-        "count": 1
-      },
-      "gait": {
-        "start": 1,
-        "count": 33
-      },
-      "flash": {
-        "start": 34,
-        "count": 1
-      },
-      "reduced": {
-        "start": 35,
-        "count": 1
-      },
-      "charge": {
-        "start": 36,
-        "count": 17
-      },
-      "release": {
-        "start": 53,
-        "count": 13
-      },
-      "idle": {
-        "start": 66,
-        "count": 25
-      }
-    },
-    "motion": {
-      "path": "assets/warden-motion.bin",
-      "bytes": 139792
-    }
-  },
   "tower": {
-    "id": 4,
+    "id": 2,
     "path": "assets/tower.bin",
     "bytes": 113352,
     "slots": 5,
@@ -169,7 +43,7 @@ export const OBJECTS={
     }
   },
   "fireball": {
-    "id": 5,
+    "id": 3,
     "path": "assets/fireball.bin",
     "bytes": 10592,
     "slots": 5,
@@ -192,7 +66,7 @@ export const OBJECTS={
     }
   },
   "platform": {
-    "id": 6,
+    "id": 4,
     "path": "assets/platform.bin",
     "bytes": 14400,
     "slots": 2,
@@ -207,7 +81,7 @@ export const OBJECTS={
     }
   },
   "floorSeal": {
-    "id": 7,
+    "id": 5,
     "path": "assets/floorSeal.bin",
     "bytes": 6920,
     "slots": 1,
@@ -222,7 +96,7 @@ export const OBJECTS={
     }
   },
   "floorFacet": {
-    "id": 8,
+    "id": 6,
     "path": "assets/floorFacet.bin",
     "bytes": 2296,
     "slots": 1,
@@ -237,7 +111,7 @@ export const OBJECTS={
     }
   },
   "goldRing": {
-    "id": 9,
+    "id": 7,
     "path": "assets/goldRing.bin",
     "bytes": 53512,
     "slots": 1,
@@ -251,23 +125,8 @@ export const OBJECTS={
       }
     }
   },
-  "shadow": {
-    "id": 10,
-    "path": "assets/shadow.bin",
-    "bytes": 9072,
-    "slots": 1,
-    "frames": 1,
-    "radius": 1.2500000255318917,
-    "shadow": false,
-    "clips": {
-      "base": {
-        "start": 0,
-        "count": 1
-      }
-    }
-  },
   "target": {
-    "id": 11,
+    "id": 8,
     "path": "assets/target.bin",
     "bytes": 53512,
     "slots": 1,
@@ -282,7 +141,7 @@ export const OBJECTS={
     }
   },
   "pulse": {
-    "id": 12,
+    "id": 9,
     "path": "assets/pulse.bin",
     "bytes": 19168,
     "slots": 1,
@@ -297,7 +156,7 @@ export const OBJECTS={
     }
   },
   "pulseImpact": {
-    "id": 13,
+    "id": 10,
     "path": "assets/pulseImpact.bin",
     "bytes": 53384,
     "slots": 1,
@@ -316,7 +175,7 @@ export const OBJECTS={
     }
   },
   "protection": {
-    "id": 14,
+    "id": 11,
     "path": "assets/protection.bin",
     "bytes": 53512,
     "slots": 1,
@@ -331,7 +190,7 @@ export const OBJECTS={
     }
   },
   "dashTrail": {
-    "id": 15,
+    "id": 12,
     "path": "assets/dashTrail.bin",
     "bytes": 11352,
     "slots": 5,
@@ -346,7 +205,7 @@ export const OBJECTS={
     }
   },
   "dashEffect": {
-    "id": 16,
+    "id": 13,
     "path": "assets/dashEffect.bin",
     "bytes": 66200,
     "slots": 7,
@@ -365,7 +224,7 @@ export const OBJECTS={
     }
   },
   "blinkEffect": {
-    "id": 17,
+    "id": 14,
     "path": "assets/blinkEffect.bin",
     "bytes": 66200,
     "slots": 7,

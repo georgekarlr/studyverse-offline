@@ -1,4 +1,4 @@
-// Rebuild meshes from the packaged actor part lists and the authored rigid library.
+// Rebuild meshes from the packaged effect part lists and the authored rigid library.
 import {RIGID_LOCAL_ROWS} from '../study-session-games/boss-arena-3d-playcanvas/src/arena-rigid-local-data.js';
 import {COMPOSITE_STRIDE,MAX_COMPOSITE_PARTS,COMPOSITE_FLOATS,packCompositePart,decodeCompositeAsset} from '../study-session-games/boss-arena-3d-playcanvas/src/arena-composite-format.js';
 
@@ -54,8 +54,7 @@ export function buildEnvironmentAsset(geometry,groups){
   chunk.groups.push({id:group.id,records});
  }finishChunk();return env.finish({chunks,groupCount:groups.length});
 }
-// Slot order is part of the contract with the baked animation pages. Reuse
-// these descriptors instead of loading the retired game to replay its rig.
+// Keep slot order stable when rebuilding the packaged spell effects.
 export function rebuildComposite(geometry,source,kind){
  const buffer=source.buffer.slice(source.byteOffset,source.byteOffset+source.byteLength);
  const {variants}=decodeCompositeAsset(buffer,kind);
@@ -66,7 +65,7 @@ export function rebuildComposite(geometry,source,kind){
   const records=variant.shapes.map((shape,i)=>({shape,local:variant.locals[i]}));
   builder.variant(key,records,level,variant.slots);
  }
- const result=builder.finish({motion:meta.motion,...(meta.bodyPalette?{bodyPalette:meta.bodyPalette}:{})});
+ const result=builder.finish({motion:meta.motion});
  decodeCompositeAsset(result.buffer,kind);
  return result;
 }

@@ -4,11 +4,13 @@ import {sceneryObstructsView} from './arena-motion.js';
 import {createCameraAnchor} from './arena-ux.js';
 import {cameraPlacement,createCameraFraming} from './arena-camera.js';
 import {getVisualBudget} from './arena-art.js';
-import {createBodyPlayback,bodyPartMatrix} from './arena-body-palettes.js';
+import {AnimComponentSystem,RenderHandler} from 'playcanvas';
+import {animateCharacter} from './arena-characters.js';
+import {createContacts} from './contacts.js';
 import {GROUPS,RADII} from '../scenery-data.js';
 import {renderCastFocus} from './arena-cast-effects.js';
 import {PLAYER_ATTACK} from './arena-combo.js';
-import {actorVariant,castVariant,familiarAsset} from './arena-composite-format.js';
+import {castVariant,familiarAsset} from './arena-composite-format.js';
 import {renderRadiance} from './arena-radiance.js';
 import {createActorLod} from './arena-mesh-lod.js';
 import {createShieldPlan} from './arena-shield-visuals.js';
@@ -23,14 +25,15 @@ import {createArenaMeshes,createShields} from './arena-playcanvas-mesh.js';
 export function openArena(canvas,onLost,onContext,signal){
   return openStage(canvas,signal,(ok,message,recovering)=>{
     if(!ok&&!recovering)onLost(message);else onContext(!ok);
-  });
+  },{systems:[AnimComponentSystem],handlers:[RenderHandler]});
 }
 
 export function createScene(stage,assets){
-  let composite,shieldRenderer,closed=false,report=null;
+  const actors=assets.actors;
+  let contacts,composite,shieldRenderer,closed=false,report=null;
   function dispose(){
     if(closed)return;
-    closed=true;shieldRenderer?.dispose();composite?.dispose();stage.dispose();
+    closed=true;contacts?.dispose();actors.dispose();shieldRenderer?.dispose();composite?.dispose();stage.dispose();
   }
   try{
   const frustum=createVisibility(),shieldPlan=createShieldPlan(frustum.visibleSphere);
@@ -42,15 +45,16 @@ export function createScene(stage,assets){
     add(...args){composite.draw(...args);}
   };
   const lod=createActorLod(),activeKeys=new Set();let actorLod='base',actorBudget=null;
-  let eye=[0,4,9],lastTime=0;const motion=Object.fromEntries(Object.entries(assets.composites||{}).filter(([,a])=>a.motion).map(([k,a])=>[k,a.motion]));
-  const animationAssets=Object.keys(motion).length,animationBytes=Object.values(assets.composites).reduce((n,a)=>n+(a.motion?.byteLength||0)+(a.body?.byteLength||0),0);
-  const cameraAnchor=createCameraAnchor(),bodyPlayback=createBodyPlayback(),framing=createCameraFraming();
+  let eye=[0,4,9],lastTime=0,frame=0,interval=1,contactOnly=false;
+  const effectMotion=assets.composites.effects.motion;
+  const cameraAnchor=createCameraAnchor(),framing=createCameraFraming();
   const budget=getVisualBudget(),lowActorBudget={...budget,detail:0},displayBudget={...budget,shadow:512};
   function draw(shape,base,color,glow=0,metal=.2,ground=0){const level=actorLod,name=instances.resolve(shape,level);if(!frustum.visibleActor(base,RADII[name]||2)){metrics.cull();return;}instances.add(name,base,color,glow,metal,ground);}
 
   // The environment starts at detail 1. Only the actors and effects have a level 0.
   composite=createArenaMeshes(stage.app,assets,budget.detail);
   shieldRenderer=createShields(stage.app,assets.shield);
+  contacts=createContacts(stage.app);
   // The echo and warning transforms are rotation plus scale. Test their
   // enclosing sphere before building a matrix or recording an instance.
   function drawArc(x,y,z,sx,sy,sz,rx,rz,color,glow,metal){
@@ -65,21 +69,28 @@ export function createScene(stage,assets){
   effectPart.fixed=(parent,shape,color,index,glow=0,metal=.2)=>draw(shape,index===50?parent:multiplyFixed(parent,RIGID_LOCAL[index],RIGID_DIAGONAL[index]),color,glow,metal);
   function composedPart(parent,shape,color,x,y,z,sx,sy,sz,ry=0,rx=0,rz=0,glow=0,metal=.2){visualDraw(shape,multiply(parent,transform(x,y,z,sx,sy,sz,ry,rx,rz)),color,glow,metal);}
   function compose(kind,key,run,visible=true,identity=null){return composite.capture(kind,key,run,visible,identity);}
-  const anchorMatrix=new Float32Array(16);
-  function bakedBody(kind,key,actor,world,visible,identity,protectedState=false){
-   const asset=assets.composites[kind],variant=asset.variants[key],placement=transform(actor.x,0,actor.z,1,1,1,actor.heading||0);
-   if(!variant)throw Error('Required character graphics variant is unavailable.');
+  function character(kind,state,actor,world,visible,protectedState=false){
    let focus=null,bodyRoot=null,energy=0;
-   // A cast or shield can cross into view even when its owner is outside.
    const needsAttachment=(kind==='hero'&&world.swing)||(kind==='guardian'&&protectedState);
-   if(!visible&&!needsAttachment)metrics.cull(variant.shapes.length);
-   else composite.captureBaked(kind,key,data=>{
+   if(!visible&&!needsAttachment)metrics.cull();
+   else{
     const start=performance.now();
-    energy=bodyPlayback.sample(kind,asset,key,world,actor,data);
+    const rig=actors.acquire(kind+state,actorLod==='low');
+    rig.node.setLocalPosition(actor.x,0,actor.z);
+    rig.node.setLocalEulerAngles(0,(actor.heading||0)*180/Math.PI,0);
+    rig.render.meshInstances[0].visible=visible;
+    energy=animateCharacter(rig,kind,actor,world,actorLod==='low'?interval:1,frame);
     animationMs+=performance.now()-start;
-    if(kind==='hero'&&world.swing&&energy>=.025){const index=variant.locals.lastIndexOf(14);if(index<0)throw Error('Required cast attachment is missing.');focus=multiply(placement,bodyPartMatrix(data,variant.slots[index],anchorMatrix));}
-    if(kind==='guardian'&&protectedState){const index=variant.locals.indexOf(26);if(index<0)throw Error('Required guardian attachment is missing.');bodyRoot=multiply(placement,bodyPartMatrix(data,variant.slots[index],anchorMatrix));}
-   },placement,visible,identity);
+    if(needsAttachment){
+      const socket=rig.socket.getWorldTransform().data;
+      if(kind==='hero'&&energy>=.025)focus=socket;
+      if(kind==='guardian')bodyRoot=socket;
+    }
+    if(visible&&contactOnly&&actor.state!=='disperse'&&actor.state!=='appear'){
+      const r=kind==='guardian'?1.32:kind==='hero'?.65:.46;
+      contacts.add(actor.x,.072,actor.z,r,r*.72);
+    }
+   }
    if(kind==='hero'){
     if(focus){const detail=actorBudget?.detail??budget.detail,color=PLAYER_ATTACK.color;
      compose('effects','cast:'+castVariant(actorLod,detail,world.reducedMotion),()=>renderCastFocus(focus,world.swing,{energy},color,{part:composedPart,detail,reducedMotion:world.reducedMotion}));}
@@ -124,6 +135,10 @@ export function createScene(stage,assets){
     const quality=size.lowPower?'Low':'Medium';
     animationMs=0;culled=0;
     let visibilityMs=0,assemblyMs=0;
+    frame++;
+    interval=getPerformanceProfile().farAnimationInterval;
+    actors.begin(size.lowPower);
+    contactOnly=size.contacts&&!size.shadow;
     composite.begin();beginMatrixFrame();
     try{
     const visualDt=Number.isFinite(world.presentationDt)?world.presentationDt:world.t-lastTime;
@@ -164,8 +179,8 @@ export function createScene(stage,assets){
     visibilityMs=performance.now()-visibilityStarted;const assemblyStarted=performance.now();
     activeKeys.clear();activeKeys.add('hero');activeKeys.add('guardian');for(const f of world.summons||[])activeKeys.add(f.id??f);lod.begin(activeKeys);
     const guardianLod=lod.choose('guardian',boss,eye,h,quality,4.2),heroLod=lod.choose('hero',player,eye,h,quality,2.2);
-    captureOpaque(()=>bakedBody('guardian',actorVariant(guardianLod,guardianLod==='low'?0:budget.detail,Math.max(1,Math.min(3,world.phase||1))),boss,world,frustum.visibleSphere(boss.x,2.2,boss.z,4.5),'guardian',!settings.eligible),guardianLod);
-    captureOpaque(()=>bakedBody('hero',actorVariant(heroLod,heroLod==='low'?0:budget.detail,world.awaken>0?1:0),player,world,frustum.visibleSphere(player.x,1.2,player.z,3.2),'hero'),heroLod);
+    captureOpaque(()=>character('guardian',Math.max(1,Math.min(3,world.phase||1)),boss,world,frustum.visibleSphere(boss.x,2.2,boss.z,4.5),!settings.eligible),guardianLod);
+    captureOpaque(()=>character('hero',world.awaken>0?1:0,player,world,frustum.visibleSphere(player.x,1.2,player.z,3.2)),heroLod);
     const ga=world.guardianAction,magicColor=world.phase===3?'gold':world.phase===2?'violet':[1,.38,.08],magicAccent=world.phase===3?'ivory':world.phase===2?'ice':[1,.85,.30];
     const aegis=world.guardianAegis,showAegis=Boolean(aegis)&&settings.phase!=='victory';
     captureOpaque(()=>{
@@ -184,21 +199,22 @@ export function createScene(stage,assets){
     // Charging crystals remain above the guardian, never on the floor.
     if(showAegis&&!aegis.active){const count=world.reducedMotion?2:3;compose('effects','recharge:'+count,()=>{for(let i=0;i<count;i++){const a=i*2*Math.PI/count+(world.reducedMotion?0:t*.65),r=1.05-.32*aegis.progress;visualDraw('crystal',transform(boss.x+Math.cos(a)*r,4.25,boss.z+Math.sin(a)*r,.10,.17+.14*aegis.progress,.10,a),'ivory',.20+.45*aegis.progress);}},frustum.visibleSphere(boss.x,4.25,boss.z,1.5));}
     });
-    for(const f of world.summons||[]){const level=lod.choose(f.id??f,f,eye,h,quality,1.8);captureOpaque(()=>bakedBody(familiarAsset(f),actorVariant(level,level==='low'?0:budget.detail),f,world,frustum.visibleSphere(f.x,1.2,f.z,2.6),'familiar:'+f.id),level);}
+    for(const f of world.summons||[]){const level=lod.choose(f.id??f,f,eye,h,quality,1.8);captureOpaque(()=>character(familiarAsset(f),0,f,world,frustum.visibleSphere(f.x,1.2,f.z,2.6)),level);}
     captureOpaque(()=>{
     if(world.specialWarning){const w=world.specialWarning;draw('crystal',transform(w.x,4.6,w.z,.21,.33,.21),w.id==='convergence'?'gold':'purple',1.2);}
-    renderRadiance({world,effectMotion:motion.effects,draw,drawArc,detail:size.lowPower?0:budget.detail,compose:(key,run)=>compose('effects',key,()=>run(visualDraw))});
+    renderRadiance({world,effectMotion,draw,drawArc,detail:size.lowPower?0:budget.detail,compose:(key,run)=>compose('effects',key,()=>run(visualDraw))});
     });
     if(!world.reducedMotion)renderParticles(t,visualDt);
     const shield=shieldPlan.select({player,boss,guardianAegis:aegis,barrier:world.barrier,blockedFlash:world.blockedFlash,showGuardian:showAegis,t,reducedMotion:world.reducedMotion,quality,resolutionScale:budget.scale,available:Boolean(shieldRenderer),eye,width:w,height:h});
 
     shieldRenderer.render(shield.shells);
     const counters=composite.finish();
+    counters.draws+=actors.finish()+contacts.flush();
     assemblyMs=performance.now()-assemblyStarted;
     stage.render();
     report={...counters,kind:stage.kind,width:w,height:h,animationMs,visibilityMs,assemblyMs,
       submissionMs:stage.app.stats.cpuRenderTime??0,culled,shieldShells:shield.shells.length,
-      animationAssets,animationBytes,matrixGrowth:matrixFrameGrowth()};
+      actorModels:actors.count,actorBytes:actors.bytes,matrixGrowth:matrixFrameGrowth()};
     }finally{endMatrixFrame();}
   }
   return {render,dispose,kind:stage.kind,performance:()=>report};

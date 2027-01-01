@@ -1,9 +1,7 @@
-import {createSkin} from './native-skin.js';
 import {Entity,Mat4,Quat,Vec3,Mesh,MeshInstance,StandardMaterial,Texture} from 'playcanvas';
 import {COMPOSITE_PALETTE,COMPOSITE_FLOATS,MAX_COMPOSITE_PARTS,packCompositePart} from './arena-composite-format.js';
 
-// Each baked variant addresses a subset of the common vertex table. Compact
-// it once so a pose only updates vertices used by that particular costume.
+// Compact each effect or scenery group once from its shared vertex table.
 const compacted=new WeakMap();
 function compact(asset,range){
   if(compacted.has(range))return compacted.get(range);
@@ -36,20 +34,7 @@ function attach(app,mesh,mat,cast=false,receive=false){
   node.addComponent('render',{meshInstances:[new MeshInstance(mesh,mat,node)],castShadows:cast,receiveShadows:receive});
   app.root.addChild(node);return node;
 }
-function stream(app,geometry,mat,{actor=false,environment=false}={}){
-  if(actor){
-    const skin=createSkin(app.graphicsDevice,geometry,true);
-    let node;
-    return {bytes:skin.bytes,update(p){
-      skin.update(p);
-      if(!node){
-        node=attach(app,skin.mesh,mat,true,true);
-        skin.bind(node.render.meshInstances[0]);
-      }
-      node.enabled=true;
-      return node;
-    },hide(){if(node)node.enabled=false;}};
-  }
+function stream(app,geometry,mat,{environment=false}={}){
   const mesh=new Mesh(app.graphicsDevice),v=geometry.vertices,stride=7;
   const count=v.length/stride;
   const pos=new Float32Array(count*3),normal=new Float32Array(count*3),color=new Uint8Array(count*4);
@@ -112,8 +97,8 @@ export function createArenaMeshes(app,assets,detail){
         const node=attach(app,assets.base[key],mat);
         slot={node,mat,mesh:{hide(){node.enabled=false;}}};
       }else{
-        const actor=kind!=='effects',asset=assets.composites[kind],variant=asset.variants[key];
-        const mesh=stream(app,compact(asset,variant),actor?lit:cue,{actor});
+        const asset=assets.composites.effects,variant=asset.variants[key];
+        const mesh=stream(app,compact(asset,variant),cue);
         slot={mesh,variant,data:new Float32Array(MAX_COMPOSITE_PARTS*COMPOSITE_FLOATS)};
       }
       pool.slots.push(slot);
@@ -156,14 +141,6 @@ export function createArenaMeshes(app,assets,detail){
     if(slot.used===slot.variant.shapes.length)submit(slot);
     else slot.mesh.hide();
   }
-  function captureBaked(kind,key,fill,placement,visible){
-    const slot=acquire(kind,key);
-    fill(slot.data);
-    if(!visible){slot.mesh.hide();return;}
-    const node=submit(slot);
-    node.setLocalPosition(placement[12],placement[13],placement[14]);
-    node.setLocalEulerAngles(0,Math.atan2(placement[8],placement[0])*180/Math.PI,0);
-  }
   function finish(){
     for(const {used,slots} of pools.values())for(let i=used;i<slots.length;i++)slots[i].mesh.hide();
     for(const node of environment.values())if(node.enabled)draws++;
@@ -175,7 +152,7 @@ export function createArenaMeshes(app,assets,detail){
     for(const group of groups)visible.add(group.id);
     for(const [id,node] of environment)node.enabled=visible.has(id);
   }
-  return {begin,draw,record,capture,captureBaked,setEnvironment,finish,dispose(){
+  return {begin,draw,record,capture,setEnvironment,finish,dispose(){
     for(const pool of pools.values())for(const slot of pool.slots)slot.mat?.destroy();
     lit.destroy();cue.destroy();
   }};

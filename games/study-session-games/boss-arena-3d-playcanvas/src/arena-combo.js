@@ -1,11 +1,12 @@
-import {createPackedPoseClip} from './arena-pose-clip.js';
-import {ANIMATION_DATA} from './arena-animation-data.js';
-const keys=ANIMATION_DATA.comboKeys,zero=Object.freeze(Object.fromEntries(keys.map(k=>[k,0])));
-export const PLAYER_COMBO=Object.freeze(ANIMATION_DATA.combo.map(s=>Object.freeze({...s.rule})));
-// Retain the legacy clip library for offline asset reproducibility; gameplay uses only the first clip.
-export const PLAYER_ATTACK=PLAYER_COMBO[0];
-const clips=ANIMATION_DATA.combo.map(s=>createPackedPoseClip(keys,s.times,s.values));
-export function playerCastPose(index,progress,{reducedMotion=false}={},out={}){
- const clip=clips[index],result=clip?clip.sample(progress,out):Object.assign(out,zero);
- if(reducedMotion){result.lift=0;result.roll*=.5;}return result;
+export const PLAYER_ATTACK=Object.freeze({name:'Spark',duration:.42,mark:.19,color:'cyan'});
+
+// Gameplay owns the hit time. The hand effect peaks on that same tick.
+const mark=PLAYER_ATTACK.mark/PLAYER_ATTACK.duration;
+const times=[0,mark*.4,mark,mark+.23,1],values=[0,.4,1,.34,0];
+export function castEnergy(progress){
+  const p=Math.min(1,Math.max(0,progress));
+  let i=0;
+  while(i<times.length-2&&p>times[i+1])i++;
+  const a=(p-times[i])/(times[i+1]-times[i]);
+  return values[i]+(values[i+1]-values[i])*a*a*(3-2*a);
 }

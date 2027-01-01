@@ -199,6 +199,34 @@ test('world labels reuse slots without retaining stale taps or rewriting station
   assert.equal(nodes.length,0);
 });
 
+test('crowded arenas reserve labels for nearby targets before distant badges and clear old taps',()=>{
+  const nodes=[];
+  const document={createElement:()=>({dataset:{},style:{}})};
+  const labels=adapter('../crystal-arena-3d-playcanvas/src/rendering/world-labels.js','createWorldLabels',
+    {document,Vec3})({
+      append(node){nodes.push(node);},
+      getBoundingClientRect(){return {left:0,top:0,width:360,height:600};}
+    });
+  const camera={worldToScreen:(p,out)=>out.set(180+p.x*10,200,1)};
+  labels.begin(camera,360,600,{x:0,z:0},100);
+  labels.golem({letter:'A',id:'far'},{x:0,z:10,hitsLeft:5},false);
+  labels.golem({letter:'B',id:'close'},{x:0,z:3.4,hitsLeft:3},false);
+  labels.label('C',10,1,10,'core','holder','third');
+  labels.label('D',11,1,10,'core','holder','fourth');
+  labels.finish();
+  assert.deepEqual(nodes.map(node=>node.textContent),['B·3','C']);
+  assert.deepEqual(labels.pick(180,200),{kind:'attack',id:'close'});
+  assert.deepEqual(labels.pick(280,200),{kind:'holder',id:'third'});
+  labels.hide();
+  assert.equal(labels.pick(280,200),null);
+  labels.begin(camera,360,600,{x:0,z:10},100);
+  labels.golem({letter:'A',id:'far'},{x:0,z:10,hitsLeft:5},true);
+  labels.finish();
+  assert.equal(nodes[0].textContent,'A · 5/5');
+  assert.deepEqual(labels.pick(180,200),{kind:'attack',id:'far'});
+  assert.equal(labels.pick(280,200),null);
+});
+
 test('native instance buffers grow once, preserve wheel pivots and skip stationary uploads',async()=>{
   const {NullGraphicsDevice,MeshInstance,Mesh,StandardMaterial,GraphNode}=await import('playcanvas');
   const {createInstances}=await import(new URL('native-instances.js',project));
@@ -227,44 +255,5 @@ test('native instance buffers grow once, preserve wheel pivots and skip stationa
   }finally{
     batch.dispose();assert.equal(device.buffers.size,initial);
     model.destroy();mat.destroy();device.destroy();
-  }
-});
-
-test('independent GPU skins share rigid geometry and preserve sampled positions',async()=>{
-  const {NullGraphicsDevice,MeshInstance,StandardMaterial,GraphNode}=await import('playcanvas');
-  const {createSkin}=await import('../standard-study-games/crystal-arena-3d-playcanvas/src/native-skin.js');
-  const device=new NullGraphicsDevice(),material=new StandardMaterial();
-  const geometry={radius:4,indices:new Uint16Array([0,1,2]),vertices:new Float32Array([
-    1,2,3, 0,1,0, 0,0,0,0, 0,1,0, 0,1,0, 0,0,0,0, 1,0,0, 0,1,0, 0,0,0,0
-  ])};
-  const p=new Float32Array(32);
-  p.set([0,0,4,1, 0,3,0,2, -2,0,0,3]);
-  p.set([1,.5,.25],24);
-  const first=createSkin(device,geometry);
-  first.update(p);
-  const second=createSkin(device,geometry,false,first.template);
-  const instances=[first,second].map(s=>{
-    const m=new MeshInstance(s.mesh,material,new GraphNode());
-    s.bind(m);
-    return m;
-  });
-  try{
-    const [a,b]=instances;
-    assert.equal(a.mesh,b.mesh);
-    assert.notEqual(a.skinInstance.boneTexture,b.skinInstance.boneTexture);
-    const vertices=new Float32Array(9);
-    a.mesh.getPositions(vertices);
-    const transformed=instance=>{
-      const m=instance.skinInstance.matrixPalette;
-      return [0,4,8].map(i=>m[i]*vertices[0]+m[i+1]*vertices[1]+m[i+2]*vertices[2]+m[i+3]);
-    };
-    const buffer=a.mesh.vertexBuffer;
-    p[3]=-1;second.update(p);
-    assert.deepEqual(transformed(a),[13,8,1]);
-    assert.deepEqual(transformed(b),[11,8,1]);
-    assert.equal(buffer,b.mesh.vertexBuffer);
-  }finally{
-    for(const m of instances)m.destroy();
-    material.destroy();device.destroy();
   }
 });

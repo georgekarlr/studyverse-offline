@@ -1,0 +1,222 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync,statSync} from 'node:fs';
+import {
+  AppBase,AppOptions,Asset,ContainerHandler,AnimComponentSystem,AnimComponent,
+  RenderComponentSystem,RenderHandler,NullGraphicsDevice
+} from 'playcanvas';
+import {loadActors} from '../standard-study-games/crystal-arena-3d-playcanvas/src/native-actors.js';
+import {loadPairs} from '../standard-study-games/crystal-arena-3d-playcanvas/src/rendering/asset-stream.js';
+import {presentCharacter} from '../standard-study-games/crystal-arena-3d-playcanvas/src/rendering/character.js';
+import {animateCharacter,ROSTER} from '../study-session-games/boss-arena-3d-playcanvas/src/arena-characters.js';
+
+const folder=game=>new URL('../'+game+'-3d-playcanvas/',import.meta.url);
+const crystal=folder('standard-study-games/crystal-arena');
+const duel=folder('study-session-games/crystal-boss-arena');
+const boss=folder('study-session-games/boss-arena');
+
+async function arena(dir,roster,low,run){
+  const device=new NullGraphicsDevice();
+  const app=new AppBase(device.canvas);
+  app.init(Object.assign(new AppOptions(),{graphicsDevice:device,devtools:false,
+    componentSystems:[RenderComponentSystem,AnimComponentSystem],
+    resourceHandlers:[ContainerHandler,RenderHandler]}));
+  const controller=new AbortController(),reads=[];
+  const previous=globalThis.window;
+  globalThis.window={StudyVerseAssets:{
+    getMetadata(path){return {byteLength:statSync(new URL(path,dir)).size};},
+    async loadModel(app,path){
+      reads.push(path);
+      const contents=Uint8Array.from(readFileSync(new URL(path,dir))).buffer;
+      const asset=new Asset(path,'container',{url:path,filename:path,contents});
+      return new Promise((resolve,reject)=>{
+        asset.once('load',()=>resolve(asset));
+        asset.once('error',reject);app.assets.add(asset);app.assets.load(asset);
+      });
+    },
+  }};
+  let models;
+  try{
+    models=await loadActors(app,controller.signal,roster,loadPairs,low);
+    models.begin(low);
+    await run(models,reads);
+    models.finish();
+    models.dispose();models.dispose();
+    assert.equal(app.root.findComponents('anim').length,0);
+    assert.equal(app.assets.list().filter(a=>a.type==='container').length,0);
+  }finally{
+    controller.abort();models?.dispose();app.destroy();
+    if(previous===undefined)delete globalThis.window;else globalThis.window=previous;
+  }
+}
+function pose(actor){
+  const {node,render}=actor;
+  assert(node.anim instanceof AnimComponent);
+  assert.equal(render.meshInstances.length,1);
+  const bones=render.meshInstances[0].skinInstance.bones;
+  const values=bones.flatMap(b=>Array.from(b.getWorldTransform().data));
+  assert(values.length>0&&values.every(Number.isFinite));
+  return values;
+}
+function near(a,b,epsilon=1e-5){
+  assert.equal(a.length,b.length);
+  for(let i=0;i<a.length;i++)assert(Math.abs(a[i]-b[i])<=epsilon,'Unexpected pose at '+i+' ('+a[i]+' vs '+b[i]+')');
+}
+test('low power reads only the small rigs and shares geometry, material and clips across animated copies',async()=>{
+  await arena(crystal,[['hero',2,true],['golem',2,true]],true,(models,reads)=>{
+    assert.deepEqual(reads.sort(),['assets/golemLow.glb','assets/heroLow.glb']);
+    const first=models.acquire('golem',true),second=models.acquire('golem',true);
+    const a=first.render.meshInstances[0],b=second.render.meshInstances[0];
+    assert.equal(a.mesh,b.mesh);assert.equal(a.material,b.material);
+    assert.notEqual(a.skinInstance,b.skinInstance);
+    first.animation.gait(0);second.animation.gait(.25);
+    const initial=pose(first);assert.notDeepEqual(initial,pose(second));
+    first.animation.gait(.25);near(pose(second),pose(first));
+    first.animation.gait(0);near(initial,pose(first));
+  });
+});
+
+test('raising quality keeps the compact character visible until detail arrives and never reloads it',async()=>{
+  await arena(crystal,[['hero',2,true]],true,async(models,reads)=>{
+    const compact=models.acquire('hero',true);
+    models.finish();
+    const api=window.StudyVerseAssets,read=api.loadModel;
+    let pending;
+    api.loadModel=(...args)=>(pending=read(...args));
+    models.begin(false);
+    assert.equal(models.acquire('hero',false),compact);
+    models.finish();
+    await pending;
+    models.begin(false);
+    const detailed=models.acquire('hero',false);
+    assert.notEqual(detailed,compact);
+    models.finish();
+    assert.equal(compact.node.enabled,false);
+    models.begin(true);
+    assert.equal(models.acquire('hero',true),compact);
+    models.finish();
+    assert.equal(detailed.node.enabled,false);
+    models.begin(false);
+    assert.equal(models.acquire('hero',false),detailed);
+    assert.deepEqual(reads,['assets/heroLow.glb','assets/hero.glb']);
+  });
+});
+
+test('distant golems skip decorative poses but targeting and hit feedback update immediately',async()=>{
+  await arena(crystal,[['golem',2,true]],true,models=>{
+    const golem={id:1,slot:0,gait:0,reduced:false};
+    const item={mesh:'golem',x:0,y:0,z:100,sy:1,golem};
+    function draw(tick){
+      models.begin(true);
+      const actor=presentCharacter(models,item,[0,0,0],720,48,true,tick,4);
+      models.finish();
+      return pose(actor);
+    }
+    const rest=draw(1);
+    golem.gait=Math.PI/2;
+    near(draw(2),rest);
+    golem.aimed=true;
+    const step=draw(3);
+    assert.notDeepEqual(step,rest);
+    golem.aimed=false;golem.gait=0;
+    near(draw(4),rest);
+    golem.gait=Math.PI/2;golem.flash=1;
+    near(draw(5),step);
+    golem.flash=0;golem.reduced=true;
+    near(draw(6),rest);
+  });
+});
+
+test('two detail levels play the same arm and leg motion without duplicate clips',async()=>{
+  await arena(crystal,[['hero',2,true]],false,models=>{
+    const low=models.acquire('hero',true),high=models.acquire('hero',false);
+    for(const hero of [low,high]){
+      hero.animation.play('gait',.24,.9);
+      hero.animation.play('cast3',.42);
+      hero.animation.apply();
+    }
+    assert.notEqual(low.render.meshInstances[0].mesh,high.render.meshInstances[0].mesh);
+    near(pose(low),pose(high));
+  });
+});
+
+for(const [game,name] of [[crystal,'hero'],[duel,'knight']]){
+  test(name+' returns to the same pose after all five casts and reduced-motion poses',async()=>{
+    await arena(game,[[name,2,game===crystal]],true,models=>{
+      const hero={gait:.37,elapsed:.18,run:.5,dash:0,blink:0,hit:0,reduced:false};
+      function draw(){
+        models.begin(true);
+        const actor=presentCharacter(models,{mesh:name,hero},null,720,0,true,1,4);
+        models.finish();
+        return pose(actor);
+      }
+      const idle=draw();
+      for(let i=0;i<5;i++){
+        hero.cast={combo:i,progress:.45};
+        const cast=draw();
+        assert.notDeepEqual(cast,idle);
+        near(draw(),cast);
+        hero.reduced=true;assert.notDeepEqual(draw(),cast);
+        hero.reduced=false;hero.cast=null;
+        near(draw(),idle);
+      }
+    });
+  });
+}
+test('the warden plays warning, release and idle clips independently of rendering cadence',async()=>{
+  await arena(duel,[['warden',3]],true,models=>{
+    const warden={gait:0,reduced:false,warning:null,release:null,elapsed:.2};
+    function draw(){
+      models.begin(true);
+      return pose(presentCharacter(models,{mesh:'warden',warden,color:[1,1,1],glow:0},null,720,0,true,1,4));
+    }
+    const idle=draw();
+    warden.warning={left:0,duration:1};
+    const charge=draw();assert.notDeepEqual(charge,idle);
+    warden.warning=null;warden.release=0;near(charge,draw());
+    warden.release=null;near(idle,draw());
+  });
+});
+
+for(const low of [true,false])test('boss phases, spell anchors and summons at '+(low?'low':'full')+' detail',async()=>{
+  await arena(boss,ROSTER,low,(models,reads)=>{
+    assert.equal(reads.length,ROSTER.length*(low?1:2));
+    if(low)assert(reads.every(p=>p.endsWith('Low.glb')));
+    for(const [name] of ROSTER){
+      const rig=models.acquire(name,low),kind=name.slice(0,-1);
+      const actor={state:'roam',id:1,gait:.25,clock:.12,age:.5};
+      const world={t:.2,phase:Number(name.at(-1)),moving:1,bossMoving:1,awaken:name==='hero1'?1:0};
+      function draw(){
+        animateCharacter(rig,kind,actor,world,1,1);
+        return pose(rig);
+      }
+      const initial=draw();
+      for(const reducedMotion of [false,true]){
+        world.reducedMotion=reducedMotion;
+        if(kind==='hero'){
+          const socket=rig.socket.getPosition().clone();
+          world.swing={progress:.45};assert.notDeepEqual(initial,draw());
+          assert(rig.socket.getPosition().distance(socket)>.01);
+          world.swing=null;
+          for(const type of ['dash','blink']){
+            world.dashing=type==='dash';world.effects=[{kind:type,remaining:.08,duration:.22}];draw();
+          }
+          world.dashing=false;world.effects=[];
+        }else if(kind==='guardian'){
+          assert(rig.socket);
+          for(const action of ['dash_warning','dash_travel','blink_warning','blink_travel',
+            'orb_warning','orb_release','smash_warning','smash_effect']){
+            world.guardianAction={kind:action,progress:.52};draw();
+          }
+          world.guardianAction=null;world.victory=.5;world.phaseTransition=.3;draw();
+          world.victory=world.phaseTransition=0;
+        }else{
+          for(const state of ['appear','charge','roam','disperse']){actor.state=state;draw();}
+          actor.state='roam';
+        }
+      }
+      world.reducedMotion=false;
+      near(initial,draw());
+    }
+  });
+});

@@ -7,7 +7,7 @@ import {createGraphicsQuality} from './graphics-quality.js';
 export async function createGpuScene({canvas,labels,layout,assets,signal,onAvailability,camera,quality}){
  const {begin,label,golem,finish,hide,clear,pick}=createWorldLabels(labels);
  function update(view,visuals,camera,w,h){
-  begin(camera,w,h);
+  begin(camera,w,h,view.player,visuals.length+(view.holders?.length||0));
   const changing=view.phase==='transforming'||view.phase==='emerging';
   if(!changing){
    for(const c of visuals){

@@ -20,25 +20,12 @@ function frameView(p,start,n){
 export function samplePalette(asset,command,out,offset){
  const n=asset.slots*PART_FLOATS,p=asset.palette;
  function write(key,t=0){const {a,b,f}=offsets(asset,key,t);if(!f||a===b){out.set(frameView(p,a,n),offset);return;}for(let i=0;i<n;i++)out[offset+i]=mix(p[a+i],p[b+i],f);}
- function delta(key,t,weight){if(!weight)return;const {a,b,f}=offsets(asset,key,t);for(let i=0;i<n;i++)out[offset+i]+=(mix(p[a+i],p[b+i],f)-p[i])*weight;}
- if(command.hero){
-  const h=command.hero,cast=h.cast;
-  if(h.reduced){write(cast?'reducedCast'+cast.combo:'reduced');return;}
-  write('base');delta('gait',cycle(h.gait/TAU),h.run);delta('breath',cycle(h.elapsed*2.3/TAU),1);delta('dash',0,h.dash);delta('recovery',0,h.hit);if(h.blink)delta('blink',0,h.blink);
-  if(cast){const bob=out[offset+7]-p[7],clip='cast'+cast.combo;delta(clip,cast.progress,1);const {a,b,f}=offsets(asset,clip,cast.progress),first=cast.combo%2?4:7;
-   for(let slot=first;slot<first+3;slot++){const start=slot*PART_FLOATS;for(let i=0;i<PART_FLOATS;i++)out[offset+start+i]=mix(p[a+start+i],p[b+start+i],f);out[offset+start+7]+=bob;}
-  }
- }else if(command.warden){
-  const w=command.warden;
-  if(w.reduced)write(w.warning?'charge':'reduced',1);
-  else{
-   write('gait',cycle(w.gait/TAU));
-   if(w.warning)delta('charge',1-w.warning.left/w.warning.duration,1);
-   else if(w.release!==null)delta('release',w.release,1);
-   else delta('idle',cycle(w.elapsed/2.4),1);
-  }
-  if(w.flash)delta('flash',0,1);
- }else write(command.clip||'base',command.time||0);
+ const t=command.time||0;
+ write(command.clip||'base',t);
+ if(command.loop&&t>.9){
+  const w=(t-.9)/.1;
+  for(let i=0;i<n;i++)out[offset+i]=mix(out[offset+i],p[i],w);
+ }
 }
 export function createHeroPlayback(){
  let last=null,run=0,dash=0,blink=0,hit=0;

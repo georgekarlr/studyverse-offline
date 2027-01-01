@@ -29,7 +29,7 @@ export function createAssetPresentation(meshes){
   add('shadow',p.x,.008,p.z,0,.52,1,.34);add('hero',p.x,0,p.z,p.heading,1,1,1,{hero:heroPlayback.frame(view,reduced)});
   for(const crystal of visuals){
    const aimed=view.attackTarget?.id===crystal.id,g=view.crystals[crystal.slot];
-   if(crystal.owner==='world'){add('shadow',g.x,.008,g.z,0,.55,1,.48);add('golem',g.x,0,g.z,g.heading||0,scale,scale,scale,{golem:{gait:g.gait||0,reduced,flash:g.flash}});if(aimed&&!morph)add('target',g.x,0,g.z);}
+   if(crystal.owner==='world'){add('shadow',g.x,.008,g.z,0,.55,1,.48);add('golem',g.x,0,g.z,g.heading||0,scale,scale,scale,{golem:{aimed,id:g.id,slot:crystal.slot,gait:g.gait||0,reduced,flash:g.flash}});if(aimed&&!morph)add('target',g.x,0,g.z);}
    add('sessionCollectible',crystal.x,crystal.y*scale,crystal.z,crystal.angle,crystal.sx*scale,crystal.sy*scale,crystal.sz*scale,{glow:aimed?.35:0,clip:crystal.owner==='carried'&&!reduced?'float':'base',time:cycle(t,2)});
    if(!morph&&!reduced&&crystal.transition)add('transfer',crystal.x,crystal.y,crystal.z,0,1,1,1,{time:crystal.transition});
   }

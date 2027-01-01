@@ -1,9 +1,7 @@
-import {createSkin} from '../native-skin.js';
 import {Mesh} from 'playcanvas';
 import {PART_FLOATS,VERTEX_FLOATS} from './composite-format.js';
 
-// The authoring format stores one rigid part index per vertex. Keep one
-// PlayCanvas mesh per actor, independent of the number of animated parts.
+// The remaining streams are scenery, spell effects and answer cues.
 function buffers(count){
   return {positions:new Float32Array(3*count),normals:new Float32Array(3*count),
     colors:new Uint8Array(4*count)};
@@ -78,13 +76,7 @@ export function bakeScenery(device,meshes,items,floor){
   return mesh;
 }
 
-export function createActorMesh(device,asset,actor,template){
-  if(actor){
-    const skin=createSkin(device,asset,false,template);
-    return {mesh:skin.mesh,bind:skin.bind,template:skin.template,update(item){
-      skin.update(item.pose,item.color,item.glow);
-    }};
-  }
+export function createEffectMesh(device,asset){
   const mesh=new Mesh(device);
   const out=buffers(asset.vertices.length/VERTEX_FLOATS);
   const previous=asset.animated?new Float32Array(asset.slots*PART_FLOATS):null;

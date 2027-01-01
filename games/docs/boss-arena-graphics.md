@@ -19,10 +19,12 @@ Open **Menu** to pause the encounter and freeze the last arena frame. Edit the d
 
 ## Offline loading and recovery
 
-Import the complete Boss Arena folder from the current catalog. The game needs the base mesh library, interface artwork, shield model and mask, eight geometry packages and every linked animation page. Mixing files from different releases can prevent the encounter from starting. If graphics recovery fails, reopen the encounter and check that the complete game is installed.
+Import the complete Boss Arena folder from the current catalog. The game needs the complete character models, spell effects, environment, shield and interface artwork. Mixing files from different releases can prevent the encounter from starting. If graphics recovery fails, reopen the encounter and check that the complete game is installed.
 
 ## Maintaining the assets
 
-Each of the six character types uses a mesh for its current costume and a native PlayCanvas skin. Gameplay samples the authored poses and blends action layers. The GPU applies the matrices to the vertices. A small color texture carries changes to glow and paint. Each variant has either low or normal detail. The environment contains the visible scenery groups and their placements.
+Each of the six character types uses one skinned body mesh for each visible costume. The low-detail models include the shared animation clips. Additional detail models use the same joint names and add curves only for extra joints. Keep the attack and shield attachment nodes in the hero and guardian rigs. The renderer uses PlayCanvas animation layers at the encounter clock time. Visibility and distance can reduce decorative motion while attacks and warnings keep their timing.
 
-Run `node games/tools/generate-boss-arena-assets.mjs --check` from the repository root to verify the rigid library, costume meshes, animation descriptors, effects, shields and interface artwork. The packed part lists, environment and animation pages are authored inputs. Keep a copy when editing them. Running the tool without `--check` rebuilds the derived assets from those inputs. Run `npm run test:games` to verify asset integrity, graphics settings, gameplay and scene loading.
+On low power, soft contacts ground the characters without a shadow map under Automatic. Higher shadow settings enable real-time shadows. The Display menu reports how many character models have loaded and their combined file size. GPU memory and working memory can differ from that number.
+
+Run `node games/tools/generate-boss-arena-assets.mjs --check` from the repository root to verify the rigid library, effects, shields and interface artwork. The character GLBs are authored assets. The rigid asset generator leaves them intact. Run `npm run test:games` to verify model import, animation playback, graphics settings, gameplay and scene loading.

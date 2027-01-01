@@ -24,7 +24,7 @@ export function createAssetPresentation(){
   add('shadow',p.x,.008,p.z,0,.52,1,.34);add('hero',p.x,0,p.z,p.heading,1,1,1,{hero:heroPlayback.frame(view,reduced)});
   for(const crystal of visuals){
    const aimed=view.attackTarget?.id===crystal.id,g=view.crystals[crystal.slot];
-   if(crystal.owner==='world'){add('shadow',g.x,.008,g.z,0,.55,1,.48);add('golem',g.x,0,g.z,g.heading||0,1,1,1,{golem:{gait:g.gait||0,reduced,flash:g.flash}});if(aimed)add('target',g.x,0,g.z);}
+   if(crystal.owner==='world'){add('shadow',g.x,.008,g.z,0,.55,1,.48);add('golem',g.x,0,g.z,g.heading||0,1,1,1,{golem:{aimed,id:g.id,slot:crystal.slot,gait:g.gait||0,reduced,flash:g.flash}});if(aimed)add('target',g.x,0,g.z);}
    add('answerCrystal',crystal.x,crystal.y,crystal.z,crystal.angle,crystal.sx,crystal.sy,crystal.sz,{glow:aimed?.35:0});
    if(!reduced&&crystal.transition)add('transfer',crystal.x,crystal.y,crystal.z,0,1,1,1,{time:crystal.transition});
   }

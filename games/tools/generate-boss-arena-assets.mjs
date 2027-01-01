@@ -1,7 +1,7 @@
 import {buildShieldGlb,buildShieldMask} from './boss-arena-shield-authoring.mjs';
-// Offline authoring only; never imported by the game. Rebuild the base library, actor geometry, shield and UI assets.
+// Offline authoring only; never imported by the game. Rebuild the base library, shield and UI assets.
 import {readFile,writeFile} from 'node:fs/promises';
-import {consolidateMeshes,hudSvg,generatedAnimation,generatedRigidLocal} from './boss-arena-presentation-authoring.mjs';
+import {consolidateMeshes,hudSvg,generatedRigidLocal} from './boss-arena-presentation-authoring.mjs';
 const profiles={
   "helmet": [
     [
@@ -374,13 +374,11 @@ const files={
  'assets/celestial-hud.svg':hudSvg(),
  'assets/celestial-shield.glb':buildShieldGlb(),
  'assets/celestial-shield-mask.bin':buildShieldMask(),
- 'src/arena-animation-data.js':generatedAnimation(),
  'src/arena-rigid-local-data.js':generatedRigidLocal()
 };
 const {rebuildComposite}=await import('./boss-arena-composite-authoring.mjs');
 const {COMPOSITE_FILES,decodeCompositeAsset}=await import('../study-session-games/boss-arena-3d-playcanvas/src/arena-composite-format.js');
-// Environment placements and actor clips are authored inputs, kept with
-// the game. Rebuild their dependent meshes without a second game project.
+// The character GLBs are the authored sources. Only scenery and effects use the rigid library.
 for(const [kind,name] of Object.entries(COMPOSITE_FILES)){
  const path='assets/'+name;
  const source=await readFile(new URL(path,folder));

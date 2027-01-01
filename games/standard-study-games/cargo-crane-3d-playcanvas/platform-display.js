@@ -29,7 +29,7 @@ export function createDisplayClock(app){
   },stop,dispose(){stop();clock.dispose();}};
 }
 
-export async function openStage(canvas,signal,availability,{zUp=false,createAudio}={}){
+export async function openStage(canvas,signal,availability,{zUp=false,createAudio,systems=[],handlers=[]}={}){
   const low=getPerformanceProfile().tier==='low';
   const device=await createGraphicsDevice(canvas,{
     deviceTypes:low?[DEVICETYPE_WEBGL2]:[DEVICETYPE_WEBGPU,DEVICETYPE_WEBGL2],
@@ -64,7 +64,7 @@ export async function openStage(canvas,signal,availability,{zUp=false,createAudi
   }
   try{
     app=new AppBase(canvas);
-    initScene(app,device,{systems:[LightComponentSystem],soundManager:createAudio?.()});
+    initScene(app,device,{systems:[LightComponentSystem,...systems],handlers,soundManager:createAudio?.()});
     const camera=new Entity('Scene camera',app);
     camera.addComponent('camera',{reverseZ:device.deviceType===DEVICETYPE_WEBGPU,clearColor:new Color(.06,.095,.15),fov:60,nearClip:.1,farClip:zUp?14000:512});
     // The Z-up scene and HTML labels share a world-to-clip matrix.

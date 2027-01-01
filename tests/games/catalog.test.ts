@@ -5,7 +5,7 @@ import test from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {buildLocalPlayCanvasBundle} from '../../scripts/build-renderer-packages.mjs';
 import {compileMultiFileRuntime} from '../../src/engine/multiFileBundler';
-import {getUniversalAssetFormatSpec} from '../../src/engine/runtime/assets/assetFormatRegistry';
+import {getUniversalAssetFormatSpec,validateUniversalAssetBytes} from '../../src/engine/runtime/assets/assetFormatRegistry';
 import {buildGuestAssetRuntimeScript} from '../../src/engine/runtime/assets/guestAssetRuntime';
 import {LOCAL_PLAYCANVAS_PATH, loadRequiredPackageBundles} from '../../src/engine/runtime/localPackageBundles';
 import {parseSessionRequirements} from '../../src/engine/runtime/sessionCompatibility';
@@ -34,7 +34,10 @@ function readProject(folder:string) {
     const info=statSync(join(dir,path));
     if (!info.isFile() || path==='studyverse.game.json' || path.startsWith('.')) continue;
     if (/\.(js|css|json)$/i.test(path)) files.push({path,content:read(path)});
-    else assetManifest.push({path,byteLength:info.size,mimeType:getUniversalAssetFormatSpec(path).mimeType});
+    else {
+      if(path.endsWith('.glb')) validateUniversalAssetBytes(path,readFileSync(join(dir,path)),{strictSessionGlb:true});
+      assetManifest.push({path,byteLength:info.size,mimeType:getUniversalAssetFormatSpec(path).mimeType});
+    }
   }
   return {framework:'vanilla' as const,entryFile,files,sourceCode:read(entryFile),assetManifest};
 }
@@ -66,7 +69,7 @@ test('Compile and run the combined catalog with the platform PlayCanvas package'
     assert.ok(!pc.includes('Application'));
     if (catalog.includes(folder)) {
       const course=folder.includes('/breakwater-rush-');
-      assert.equal(pc.includes('AnimComponentSystem'),course);
+      assert.equal(pc.includes('AnimComponentSystem'),course||folder.includes('arena-3d-'));
       assert.equal(pc.includes('LightComponentSystem'),!course);
       assert.equal(pc.includes('SoundManager'),course || folder.includes('/crystal-'));
     }

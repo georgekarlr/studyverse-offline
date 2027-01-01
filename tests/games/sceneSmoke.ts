@@ -183,7 +183,13 @@ export async function checkScene(root:string,folder:string,compiled:CompiledMult
           assert.equal(shadow.depthWrite,false);
         }
       }else if(game.includes('arena')){
-        assert.ok(models.some(m=>m.skinInstance?.boneTexture),'The scene must use native GPU skinning');
+        const actors=app.root.findComponents('anim');
+        assert.ok(actors.length>=2,'Expected the player and at least one opponent');
+        const bodies=renders.filter(c=>c.meshInstances[0]?.skinInstance);
+        assert.equal(bodies.length,actors.length);
+        assert.ok(bodies.every(c=>c.meshInstances.length===1&&c.meshInstances[0].skinInstance?.boneTexture));
+        assert.ok(actors.every((a:any)=>a.baseLayer?.playing&&a.layers.length>0));
+        if(game==='boss-arena'&&mobile)assert.ok(bodies.every(c=>c.entity.name.endsWith('Low')));
         if(game==='crystal-arena'&&mobile)assert.ok(renders.some(c=>c.entity.name==='heroLow'));
       }
       suspend(true);

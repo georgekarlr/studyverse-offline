@@ -1,4 +1,6 @@
-import {SoundManager} from 'playcanvas';
+import {loadActors} from '../native-actors.js';
+import {loadPairs} from './asset-stream.js';
+import {SoundManager,AnimComponentSystem,RenderHandler} from 'playcanvas';
 import {reportGraphicsDiagnostic} from 'studyverse/sdk';
 import {openStage} from '../platform-display.js';
 import {createPoseWork} from './pose-work.js';
@@ -14,7 +16,7 @@ export async function createArenaBackend({canvas,layout,assets,signal,camera,qua
     poses?.reset();
     availability(ok,message,recovering);
   }
-  const stage=await openStage(canvas,signal,status,{createAudio:()=>new SoundManager()});
+  const stage=await openStage(canvas,signal,status,{createAudio:()=>new SoundManager(),systems:[AnimComponentSystem],handlers:[RenderHandler]});
   quality.connect(stage.clock.getStats);
   const presentation=createAssetPresentation(assets.meshes);
   function dispose(){
@@ -26,7 +28,9 @@ export async function createArenaBackend({canvas,layout,assets,signal,camera,qua
     if(signal.aborted)throw Error('Cancelled');
     crystals=createCrystalPresentation(assets.meshes);
     poses=createPoseWork(assets.meshes);
-    temple=createTempleScene(stage.app,assets,layout,stage.size.lowPower||quality.config().shadow===0);
+    const low=stage.size.lowPower||quality.config().shadow===0;
+    const actors=await loadActors(stage.app,signal,[['hero',2.3,true],['golem',2,true]],loadPairs,low);
+    temple=createTempleScene(stage.app,assets,actors,layout,low);
     signal.addEventListener('abort',dispose,{once:true});
   }catch(error){dispose();throw error;}
   function draw(view){

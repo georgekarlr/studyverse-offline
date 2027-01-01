@@ -1,4 +1,6 @@
-import {AppBase,LightComponentSystem,SoundManager,createGraphicsDevice,DEVICETYPE_WEBGPU,DEVICETYPE_WEBGL2} from 'playcanvas';
+import {loadActors} from '../native-actors.js';
+import {loadPairs} from './asset-stream.js';
+import {AppBase,AnimComponentSystem,RenderHandler,LightComponentSystem,SoundManager,createGraphicsDevice,DEVICETYPE_WEBGPU,DEVICETYPE_WEBGL2} from 'playcanvas';
 import {initScene} from '../surface.js';
 import {getPerformanceProfile,attachContextLossHandler} from 'studyverse/sdk';
 import {ArenaStartupError,fail} from '../arena-errors.js';
@@ -72,11 +74,12 @@ export async function createPlayCanvasScene({assets,canvas,layout,signal,onAvail
     if(signal.aborted)fail('cancelled');
     canvas.append(element);
     app=new AppBase(element);
-    initScene(app,device,{systems:[LightComponentSystem],soundManager:new SoundManager()});
+    initScene(app,device,{systems:[LightComponentSystem,AnimComponentSystem],handlers:[RenderHandler],soundManager:new SoundManager()});
     camera=createArenaCamera(app);
     display=createDisplay(app,camera.component);
     poses=createPoseScheduler(assets.meshes);
-    temple=createTempleScene(app,assets,layout);
+    const actors=await loadActors(app,signal,[['knight',2.6],['warden',3]],loadPairs,false);
+    temple=createTempleScene(app,assets,actors,layout);
     recovery=attachContextLossHandler(app,{onLost:lost,onRestored:restored});
     app.start();
     signal.addEventListener('abort',dispose,{once:true});

@@ -82,7 +82,7 @@ test('session import folder contains only supported runtime source and registere
  assert.equal(manifest.game_type,'study_session');assert.equal(manifest.framework,'vanilla');assert.equal(manifest.entry_file,'src/main.js');
  assert(readFileSync(new URL(manifest.entry_file,root),'utf8').includes('export function renderSession('));
  function check(dir,allowed){for(const entry of readdirSync(dir,{withFileTypes:true})){const child=new URL(entry.name+(entry.isDirectory()?'/':''),dir);if(entry.isDirectory())check(child,allowed);else assert(allowed.test(entry.name),'Unsupported import extension: '+entry.name);}}
- check(new URL('src/',root),/\.(js|css|json)$/i);check(new URL('assets/',root),/\.(bin|svg)$/i);
+ check(new URL('src/',root),/\.(js|css|json)$/i);check(new URL('assets/',root),/\.(bin|svg|glb)$/i);
 });
 
 

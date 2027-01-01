@@ -13,7 +13,7 @@ export function createPoseScheduler(meshes){
   const item={pose,command,mesh,epoch,clip:null,time:null,ready:false};
   function sample(){
    const c=item.command;
-   if(item.ready&&!c.hero&&!c.warden&&item.clip===c.clip&&item.time===c.time)return;
+   if(item.ready&&item.clip===c.clip&&item.time===c.time)return;
    samplePalette(mesh,c,pose,0);
    item.ready=true;item.clip=c.clip;item.time=c.time;item.frame=epoch;
   }
@@ -26,6 +26,7 @@ export function createPoseScheduler(meshes){
   epoch++;
   const interval=getPerformanceProfile().farAnimationInterval;
   for(const c of commands){
+   if(c.hero||c.warden||c.mesh==='shadow')continue;
    const mesh=meshes[c.mesh];
    c.pose=null;
    if(!mesh.animated)continue;

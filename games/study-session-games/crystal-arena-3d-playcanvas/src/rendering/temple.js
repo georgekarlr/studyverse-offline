@@ -1,7 +1,10 @@
+import {getPerformanceProfile} from 'studyverse/sdk';
+import {createContacts} from '../contacts.js';
+import {presentCharacter} from './character.js';
 import {createInstances} from '../native-instances.js';
 import {Entity,MeshInstance,StandardMaterial,Texture} from 'playcanvas';
 import {createTemple} from './asset-scene.js';
-import {bakeScenery,createActorMesh} from './mesh-stream.js';
+import {bakeScenery,createEffectMesh} from './mesh-stream.js';
 
 function stone(device,grain){
   // Let hardware mipmaps filter the grout instead of drawing subpixel lines.
@@ -36,18 +39,18 @@ function place(app,name,mesh,material,casts,receives){
   return node;
 }
 
-export function createTempleScene(app,assets,layout,initialLow=false){
+export function createTempleScene(app,assets,actors,layout,initialLow=false){
   const device=app.graphicsDevice,{meshes}=assets;
   const texture=stone(device,assets.material);
   const floor=surface(texture),solid=surface(null),cue=surface(null,false);
-  let slab,inlays,coarse=false;
-  const copies=new Map();
+  let slab,inlays,coarse=false,tick=0;
+  const copies=new Map(),shadows=createContacts(app);
   function addCopy(name,item){
     // Glow marks the targeted answer. It uses a separate material group.
     const key=name+'/'+item.glow;
     let batch=copies.get(key);
     if(!batch){
-      const asset=meshes[name],stream=createActorMesh(device,asset,false);
+      const asset=meshes[name],stream=createEffectMesh(device,asset);
       stream.update(item);
       const node=place(app,name,stream.mesh,asset.shadow?solid:cue,asset.shadow,asset.shadow);
       batch=createInstances(device,node.render.meshInstances[0]);
@@ -69,6 +72,8 @@ export function createTempleScene(app,assets,layout,initialLow=false){
   const pools=new Map();
   function submit(commands,contacts,frame,height,lod,low){
     if(coarse!==low)rebuild(layout,low);
+    const interval=getPerformanceProfile().farAnimationInterval;
+    tick++;actors.begin(low);
     for(const pool of pools.values())pool.used=0;
     for(const item of commands){
       let name=item.mesh;
@@ -80,26 +85,29 @@ export function createTempleScene(app,assets,layout,initialLow=false){
         const pixels=.866*height*radius/Math.max(.01,Math.hypot(eye[0]-item.x,eye[1]-item.y,eye[2]-item.z));
         if(low||pixels<lod)name=lite;
       }
-      if(name==='shadow'&&!contacts)continue;
-      if(item.mesh==='shadow'||item.mesh==='answerCrystal'||item.mesh==='aim'||
+      if(name==='shadow'){
+        if(contacts)shadows.add(item.x,item.y,item.z,item.sx*1.23,item.sz*1.23);
+        continue;
+      }
+      if(item.mesh==='answerCrystal'||item.mesh==='aim'||
         (item.mesh==='sessionCollectible'&&item.clip==='base')){
         addCopy(name,item);continue;
       }
-      // Gait changes only matrices. Flash changes paint, so give the two
-      // costumes distinct shared meshes and each actor its own skin.
-      const key=item.golem?.flash?name+'/flash':name;
-      let pool=pools.get(key);
-      if(!pool){pool={slots:[],used:0};pools.set(key,pool);}
-      let slot=pool.slots[pool.used++];
-      if(!slot){
-        const asset=meshes[name],stream=createActorMesh(device,asset,!!(item.hero||item.golem||item.warden),pool.template);
-        stream.update(item);
-        if(item.golem)pool.template=stream.template;
-        const lit=asset.shadow;
-        const node=place(app,name,stream.mesh,lit?solid:cue,lit,lit);
-        stream.bind?.(node.render.meshInstances[0]);
-        slot={node,stream};pool.slots.push(slot);
-      }else slot.stream.update(item);
+      let slot;
+      if(item.hero||item.golem||item.warden){
+        slot=presentCharacter(actors,item,frame?.eye,height,lod,low,tick,interval);
+      }else{
+        let pool=pools.get(name);
+        if(!pool){pool={slots:[],used:0};pools.set(name,pool);}
+        slot=pool.slots[pool.used++];
+        if(!slot){
+          const asset=meshes[name],stream=createEffectMesh(device,asset);
+          stream.update(item);
+          const lit=asset.shadow;
+          const node=place(app,name,stream.mesh,lit?solid:cue,lit,lit);
+          slot={node,stream};pool.slots.push(slot);
+        }else slot.stream.update(item);
+      }
       const node=slot.node;
       // Avoid dirtying PlayCanvas transforms for stationary holders, cues and scenery.
       if(slot.x!==item.x||slot.y!==item.y||slot.z!==item.z){
@@ -116,6 +124,7 @@ export function createTempleScene(app,assets,layout,initialLow=false){
       }
       if(!node.enabled)node.enabled=true;
     }
+    actors.finish();shadows.flush();
     for(const batch of copies.values())batch.flush();
     for(const {slots,used} of pools.values()){
       for(let i=used;i<slots.length;i++)slots[i].node.enabled=false;
@@ -123,7 +132,7 @@ export function createTempleScene(app,assets,layout,initialLow=false){
   }
   function dispose(){
     for(const batch of copies.values())batch.dispose();
-    copies.clear();pools.clear();
+    actors.dispose();shadows.dispose();copies.clear();pools.clear();
     floor.destroy();solid.destroy();cue.destroy();texture.destroy();
   }
   return {submit,rebuild,dispose};

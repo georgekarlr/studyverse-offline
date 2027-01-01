@@ -17,5 +17,5 @@ test('packaged PlayCanvas objects support every question size',()=>{
   for(const page of pkg.pages) pages[page.path]=Uint8Array.from(readFileSync(new URL(page.path,root)));
  }
  const result=verifyCrystalAssets({objects:OBJECTS,packages:PACKAGES,pages,decodeObject,samplePalette,sampleTransfer,createArenaLayout,towerPosition,createTemple,createAssetPresentation,createCrystalPresentation,interpolateView});
- assert.equal(result.logicalPackages,30);assert.equal(result.variants,66);assert.equal(result.cases,198);assert.equal(result.maxGolems,100);
+ assert.equal(result.logicalPackages,27);assert.equal(result.variants,61);assert.equal(result.cases,198);assert.equal(result.maxGolems,100);
 });

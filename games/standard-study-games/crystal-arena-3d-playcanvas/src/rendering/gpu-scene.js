@@ -7,7 +7,7 @@ import {createGraphicsQuality} from './graphics-quality.js';
 export async function createGpuScene({canvas,labels,layout,assets,signal,onAvailability,camera,quality}){
  const {begin,label,golem,finish,hide,clear}=createWorldLabels(labels);
  function update(view,visuals,camera,w,h){
-  begin(camera,w,h);
+  begin(camera,w,h,view.player,visuals.length);
   for(const c of visuals){
    if(c.owner==='core')continue;
    const aimed=view.attackTarget?.id===c.id,ground=view.crystals[c.slot];

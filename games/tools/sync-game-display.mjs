@@ -19,8 +19,10 @@ async function sync(name,folders){
 
 await sync('model-library.js',[...driving,boss]);
 await sync('gpu-view.js',driving);
-await sync('native-instances.js',[...driving,...crystals,duel]);
-await sync('native-skin.js',[...crystals,duel,boss]);
+await sync('native-instances.js',[...driving,...crystals,duel,boss]);
+await sync('contacts.js',[...crystals,duel,boss]);
+await sync('native-actors.js',[...crystals,duel,boss]);
+await sync('rendering/character.js',[...crystals,duel]);
 await sync('startup-errors.js',driving);
 await sync('graphics-quality.js',driving);
 await sync('playcanvas-materials.js',driving);
