@@ -133,7 +133,7 @@ export function createSkillBar(){
    b.classList.toggle('active',active);b.classList.toggle('ready',!disabled);b.classList.toggle('cooling',cooling);b.classList.toggle('locked',locked);b.classList.toggle('protected',protectedNow);
    const number=active?String(activeSeconds):cooling?String(cooldownSeconds):locked?energy+'%':'';
    const labelText=active?'Active':cooling?'':locked?'Energy':'';
-   setText(timer,number);timer.hidden=!number;setText(stateLabel,labelText);stateLabel.hidden=!labelText;b.classList.toggle('energy-display',locked&&!cooling&&!active);
+   setText(timer,number);if(timer.hidden===!!number)timer.hidden=!number;setText(stateLabel,labelText);if(stateLabel.hidden===!!labelText)stateLabel.hidden=!labelText;b.classList.toggle('energy-display',locked&&!cooling&&!active);
    const status=[active?'Active '+activeSeconds+' seconds':'',cooling?'Cooldown '+cooldownSeconds+' seconds':'',locked?'Study energy '+energy+' percent':'',!cooling&&!locked?'Ready':''].filter(Boolean).join('. ');
    const label=s.name+'. '+s.description+' '+status;
    if(b.getAttribute('aria-label')!==label){b.setAttribute('aria-label',label);b.title=label;}

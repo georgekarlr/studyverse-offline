@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync,statSync} from 'node:fs';
 import {
   AppBase,AppOptions,Asset,ContainerHandler,AnimComponentSystem,AnimComponent,
-  RenderComponentSystem,RenderHandler,NullGraphicsDevice,Vec3,Mat4
+  RenderComponentSystem,RenderHandler,NullGraphicsDevice,Vec3,Mat4,Frustum
 } from 'playcanvas';
 import {createCrowd} from '../standard-study-games/crystal-arena-3d-playcanvas/src/rendering/crowd.js';
 import {loadActors} from '../standard-study-games/crystal-arena-3d-playcanvas/src/native-actors.js';
@@ -97,32 +97,38 @@ test('compact crowds reuse lit walking poses and keep individual rigs for intera
     const camera={entity:{getPosition:()=>eye},viewMatrix,fov:60,nearClip:.1,farClip:512};
     const view={player:{x:0,z:8},crystals:Array(20)};
     const size={width:360,height:640,lowPower:true};
+    const frustum=new Frustum();
+    function submit(commands,viewport=size,warm=false){
+      const projection=new Mat4().setPerspective(camera.fov,viewport.width/viewport.height,camera.nearClip,camera.farClip);
+      frustum.setFromMat4(new Mat4().mul2(projection,viewMatrix));
+      crowd.submit(commands,view,camera,viewport,warm,frustum);
+    }
     const golem=(x,z,extra={})=>({x,y:0,z,sx:1,sy:1,sz:1,angle:0,golem:{gait:0,...extra}});
     const keep=[golem(0,7),golem(-2,0,{aimed:true}),golem(2,0,{flash:true}),{hero:{}}];
     // A projected 66px golem is still full detail on a medium phone.
     const medium={width:480,height:900,lowPower:false};
     const nearer=golem(0,0),mixed=[nearer,golem(0,-12)];
-    crowd.submit(mixed,view,camera,medium,false);
+    submit(mixed,medium);
     assert.deepEqual(mixed,[nearer]);
     assert.equal(poses[0].instancingCount,1);
-    crowd.submit([nearer],view,camera,{...medium,lowPower:true},false);
+    submit([nearer],{...medium,lowPower:true});
     assert.equal(poses[0].instancingCount,1);
     const staged=[golem(0,0),golem(1,0)];
-    crowd.submit(staged,view,camera,size,true);
+    submit(staged,size,true);
     assert.equal(staged.length,1);
     assert.ok(poses[0].visible);
     const commands=[golem(0,0),...keep,golem(1,0),golem(100,0)];
-    crowd.submit(commands,view,camera,size,false);
+    submit(commands);
     assert.deepEqual(commands,keep);
     assert.equal(poses.filter(p=>p.visible).length,1);
     assert.equal(poses[0].instancingCount,2);
-    crowd.submit([golem(1,0,{gait:Math.PI/2})],view,camera,size,false);
+    submit([golem(1,0,{gait:Math.PI/2})]);
     assert.equal(poses[0].visible,false);
     assert.equal(poses[4].instancingCount,1);
     const first=[],next=[];
     poses[0].mesh.getPositions(first);poses[4].mesh.getPositions(next);
     assert.notDeepEqual(first,next);
-    crowd.submit([],view,camera,size,false);
+    submit([]);
     assert.ok(poses.every(p=>!p.visible));
     crowd.dispose();
     assert.ok(!app.root.findByName('Distant golems'));

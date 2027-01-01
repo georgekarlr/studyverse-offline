@@ -48,11 +48,17 @@ export const NATIVE_PERFORMANCE_SOURCE = String.raw`
       until=retry=0;
       if (!showGpuTimings) release();
     }
+    // PlayCanvas runs framerender after timing update and before timing render.
+    // Read the native timestamps even when the overlay is closed. A game can
+    // request its first draw inside framerender, after the SDK's pre-hook.
+    function scenePreparation(){
+      const stats=app.stats, frame=stats?.frame;
+      if (!Number.isFinite(frame?.updateStart) || !Number.isFinite(frame.renderStart)) return null;
+      return Math.max(0,frame.renderStart-frame.updateStart-(stats.cpuUpdateTime || 0));
+    }
     function prepared(){
-      // framerender listeners finish immediately before prerender. This
-      // includes project listeners outside createLoop, excludes app.render.
-      if (binding.ticked && binding.renderTime!=null && !pageHidden && !app.xr?.active)
-        prep=Math.max(0,performance.now()-binding.renderTime);
+      if (binding.ticked && !pageHidden && !app.xr?.active)
+        prep=scenePreparation() ?? (binding.renderTime==null ? null : Math.max(0,performance.now()-binding.renderTime));
     }
     function expire(now){
       // A skipped draw only needs a timestamp during an active GPU probe.
@@ -74,7 +80,7 @@ export const NATIVE_PERFORMANCE_SOURCE = String.raw`
         gpu=now-lastGpu>400 ? ms : gpu*.8+ms*.2;
         lastGpu=now;
       }
-      const spent=(app.stats?.cpuUpdateTime||0)+(prep||0)+(app.stats?.cpuRenderTime||0);
+      const spent=(app.stats?.cpuUpdateTime||0)+(scenePreparation() ?? prep ?? 0)+(app.stats?.cpuRenderTime||0);
       cpu=cpu ? cpu*.8+spent*.2 : spent;
     }
     function lost(){

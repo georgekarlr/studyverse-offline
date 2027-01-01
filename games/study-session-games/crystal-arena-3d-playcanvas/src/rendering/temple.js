@@ -2,7 +2,7 @@ import {getPerformanceProfile} from 'studyverse/sdk';
 import {createContacts} from '../contacts.js';
 import {presentCharacter} from './character.js';
 import {createInstances} from '../native-instances.js';
-import {Entity,MeshInstance,StandardMaterial,Texture} from 'playcanvas';
+import {BoundingBox,Entity,MeshInstance,StandardMaterial,Texture} from 'playcanvas';
 import {createTemple} from './asset-scene.js';
 import {bakeScenery,createEffectMesh} from './mesh-stream.js';
 
@@ -57,6 +57,11 @@ export function stageEffects(commands,meshes,reduced,projectiles=2){
   // before the first frame so later volleys need no new GPU buffers.
   add('fireball'+quiet,projectiles);
   add('aim',15);
+  if(meshes.sessionHolder){
+    for(const clip of ['base','filled']){
+      if(!commands.some(c=>c.mesh==='sessionHolder'&&c.clip===clip))add('sessionHolder',1,clip);
+    }
+  }
   if(!reduced||quiet){add('dashEffect'+quiet);add('blinkEffect'+quiet,2);}
   if(!reduced){add('dashTrail');add('transfer');add('sessionCollectible',1,'float');}
   if(meshes.sessionCollectible)add('sessionCollectible',1,'base',.35);
@@ -68,19 +73,29 @@ export function createTempleScene(app,assets,actors,layout,initialLow=false){
   const texture=stone(device,assets.material);
   const floor=surface(texture),solid=surface(null),cue=surface(null,false);
   let slab,inlays,coarse=false,tick=0;
-  const copies=new Map(),shadows=createContacts(app);
-  function addCopy(name,item){
-    // Glow marks the targeted answer. It uses a separate material group.
-    const key=name+'/'+item.glow;
-    let batch=copies.get(key);
+  const batches=new Map(),shadows=createContacts(app);
+  const bounds=meshes.sessionHolder?new BoundingBox():null;
+  function addCopy(name,item,frustum){
+    // Each holder clip has one fixed pose. Other copies vary only by glow.
+    const holder=name==='sessionHolder',key=name+'/'+(holder?item.clip:item.glow);
+    let batch=batches.get(key);
     if(!batch){
       const asset=meshes[name],stream=createEffectMesh(device,asset);
       stream.update(item);
       const node=place(app,name,stream.mesh,asset.shadow?solid:cue,asset.shadow,asset.shadow);
-      batch=createInstances(device,node.render.meshInstances[0]);
-      copies.set(key,batch);
+      // Either pose can fill the whole arena after a question change.
+      const copies=createInstances(device,node.render.meshInstances[0],holder?100:8);
+      batch={copies,box:stream.mesh.aabb};
+      batches.set(key,batch);
     }
-    batch.addY(item.x,item.y,item.z,item.sx,item.sy,item.sz,item.angle);
+    if(holder&&frustum){
+      // Holders stay upright and scale uniformly during a transition.
+      bounds.center.copy(batch.box.center).mulScalar(item.sx);
+      bounds.center.x+=item.x;bounds.center.y+=item.y;bounds.center.z+=item.z;
+      bounds.halfExtents.copy(batch.box.halfExtents).mulScalar(item.sx);
+      if(!frustum.containsAabb(bounds))return;
+    }
+    batch.copies.addY(item.x,item.y,item.z,item.sx,item.sy,item.sz,item.angle);
   }
   function rebuild(next,low=coarse){
     // New questions often reuse the same room and starting position.
@@ -97,7 +112,7 @@ export function createTempleScene(app,assets,actors,layout,initialLow=false){
   // Grow each pool only to its peak simultaneous count. Hidden slots retain
   // their buffers between volleys. Pose identity stays with the gameplay actor.
   const pools=new Map();
-  function submit(commands,contacts,frame,height,lod,low){
+  function submit(commands,contacts,frame,height,lod,low,frustum){
     if(coarse!==low)rebuild(layout,low);
     const interval=getPerformanceProfile().farAnimationInterval;
     tick++;actors.begin(low);
@@ -116,9 +131,9 @@ export function createTempleScene(app,assets,actors,layout,initialLow=false){
         if(contacts)shadows.add(item.x,item.y,item.z,item.sx*1.23,item.sz*1.23);
         continue;
       }
-      if(item.mesh==='answerCrystal'||item.mesh==='aim'||
+      if(item.mesh==='answerCrystal'||item.mesh==='aim'||item.mesh==='sessionHolder'||
         (item.mesh==='sessionCollectible'&&item.clip==='base')){
-        addCopy(name,item);continue;
+        addCopy(name,item,frustum);continue;
       }
       let slot;
       if(item.hero||item.golem||item.warden){
@@ -136,7 +151,7 @@ export function createTempleScene(app,assets,actors,layout,initialLow=false){
         }else slot.stream.update(item);
       }
       const node=slot.node;
-      // Avoid dirtying PlayCanvas transforms for stationary holders, cues and scenery.
+      // Avoid dirtying PlayCanvas transforms for stationary cues and scenery.
       if(slot.x!==item.x||slot.y!==item.y||slot.z!==item.z){
         node.setLocalPosition(item.x,item.y,item.z);
         slot.x=item.x;slot.y=item.y;slot.z=item.z;
@@ -154,14 +169,14 @@ export function createTempleScene(app,assets,actors,layout,initialLow=false){
       if(slot.instance)slot.instance.visible=true;
     }
     actors.finish();shadows.flush();
-    for(const batch of copies.values())batch.flush();
+    for(const batch of batches.values())batch.copies.flush();
     for(const {slots,used,previous} of pools.values()){
       for(let i=used;i<previous;i++)slots[i].instance.visible=false;
     }
   }
   function dispose(){
-    for(const batch of copies.values())batch.dispose();
-    actors.dispose();shadows.dispose();copies.clear();pools.clear();
+    for(const batch of batches.values())batch.copies.dispose();
+    actors.dispose();shadows.dispose();batches.clear();pools.clear();
     floor.destroy();solid.destroy();cue.destroy();texture.destroy();
   }
   return {submit,rebuild,dispose};

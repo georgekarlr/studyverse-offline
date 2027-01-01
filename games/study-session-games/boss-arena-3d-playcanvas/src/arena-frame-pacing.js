@@ -1,12 +1,19 @@
-// One active draw per available browser presentation callback, as in
-// Crystal Arena. No independent FPS deadline or display divisor.
+// Animate at the display cadence. A static panel needs just one settled
+// view and another only if the surface changes or graphics recover.
 export function createFramePacing(){
- let lastIdle=-Infinity,liveBefore=false,last=null,mean=1/60;
- return {reset(){lastIdle=-Infinity;liveBefore=false;last=null;mean=1/60;},targetSeconds:()=>mean,shouldRender(now,{active,cameraOpen,victory}){
-  if(!Number.isFinite(now))return false;
-  const live=Boolean(active||cameraOpen||victory);
-  if(live){if(liveBefore&&last!==null){const dt=(now-last)/1000;if(dt>=.004&&dt<=.018)mean=mean*.9+dt*.1;}else mean=1/60;liveBefore=true;last=now;return true;}
-  if(liveBefore){lastIdle=-Infinity;liveBefore=false;last=null;}
-  if(now-lastIdle<125)return false;lastIdle=now;return true;
- }};
+ let dirty=true,revision,width,height;
+ return {
+  reset(){dirty=true;},
+  shouldRender(now,{active,cameraOpen,victory,revision:next,rect}){
+   if(!Number.isFinite(now))return false;
+   const resized=width!==rect?.width||height!==rect?.height;
+   width=rect?.width;height=rect?.height;
+   if(active||cameraOpen||victory){dirty=true;return true;}
+   // PlayCanvas reads the CSS rectangle before ResizeObserver queues the
+   // backing resize. Keep the parked image until the next stable tick.
+   if(resized){dirty=true;return false;}
+   if(!dirty&&revision===next)return false;
+   dirty=false;revision=next;return true;
+  }
+ };
 }

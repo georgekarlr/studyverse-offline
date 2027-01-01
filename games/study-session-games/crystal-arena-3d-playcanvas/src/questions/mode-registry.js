@@ -12,7 +12,7 @@ export function createQuestionMode(item){
  else throw Error('Unsupported study question.');
  if(!choices.length||choices.length>100||!holders.length||holders.length>100||new Set(choices.map(x=>x.id)).size!==choices.length||new Set(holders.map(x=>x.id)).size!==holders.length||type==='matching'&&holders.length<choices.length)throw Error('Unsupported question size.');
  const needed=type==='multiple_select'||type==='multiple_choice'?1:choices.length;
- function ready(crystals){return crystals.selected().length>=needed;}
+ function ready(crystals){return crystals.placedCount>=needed;}
  function serialize(crystals){if(!ready(crystals)||modal)return null;const selected=crystals.selected();
   if(type==='multiple_choice')return {kind:'single_choice',choiceId:selected[0].id};
   if(type==='multiple_select')return {kind:'multiple_select',choiceIds:selected.map(x=>x.id)};

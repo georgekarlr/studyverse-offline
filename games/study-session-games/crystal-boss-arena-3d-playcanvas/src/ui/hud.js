@@ -78,7 +78,7 @@ export function createHud(){
       :warn?'Volley · Sidestep the arrows':source.charging?source.name+' tower · Keep moving'
       :!view.inRange?'Move closer to strike':view.guard>0?'Guard active'
       :stats.eligible?'Break the crown':stats.guardian<=1?'Keep striking to study':'';
-    text(cue,message);cue.hidden=!message;
+    text(cue,message);if(cue.hidden===!!message)cue.hidden=!message;
     const danger=String(!!warn||source.charging);
     if(cue.dataset.danger!==danger)cue.dataset.danger=danger;
     if(finisher.hidden===stats.perfect)finisher.hidden=!stats.perfect;

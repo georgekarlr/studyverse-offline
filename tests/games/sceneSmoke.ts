@@ -86,7 +86,7 @@ async function openScene(game:string,mod:Module,canvas:ReturnType<typeof canvasS
   if (game==='crystal-arena') {
     const options=[{id:'x',text:'one'},{id:'y',text:'two'}];
     const question=mod('main').renderGame ? {options} : mod('questions/mode-registry').createQuestionMode({
-      item_type:'multiple_choice',content:{question:'Test',options},
+      item_type:'multiple_select',content:{question:'Test',options},
     });
     const state=mod('arena-state').createArenaState(question);
     const assets=await mod('rendering/asset-loader').loadArenaAssets(signal);
@@ -104,6 +104,22 @@ async function openScene(game:string,mod:Module,canvas:ReturnType<typeof canvasS
     assert.equal(golems.filter(c=>c.entity.name==='golemLow').length,count);
     assert.equal(golems.filter(c=>c.entity.name==='golem').length,mobile?0:count);
     assert.equal(golems.filter(c=>c.layers.length).length,count);
+    if(state.replace){
+      const holders=():RenderComponent[]=>scene.app.root.findComponents('render')
+        .filter((c:RenderComponent)=>c.entity.name==='sessionHolder');
+      const batches=holders().map(c=>c.meshInstances[0]);
+      assert.equal(batches.length,2,'both holder poses must be ready before play');
+      assert.ok(batches.every(m=>(m.material as StandardMaterial).useLighting));
+      const counts=()=>batches.map(m=>m.instancingCount).sort();
+      assert.deepEqual(counts(),[0,2]);
+      assert.ok(state.crystals.restore([{id:options[0].id,holderId:state.layout.holders[0].id}]));
+      scene.draw(state.view());
+      assert.deepEqual(counts(),[1,1]);
+      assert.equal(holders().length,2);
+      state.crystals.resetDeposits();
+      scene.draw(state.view());
+      assert.deepEqual(counts(),[0,2]);
+    }
     return {app:scene.app,availability,clock:scene.clock,draw(){state.step(1/60);scene.draw(state.view());},
       dispose(){scene.dispose();assets.dispose();}};
   }

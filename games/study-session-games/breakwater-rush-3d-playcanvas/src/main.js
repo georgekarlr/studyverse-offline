@@ -178,8 +178,14 @@ export function renderSession(ctx) {
     play('clear');
     go('question');
   }
+  function setHidden(node, value) {
+    if (node.hidden !== value) node.hidden = value;
+  }
+  function setText(node, value) {
+    if (node.textContent !== value) node.textContent = value;
+  }
   function updateAttackHud() {
-    hearts.hidden = !p.slot;
+    setHidden(hearts, !p.slot);
     if (p.slot && hearts.dataset.value !== String(p.hearts)) {
       hearts.dataset.value = String(p.hearts);
       hearts.textContent = '♥'.repeat(p.hearts) + '♡'.repeat(heartsPerSection - p.hearts);
@@ -197,13 +203,17 @@ export function renderSession(ctx) {
               ? 'Dodge now!'
               : '';
     if (alert.textContent !== label) alert.textContent = label;
-    alert.hidden = !label;
+    setHidden(alert, !label);
+  }
+  function updateProgress() {
+    const scale = 'scaleX(' + progressOf(p) + ')';
+    if (fill.style.transform !== scale) fill.style.transform = scale;
   }
   function updateHud() {
     updateAttackHud();
-    course.textContent = p.slot + 1 + ' / ' + p.route.order.length + '   ·   ' + names[p.section - 1];
-    progress.textContent = 'Run ' + (round + 1) + '   ·   ' + p.route.speed.toFixed(2) + '×';
-    fill.style.transform = 'scaleX(' + progressOf(p) + ')';
+    setText(course, p.slot + 1 + ' / ' + p.route.order.length + '   ·   ' + names[p.section - 1]);
+    setText(progress, 'Run ' + (round + 1) + '   ·   ' + p.route.speed.toFixed(2) + '×');
+    updateProgress();
   }
   function openSettings() {
     back = screen;
@@ -222,18 +232,18 @@ export function renderSession(ctx) {
     root.dataset.phase = screen;
     root.classList.toggle('left', left);
     root.classList.toggle('reduced', reduced);
-    overlay.hidden = active;
-    top.hidden = !active;
-    tip.hidden = screen !== 'run';
+    setHidden(overlay, active);
+    setHidden(top, !active);
+    setHidden(tip, screen !== 'run');
     const depleted = screen === 'splash' && p.outcome === 'restart';
-    count.hidden = screen !== 'count' && !depleted;
+    setHidden(count, screen !== 'count' && !depleted);
     count.classList.toggle('depleted', depleted);
     if (depleted) count.textContent = 'Out of hearts • Retrying';
     else if (screen === 'count') count.textContent = String(Math.ceil(seconds / 0.75));
 
-    input.zone.hidden = screen !== 'run';
-    bar.hidden = !active;
-    finishBtn.hidden = !e.eligible;
+    setHidden(input.zone, screen !== 'run');
+    setHidden(bar, !active);
+    setHidden(finishBtn, !e.eligible);
     const info = 'Item ' + (host.index + 1) + ' / ' + host.total + '   ·   Pass ' + e.pass;
     updateHud();
     if (active) {
@@ -387,7 +397,7 @@ export function renderSession(ctx) {
         : !ready && !failed && screen === 'pause'
           ? 'Preparing course…'
           : '');
-    message.hidden = !message.textContent;
+    setHidden(message, !message.textContent);
     if (locked || !live() || !scene || !ready) {
       loop.stop();
       timings.resetClock();
@@ -527,7 +537,7 @@ export function renderSession(ctx) {
         }
         if (p.tick !== lastProgress && p.tick % 3 === 0) {
           lastProgress = p.tick;
-          fill.style.transform = 'scaleX(' + progressOf(p) + ')';
+          updateProgress();
         }
         if (p.section === 4) {
           const state = wind(p.s >= 12 ? 1 : 0, p.clock);

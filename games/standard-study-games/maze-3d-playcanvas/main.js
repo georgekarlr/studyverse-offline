@@ -108,6 +108,7 @@ function canMove(){return graphicsReady&&phase==='playing'&&!overlay&&!document.
 function announce(message){if(ui.status.textContent!==message)ui.status.textContent=message;}
 function updateText(el,value){if(el.textContent!==value)el.textContent=value;}
 function updateClass(el,value){if(el.className!==value)el.className=value;}
+function setHidden(el,value){if(el.hidden!==value)el.hidden=value;}
 function setDisabled(el,value){if(el.disabled!==value)el.disabled=value;}
 // Fictional arcade sprite layer. All coordinates are in maze game units.
 // Independent animation never modifies the terrain or the StudyVerse SDK.
@@ -294,12 +295,12 @@ function paintOptions(){
  const active=activeOptions();
  for(let i=0;i<optionRows.length;i++){
   const row=optionRows[i],option=active[i],tracked=option&&option.id===targetId;
-  row.hidden=!option;setDisabled(row,!option||phase!=='playing'||overlay!=='question');
+  setHidden(row,!option);setDisabled(row,!option||phase!=='playing'||overlay!=='question');
   updateClass(row,tracked?'option selected':'option');setPressed(row,tracked);
   updateText(row,option?(tracked?'Tracking ':'Gate ')+gateNumber(i)+' ['+compass[i]+'] '+option.text:'');
  }
  updateText(ui.page,'Track a destination | Gates '+(page*pageSize+1)+'-'+(page*pageSize+active.length)+' of '+options.length);
- ui.previous.hidden=options.length<=pageSize;ui.next.hidden=options.length<=pageSize;
+ setHidden(ui.previous,options.length<=pageSize);setHidden(ui.next,options.length<=pageSize);
  setDisabled(ui.previous,phase!=='playing'||overlay!=='question'||page===0);
  setDisabled(ui.next,phase!=='playing'||overlay!=='question'||(page+1)*pageSize>=options.length);
 }
@@ -363,12 +364,12 @@ function changePage(delta){
 }
 function openOverlay(kind){
  if(!canMove())return;
- overlayFocus=document.activeElement;stopHold();stopHazards();overlay=kind;ui.modal.hidden=kind!=='question';ui.mapModal.hidden=kind!=='map';draw();
+ overlayFocus=document.activeElement;stopHold();stopHazards();overlay=kind;setHidden(ui.modal,kind!=='question');setHidden(ui.mapModal,kind!=='map');draw();
  (kind==='question'?ui.close:ui.mapClose).focus();
 }
 function closeOverlay(){
  if(!overlay)return;
- overlay='';ui.modal.hidden=true;ui.mapModal.hidden=true;draw();
+ overlay='';setHidden(ui.modal,true);setHidden(ui.mapModal,true);draw();
  restoreGameFocus(overlayFocus,ui.field);overlayFocus=null;announce(navigationMessage());startHazards();
 }
 function newMaze(){if(phase==='playing'&&overlay==='map'){nextWorld();closeOverlay();}}

@@ -625,7 +625,7 @@ const services: Record<UniversalSdkExportName, ServiceSource> = {
     let closed=false, measuring=false, last=null, densityQuery=null, resizeFailed=false;
     const {RESOLUTION_AUTO,RESOLUTION_FIXED}=binding.library;
     const view=binding.viewport={maxDpr:2,maxDimension:maxSize,maxPixels:Infinity,scale:1,adaptive:sized,
-      mode:priorMode,resize};
+      mode:priorMode,resize,defer};
     // A CSS-sized canvas with an observer needs no per-draw AUTO check.
     // Keep PlayCanvas AUTO available when a resize cannot be observed.
     function resize(scene){
@@ -698,16 +698,26 @@ const services: Record<UniversalSdkExportName, ServiceSource> = {
       if (closed) return null;
       measuring=true;
       try {binding.apply();} finally {measuring=false;}
-      return report(force);
+      return deferred ? null : report(force);
     }
     // A fixed backing store is cleared by a resize. On demand-driven
     // scenes, retain the last image across skipped frames and coalesce
     // browser chrome, density and orientation changes into the next draw.
-    let pendingResize=null;
+    let pendingResize=null, deferred=false;
+    // While a scene is unavailable, presets and limits can change repeatedly.
+    // Retain the last image and read only the latest options at the next draw.
+    function defer(){
+      if (opts.resizeOnDraw && last && (pageHidden || device.contextLost)) {
+        deferred=true;
+        pendingResize??=app.on('framerender',resizeOnDraw);
+      }
+      return deferred;
+    }
     function resizeOnDraw(){
-      if (device.contextLost || app.xr?.active || !(app.autoRender || app.renderNextFrame)) return;
+      if (closed || pageHidden || device.contextLost || app.xr?.active || !(app.autoRender || app.renderNextFrame)) return;
       pendingResize.off();
       pendingResize=null;
+      deferred=false;
       measure(false);
     }
     function changed(){

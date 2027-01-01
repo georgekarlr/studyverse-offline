@@ -1,7 +1,7 @@
 import {HAZARD_RULES} from '../gameplay/arena-hazards.js';
 import {loadActors} from '../native-actors.js';
 import {loadPairs} from './asset-stream.js';
-import {SoundManager,AnimComponentSystem,RenderHandler} from 'playcanvas';
+import {SoundManager,AnimComponentSystem,RenderHandler,Frustum,Mat4} from 'playcanvas';
 import {reportGraphicsDiagnostic} from 'studyverse/sdk';
 import {openStage} from '../platform-display.js';
 import {createCrowd} from './crowd.js';
@@ -25,6 +25,7 @@ export async function createArenaBackend({canvas,layout,assets,signal,camera,qua
   const stage=await openStage(canvas,signal,status,{createAudio:()=>new SoundManager(),systems:[AnimComponentSystem],handlers:[RenderHandler]});
   quality.connect(stage.clock.getStats);
   const presentation=createAssetPresentation(assets.meshes);
+  const frustum=new Frustum(),projection=new Mat4(),matrix=new Mat4();
   function dispose(){
     if(closed)return;
     closed=true;signal.removeEventListener('abort',dispose);
@@ -59,9 +60,17 @@ export async function createArenaBackend({canvas,layout,assets,signal,camera,qua
       if(warm)stageEffects(commands,assets.meshes,frame.reduced,towerShots);
       stage.render(frame.eye,frame.target);
       if(size.compact&&view.crystals.length>=8&&!crowd)crowd=createCrowd(stage.app,actors,view.crystals.length);
-      crowd?.submit(commands,view,stage.camera,size,warm);
+      // Batch culling needs the new camera before the renderer updates its
+      // frustum. Keep offscreen holders in the shadow pass when it is enabled.
+      const cullHolders=view.holders?.length&&!size.shadow&&!warm;
+      if(crowd||cullHolders){
+        const lens=stage.camera;
+        projection.setPerspective(lens.fov,size.width/size.height,lens.nearClip,lens.farClip);
+        frustum.setFromMat4(matrix.mul2(projection,lens.viewMatrix));
+      }
+      crowd?.submit(commands,view,stage.camera,size,warm,frustum);
       poses.prepare(commands);
-      temple.submit(commands,size.contacts,frame,size.height,config.lod,low);
+      temple.submit(commands,size.contacts,frame,size.height,config.lod,low,cullHolders?frustum:null);
       if(warm&&!low){
         // A dash can switch several golems between near and far geometry.
         // Bound the spare rigs for questions with up to 100 choices.

@@ -26,7 +26,7 @@ test('spatial neighbours match sequential movement across cell and roster bounda
  });
  const indexed=structuredClone(initial),step=createGolemMovement(layout,n);
  // Keep a reference scan in tests only. Each move sees earlier moves in the same step.
- function reference(world,p,t){
+ function reference(world,p,t,dt){
   for(const c of world){
    let dx=0,dz=0;
    for(const other of world){
@@ -35,15 +35,17 @@ test('spatial neighbours match sequential movement across cell and roster bounda
     const r=Math.sqrt(d),weight=(1.15-r)/r;
     dx+=x*weight;dz+=z*weight;
    }
-   moveGolem(c,p,1/60,t,layout,dx,dz);
+   moveGolem(c,p,dt,t,layout,dx,dz);
   }
  }
  for(const active of [100,65,64,33,32,31,0,100]){
   const expected=initial.slice(0,active),actual=indexed.slice(0,active);
   for(let i=0;i<12;i++){
    const player={x:2*Math.sin(i/8),z:3};
-   reference(expected,player,i/60);
-   step(actual,player,1/60,i/60);
+   // A long step crosses cell boundaries. Query the proposed position.
+   const dt=i===7?.7:1/60;
+   reference(expected,player,i/60,dt);
+   step(actual,player,dt,i/60);
   }
   assert.deepEqual(actual,expected);
  }
@@ -57,6 +59,37 @@ test('all seven modes and canonical placement serialization',()=>{
 test('single ownership, swap, return, recovery and restore',()=>{
  const {mode,state}=stateFor('multiple_choice',2),c=state.crystals,h=mode.holders[0].id,a=mode.options[0].id,b=mode.options[1].id;collect(c,a);assert(c.place(h));collect(c,b);assert(c.place(h));assert.equal(c.carried().id,a);assert.equal(c.occupant(h).id,b);assert(c.returnCarried());assert.equal(c.carried(),null);assert.equal(c.view().find(x=>x.id===a).owner,'world');assert.equal(mode.serialize(c).choiceId,b);assert.equal(c.resetDeposits(),1);assert.equal(c.selected().length,0);assert(mode.restore({kind:'single_choice',choiceId:a},c));assert.equal(c.occupant(h).id,a);
  const m=stateFor('matching',2),cc=m.state.crystals;collect(cc,m.mode.options[0].id);cc.place(m.mode.holders[0].id);collect(cc,m.mode.options[1].id);assert.equal(cc.resetDeposits(false),1);assert.equal(cc.selected().length,1);assert(!cc.carried());
+});
+test('holder snapshots and locked targets follow swaps, failed restores and layout replacement',()=>{
+ const {mode,state}=stateFor('multiple_select',20),c=state.crystals;
+ const [a,b]=mode.options,[first,second]=state.layout.holders;
+ const original=state.view().holders;
+ assert.equal(state.view().holders,original);
+ assert(c.restore([{id:a.id,holderId:first.id},{id:b.id,holderId:second.id}]));
+ assert.equal(c.placedCount,2);
+ const filled=state.view();
+ assert.equal(original[0].occupied,null);
+ assert.equal(filled.holders[0].occupied,a.letter);
+ assert.equal(filled.holders[filled.crystals[1].holderSlot].id,second.id);
+ for(const bad of [{id:b.id,holderId:first.id},{id:a.id,holderId:second.id},{id:'missing',holderId:second.id}]){
+  assert.equal(c.restore([{id:a.id,holderId:first.id},bad]),false);
+  assert.equal(state.view().holders,filled.holders);
+ }
+ state.player.x=first.x;state.player.z=first.z;
+ assert(state.select('holder',first.id));
+ assert.equal(state.interact().kind,'placement');
+ assert.equal(c.carried().id,a.id);
+ assert.equal(state.view().holders[0].occupied,null);
+ assert(c.place(second.id));
+ assert.equal(c.carried().id,b.id);
+ assert.equal(c.occupant(second.id).id,a.id);
+ assert.equal(c.resetDeposits(false),1);
+ assert.equal(state.target(),null);
+ assert.equal(c.placedCount,1);
+ state.replace(createQuestionMode(fixture('multiple_choice',2)));
+ assert.equal(state.view().holders.length,1);
+ assert.equal(state.crystals.placedCount,0);
+ assert.equal(state.crystals.carried(),null);
 });
 test('full hands block final pickup, not already placed progress',()=>{
  const {mode,state}=stateFor('multiple_select',2),c=state.crystals;collect(c,mode.options[0].id);const id=mode.options[1].id;for(let i=0;i<5;i++){const p=c.view().find(x=>x.id===id);const r=c.strike(p,id);if(i===4)assert.equal(r.kind,'hands_full');c.tick(.5,p);}assert.equal(c.view().find(x=>x.id===id).hitsLeft,1);assert.equal(c.carried().id,mode.options[0].id);

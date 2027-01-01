@@ -447,7 +447,7 @@ export function engineGraphicsSource(motion:boolean,effects:boolean) {
     // present. Apply a sampled resolution change only on the next actual draw.
     let samplingFrame=false, resizeBeforeDraw=null;
     function resizeForDraw(){
-      if ((app.autoRender || app.renderNextFrame) && !app.xr?.active && !device.contextLost)
+      if (!pageHidden && (app.autoRender || app.renderNextFrame) && !app.xr?.active && !device.contextLost)
         sizeEngine(binding);
     }
     binding.apply=function(){
@@ -459,6 +459,7 @@ export function engineGraphicsSource(motion:boolean,effects:boolean) {
         resizeBeforeDraw.off();
         resizeBeforeDraw=null;
       }
+      if (binding.viewport?.defer()) return;
       binding.canResize();
       applyScale();
       if (fixedViewport!==observedViewport() || (watchScale && binding.adapting!==binding.sampleAllowed()))

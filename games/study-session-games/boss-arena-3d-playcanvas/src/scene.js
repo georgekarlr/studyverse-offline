@@ -214,6 +214,6 @@ export function createScene(stage,assets){
     meshes.prepareEffects();
     await stage.warm(signal,opening);
   }
-  return {prepare,render,dispose,kind:stage.kind,performance:()=>report};
+  return {prepare,render,dispose,kind:stage.kind,get revision(){return stage.size.revision;},get clientRect(){return stage.app.graphicsDevice.clientRect;},performance:()=>report};
   }catch(error){dispose();throw error;}
 }

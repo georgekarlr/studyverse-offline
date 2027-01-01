@@ -1636,6 +1636,51 @@ test('A failed resize notification keeps the native app registered through pause
   assert.equal(device.hasEvent('resizecanvas'),false);
 });
 
+test('Hidden and lost surfaces defer preset, limits and observer resizes to one visible draw',t=>{
+  let notify!:()=>void;
+  class Observer {constructor(callback:()=>void){notify=callback;} observe(){} disconnect(){}}
+  const {app,device,sdk,applyGraphics,runCleanups,setHidden}=performanceApp(loadGuestSdkInMockEnv({
+    observer:Observer,devicePixelRatio:1
+  }));
+  t.after(runCleanups);
+  app.autoRender=false;
+  const canvas=Object.assign(device.canvas,{width:800,height:600,clientWidth:800,clientHeight:600});
+  const calls:number[]=[],sizes:number[]=[];
+  Object.assign(device,{resizeCanvas(w:number,h:number){
+    canvas.width=Math.floor(w*device.maxPixelRatio);
+    canvas.height=Math.floor(h*device.maxPixelRatio);
+    calls.push(canvas.width);
+  }});
+  Object.assign(app,{setCanvasResolution(mode:string){app.resolutionMode=mode;}});
+  const view=sdk.observeViewport(app,({backingWidth}:{backingWidth:number})=>sizes.push(backingWidth),{resizeOnDraw:true});
+  calls.length=0;
+  setHidden(true);
+  applyGraphics('auto',{scale:'75'});
+  canvas.clientWidth=640;notify();
+  assert.equal(view.setLimits({scale:.8}),null);
+  app.renderNextFrame=true;app.step(16);
+  assert.deepEqual(calls,[]);
+  device.contextLost=true;
+  setHidden(false);
+  applyGraphics('auto',{scale:'50'});
+  canvas.clientWidth=500;notify();
+  assert.deepEqual(sizes,[800]);
+  device.contextLost=false;
+  app.step(16);
+  assert.equal(canvas.width,800);
+  app.renderNextFrame=true;app.step(16);
+  assert.deepEqual(calls,[200]);
+  assert.deepEqual(sizes,[800,200]);
+  device.contextLost=true;
+  applyGraphics('auto',{scale:'100'});
+  assert.deepEqual(calls,[200]);
+  device.contextLost=false;
+  app.renderNextFrame=true;app.step(16);
+  assert.deepEqual(calls,[200,400]);
+  view.dispose();
+  app.fire('destroy');
+});
+
 test('Deferred viewport changes coalesce until a real draw and clean up on disposal',t=>{
   let notify!:()=>void;
   class Observer {constructor(callback:()=>void){notify=callback;} observe(){} disconnect(){}}
@@ -1839,6 +1884,44 @@ test('Gaps between native GPU probes never hide measured overload at a steady ca
   }
   assert.equal(profiler.enabled,false);
   assert.ok(device.maxPixelRatio<=.8);
+});
+
+test('Automatic counts manual scene preparation once with or without an overlay',t=>{
+  for(const profile of [false,true])for(const cost of [0,18,38]){
+    const {app,device,sdk,applyGraphics,runCleanups,stepRaf,time:initial}=performanceApp(
+      loadGuestSdkInMockEnv({hardwareConcurrency:4,deviceMemory:4,launch:'sv-game:default:warm'}));
+    t.after(runCleanups);
+    app.autoRender=false;
+    device.extDisjointTimerQuery=false;
+    Object.assign(device.canvas,{width:360,height:720,clientWidth:360,clientHeight:720});
+    sdk.observeViewport(app,()=>{},{maxDpr:1,resizeOnDraw:true});
+    applyGraphics('auto',{},profile,false,true,true);
+    const loop=sdk.createLoop(()=>{});
+    loop.start(app);
+    // The game asks to draw from framerender. PlayCanvas's native update
+    // and render counters each report 1 ms and exclude this preparation.
+    let now=initial;
+    app.on('framerender',()=>{
+      Object.assign(app.stats.frame,{updateStart:now-1});
+      stepRaf(cost);
+      app.renderNextFrame=true;
+    });
+    for(let i=0;i<220;i++){
+      now+=50-cost;
+      stepRaf(50-cost);
+      app.fire('frameupdate',50);
+      app.fire('update',.05);
+      app.fire('framerender');
+      if(app.renderNextFrame)app.render();
+      app.renderNextFrame=false;
+      app.fire('frameend');
+      now+=cost;
+    }
+    assert.equal(app.draws,220);
+    assert.equal(device.maxPixelRatio,cost===38?1:.6,'preparation '+cost+' ms, profile '+profile);
+    assert.equal(loop.getStats().cpuSubmissionMs,profile?cost:null);
+    app.fire('destroy');
+  }
 });
 
 test('Sustained slow draws adapt on either side of 250 ms while measured CPU pressure keeps resolution',t=>{

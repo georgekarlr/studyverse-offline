@@ -36,7 +36,7 @@ export function createScene3D(canvas,onAvailability){
    tyre:4*cars,rim:4*cars,'lamp-lens':4*cars,trim:2*cars,bumper:2*cars,slab:72,'wheel-stop':24
  });
  let width=0,height=0,camera=null,follow=null,cachedTrack=null,cachedLanes=[];
- function resize(){width=canvas.clientWidth;height=canvas.clientHeight;}
+ function resize(){const rect=gpu.clientRect;width=Math.round(rect?.width??0);height=Math.round(rect?.height??0);}
  function plane(x1,y1,x2,y2,color,z=0){gpu.model((x1+x2)/2,(y1+y2)/2,z,x2-x1,y2-y1,.01,[color],0,'slab',3,{surface:z>.3?1:2});}
  function box(car,cx,cy,z,w,l,h,colors,asset='block',material=0){const a=car.heading*Math.PI/180,c=Math.cos(a),s=Math.sin(a);gpu.model(car.x+cx*c-cy*s,car.y+cx*s+cy*c,z,w,l,h,colors,a,asset||'block',material);}
  function shadow(car,w,l){gpu.model(car.x,car.y,.8,w*1.23,l*1.25,.01,['#071218'],car.heading*Math.PI/180,'slab',3,{contact:true});}

@@ -3,21 +3,23 @@ import {arenaIcon} from './arena-icons.js';
 import {QUESTION_CHARGE_REQUIRED} from './encounter-state.js';
 export function node(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;}
 export function action(label,fn,cls=''){const e=node('button',cls,label);e.type='button';e.addEventListener('click',fn);return e;}
+function attribute(e,name,value){if(e.getAttribute(name)!==value)e.setAttribute(name,value);}
+function title(e,value){if(e.title!==value)e.title=value;}
 function updateText(e,v){if(e.textContent!==v)e.textContent=v;}
 function meter(name,cls){
  const root=node('div','ba-ux-meter '+cls),track=node('div','ba-ux-track'),fill=node('span','ba-ux-fill'),captionRow=node('div','ba-meter-caption'),captionName=node('span','',name),captionValue=node('span','');captionRow.setAttribute('aria-hidden','true');captionRow.append(captionName,captionValue);
- track.append(fill);root.append(captionRow,track);track.setAttribute('role','meter');track.setAttribute('aria-label',name);track.setAttribute('aria-valuemin','0');
+ track.append(fill);root.append(captionRow,track);track.setAttribute('role','meter');attribute(track,'aria-label',name);track.setAttribute('aria-valuemin','0');
  let last='';
  return {root,set(n,max,caption='',visibleLabel=name,visibleValue=null){
   max=Math.max(1,Number.isFinite(max)?max:1);const value=Math.max(0,Math.min(max,Number.isFinite(n)?n:0));
   const signature=[Math.round(value*10),max,caption,visibleLabel,visibleValue].join('|');if(signature===last)return;last=signature;
-  updateText(captionName,visibleLabel);updateText(captionValue,visibleValue??Math.ceil(value)+'/'+max);const scale='scaleX('+Math.round(value/max*1000)/1000+')';if(fill.style.transform!==scale)fill.style.transform=scale;track.setAttribute('aria-valuemax',String(max));track.setAttribute('aria-valuenow',String(Math.round(value*10)/10));track.setAttribute('aria-valuetext',Math.ceil(value)+' of '+max+(caption?'. '+caption:''));root.title=name+': '+Math.ceil(value)+' / '+max+(caption?' · '+caption:'');
+  updateText(captionName,visibleLabel);updateText(captionValue,visibleValue??Math.ceil(value)+'/'+max);const scale='scaleX('+Math.round(value/max*1000)/1000+')';if(fill.style.transform!==scale)fill.style.transform=scale;attribute(track,'aria-valuemax',String(max));attribute(track,'aria-valuenow',String(Math.round(value*10)/10));attribute(track,'aria-valuetext',Math.ceil(value)+' of '+max+(caption?'. '+caption:''));title(root,name+': '+Math.ceil(value)+' / '+max+(caption?' · '+caption:''));
  }};
 }
 export function createArenaHud(){
  const root=node('div','ba-ux-hud'),health=meter('Hero vitality','hero'),guardian=meter('Guardian vitality','guardian'),completion=meter('Study requirement progress','completion');
  const left=node('div','ba-hud-left'),right=node('div','ba-hud-right'),meta=node('div','ba-hud-meta'),charge=node('div','ba-ux-charge'),dots=Array.from({length:QUESTION_CHARGE_REQUIRED},()=>node('span','ba-ux-dot')),chargeCount=node('span','ba-charge-count');
- const aegis=node('div','ba-guardian-aegis'),aegisLabel=node('span','ba-aegis-label'),aegisTrack=node('span','ba-guardian-aegis-track'),aegisFill=node('span','ba-guardian-aegis-fill'),aegisTime=node('span','ba-aegis-time');aegisTrack.append(aegisFill);aegisLabel.setAttribute('aria-hidden','true');aegis.append(arenaIcon('barrier'),aegisLabel,aegisTrack,aegisTime);aegis.setAttribute('role','meter');aegis.setAttribute('aria-valuemin','0');aegis.setAttribute('aria-valuemax','100');aegis.hidden=true;
+ const aegis=node('div','ba-guardian-aegis'),aegisLabel=node('span','ba-aegis-label'),aegisTrack=node('span','ba-guardian-aegis-track'),aegisFill=node('span','ba-guardian-aegis-fill'),aegisTime=node('span','ba-aegis-time');aegisTrack.append(aegisFill);aegisLabel.setAttribute('aria-hidden','true');aegis.append(arenaIcon('barrier'),aegisLabel,aegisTrack,aegisTime);aegis.setAttribute('role','meter');aegis.setAttribute('aria-valuemin','0');attribute(aegis,'aria-valuemax','100');aegis.hidden=true;
  charge.setAttribute('role','img');chargeCount.setAttribute('aria-hidden','true');charge.append(...dots,chargeCount);meta.append(aegis,charge);right.append(guardian.root,completion.root,meta);
  const live=node('p','ba-ux-sr');live.setAttribute('role','status');live.setAttribute('aria-live','polite');left.append(health.root);root.append(left,right,live);
  let previous='',lastCharge='',lastShield='';
@@ -27,8 +29,8 @@ export function createArenaHud(){
   health.root.classList.toggle('low',v.health<=25&&!v.relaxed);health.root.classList.toggle('caution',v.health>25&&v.health<=50&&!v.relaxed);health.root.classList.toggle('protected',skills.barrier>0);
   guardian.set(v.guardian,v.maximum,v.eligible?'Study requirement complete':'Study requirement pending','Guardian');
   const shield=skills.guardianAegis,showShield=Boolean(shield)&&!['victory','defeat'].includes(v.phase);
-  guardian.root.classList.toggle('protected',showShield&&shield.active);aegis.hidden=!showShield;
-  if(showShield){const percent=Math.round(Math.max(0,Math.min(1,shield.progress))*100),seconds=Math.ceil(shield.remaining);const label=shield.active?'Guardian Aegis active':'Guardian Aegis recharging';const signature=[label,percent,seconds].join('|');if(signature!==lastShield){lastShield=signature;aegis.classList.toggle('active',shield.active);aegis.classList.toggle('recharging',!shield.active);const scale='scaleX('+percent/100+')';if(aegisFill.style.transform!==scale)aegisFill.style.transform=scale;aegis.setAttribute('aria-label',label);aegis.setAttribute('aria-valuenow',String(percent));aegis.setAttribute('aria-valuetext',seconds+' seconds remaining');aegis.title=label+' · '+seconds+'s';updateText(aegisTime,seconds+'s');updateText(aegisLabel,shield.active?'Protected':'Recharge');}}
+  guardian.root.classList.toggle('protected',showShield&&shield.active);if(aegis.hidden===showShield)aegis.hidden=!showShield;
+  if(showShield){const percent=Math.round(Math.max(0,Math.min(1,shield.progress))*100),seconds=Math.ceil(shield.remaining);const label=shield.active?'Guardian Aegis active':'Guardian Aegis recharging';const signature=[label,percent,seconds].join('|');if(signature!==lastShield){lastShield=signature;aegis.classList.toggle('active',shield.active);aegis.classList.toggle('recharging',!shield.active);const scale='scaleX('+percent/100+')';if(aegisFill.style.transform!==scale)aegisFill.style.transform=scale;attribute(aegis,'aria-label',label);attribute(aegis,'aria-valuenow',String(percent));attribute(aegis,'aria-valuetext',seconds+' seconds remaining');title(aegis,label+' · '+seconds+'s');updateText(aegisTime,seconds+'s');updateText(aegisLabel,shield.active?'Protected':'Recharge');}}
   // Completion bar is based on public host progress, not arena actions.
   // Keep the final sliver unfilled until the host confirms eligibility.
   const mastery=e?.mode==='mastery',graded=Math.max(0,e?.gradedTotal||0),mastered=Math.min(graded,Math.max(0,e?.mastered||0));
@@ -59,7 +61,7 @@ export function createEncounterStatus(){
   updateText(context,'Phase '+sk.phase+' · '+sk.difficulty+' · '+count+' familiars');updateText(phaseLabel,'Phase '+['','I','II','III'][sk.phase]);
   const sequence=ga.total>1?' '+ga.index+'/'+ga.total:'';
   const text=ga.kind==='dash_warning'?'Guardian Dash preparing':ga.kind==='blink_warning'?'Guardian Blink preparing':ga.kind==='dash_travel'?'Guardian Dash':ga.kind==='blink_travel'?'Guardian Blink':ga.kind==='smash_warning'?(ga.linked?'Guardian '+(ga.linked==='dash'?'Dash':'Blink')+' · Magic pulse preparing':'Magic pulse preparing'+sequence):ga.kind==='orb_warning'?'Magic orb charging'+sequence:ga.kind==='orb_release'||ga.kind==='smash_effect'?'Guardian recovering'+sequence:sk.specialWarning?'Guardian: '+(sk.specialWarning.id==='convergence'?'Celestial convergence':sk.specialWarning.id):'';
-  updateText(warning,text);const preparing=Boolean(sk.specialWarning)||['smash_warning','orb_warning','dash_warning','blink_warning','dash_travel','blink_travel'].includes(ga.kind);signal.hidden=!preparing;signal.title=text;root.classList.toggle('preparing',preparing);
+  updateText(warning,text);const preparing=Boolean(sk.specialWarning)||['smash_warning','orb_warning','dash_warning','blink_warning','dash_travel','blink_travel'].includes(ga.kind);if(signal.hidden===preparing)signal.hidden=!preparing;title(signal,text);root.classList.toggle('preparing',preparing);
  }};
 }
 export function renderSessionOverview(state,v,sk){

@@ -1,4 +1,4 @@
-import {BoundingSphere,Entity,Frustum,Mat4,Mesh,MeshInstance,SEMANTIC_BLENDINDICES,
+import {BoundingSphere,Entity,Mesh,MeshInstance,SEMANTIC_BLENDINDICES,
   SEMANTIC_BLENDWEIGHT,Vec3} from 'playcanvas';
 import {createInstances} from '../native-instances.js';
 
@@ -43,7 +43,7 @@ function sampleWalk(app,actor,capacity,batches){
 }
 
 export function createCrowd(app,actors,count){
-  const batches=[],frustum=new Frustum(),projection=new Mat4(),matrix=new Mat4();
+  const batches=[];
   const bounds=new BoundingSphere(new Vec3(),2);
   function dispose(){
     for(const {node,copies} of batches){copies.dispose();node.destroy();}
@@ -66,10 +66,8 @@ export function createCrowd(app,actors,count){
 
   // Leave close, targeted and reacting actors on their individual rigs.
   // All gameplay, movement, shadows and answer labels retain their own state.
-  function submit(commands,view,camera,size,warm){
+  function submit(commands,view,camera,size,warm,frustum){
     if(!batches.length)return;
-    projection.setPerspective(camera.fov,size.width/size.height,camera.nearClip,camera.farClip);
-    frustum.setFromMat4(matrix.mul2(projection,camera.viewMatrix));
     const eye=camera.entity.getPosition(),player=view.player;
     // Medium phones still use the detailed GLB up close. Only group actors
     // already small enough for the compact mesh in presentCharacter.

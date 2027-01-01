@@ -105,7 +105,8 @@ export function createGpuView(canvas,onAvailability=()=>{},capacity){
     const config=graphics.frame();
     return !settings||settings.lod!==config.lod||settings.texture!==config.texture||settings.pixels!==config.pixels;
   }
-  return {invalidated,warm,clock:()=>stage?.clock,prepare:()=>task??=initialize(),ready:()=>ready,begin,model,end,
+  // PlayCanvas refreshes this CSS rectangle before each application update.
+  return {get clientRect(){return stage?.app.graphicsDevice.clientRect;},invalidated,warm,clock:()=>stage?.clock,prepare:()=>task??=initialize(),ready:()=>ready,begin,model,end,
     motion:t=>sampleMotion(assets?.curve,t),dispose};
 }
 

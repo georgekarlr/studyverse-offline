@@ -4,7 +4,7 @@ const mix=(a,b,t)=>a+(b-a)*t;
 const clamp=t=>Math.max(0,Math.min(1,t));
 function destination(c,view,reduced,meshes){
  if(c.owner==='carried'){const p=view.player;return {x:p.x+.45,y:1.48,z:p.z+.25,sx:.23,sy:.36,sz:.23,angle:p.heading||0};}
- if(c.owner==='holder'){const h=view.holders.find(h=>h.id===c.holderId);return {x:h.x,y:.72,z:h.z,sx:.23,sy:.36,sz:.23,angle:0};}
+ if(c.owner==='holder'){const h=view.holders[c.holderSlot];return {x:h.x,y:.72,z:h.z,sx:.23,sy:.36,sz:.23,angle:0};}
  if(c.owner==='core'){
   const ring=Math.floor(c.slot/20),n=Math.min(20,view.crystals.length-ring*20),a=(c.slot%20)*Math.PI*2/Math.max(1,n),r=.87+ring*.105;
   return {x:Math.cos(a)*r,y:.41+ring*.14,z:Math.sin(a)*r,sx:.085,sy:.16,sz:.085,angle:a};

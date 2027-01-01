@@ -5,7 +5,7 @@ import {createParkingLot} from './parking-lot.js';
 import {createQuestionDialog} from './question-dialog.js';
 import {createDrivingControls} from './driving-controls.js';
 import {gameplayKey, nativeActivation} from './keyboard-controls.js';
-import {setText, setTone} from './hud-view.js';
+import {setText, setTone, setDisabled} from './hud-view.js';
 import {mountInterface} from './interface.js';
 
 export function renderGame(ctx){
@@ -58,11 +58,12 @@ const lot=createParkingLot({
 });
 function refreshControls(){
   const active=Boolean(item)&&!finished&&!busy&&!dialog?.isOpen()&&lot.canDrive();
-  ui.park.disabled=!active||!lot.canPark();
-  ui.reset.disabled=!active;
+  setDisabled(ui.park,!active||!lot.canPark());
+  setDisabled(ui.reset,!active);
   controls?.setEnabled(active);
-  byId('assist-bay').disabled=!item||finished||busy;
-  byId('assist-go').disabled=!item||finished||busy||byId('assist-bay').value==='';
+  const bay=byId('assist-bay'),unavailable=!item||finished||busy;
+  setDisabled(bay,unavailable);
+  setDisabled(byId('assist-go'),unavailable||bay.value==='');
 }
 function releaseAll(){controls?.releaseAll();}
 controls=createDrivingControls({signal:mount.signal,

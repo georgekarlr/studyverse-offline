@@ -15,10 +15,25 @@ const directions=[0,.65,-.65,1.3,-1.3,Math.PI/2,-Math.PI/2,Math.PI];
 // A question has at most 100 actors, so four words cover even the largest
 // roster. Reuse the grid between steps and keep the old summation order.
 const separation=1.15;
+// Holders stay fixed for a question. Their clearance (1.05) is smaller
+// than one cell, so every possible blocker is in a 3 x 3 neighbourhood.
+function indexHolders(holders,origin){
+ if(!holders||holders.length<4)return;
+ const width=2*origin+1,cells=new Array(width*width);
+ const cell=(x,z)=>(origin+Math.floor(z/separation))*width+origin+Math.floor(x/separation);
+ for(const h of holders){
+  const center=cell(h.x,h.z);
+  for(let row=center-width;row<=center+width;row+=width){
+   for(let i=row-1;i<=row+1;i++)(cells[i]??=[]).push(h);
+  }
+ }
+ return (x,z)=>cells[cell(x,z)];
+}
 export function createGolemMovement(layout,count){
  const words=Math.ceil(count/32);
  const origin=Math.ceil(layout.waveRadius/separation)+1;
  const stride=(2*origin+1)*words;
+ const nearbyHolders=indexHolders(layout.holders,origin);
  const nearby=new Int32Array((2*origin+1)*stride);
  function cell(c){
   return (origin+Math.floor(c.z/separation))*stride+(origin+Math.floor(c.x/separation))*words;
@@ -53,7 +68,7 @@ export function createGolemMovement(layout,count){
      dx+=x*weight;dz+=z*weight;
     }
    }
-   moveGolem(current,player,dt,clock,layout,dx,dz);
+   moveGolem(current,player,dt,clock,layout,dx,dz,nearbyHolders);
    // Earlier moves must be visible to the remaining golems in this tick.
    const after=cell(current);
    if(before!==after){toggle(before,i);toggle(after,i);}
@@ -69,7 +84,7 @@ function blockedByHolder(holders,c,x,z){
  }
  return false;
 }
-export function moveGolem(c,player,dt,clock,layout,dx,dz){
+export function moveGolem(c,player,dt,clock,layout,dx,dz,nearbyHolders){
  const d=distance(c,player),flee=d<R.fleeRange||clock<c.retreatUntil,radial=Math.atan2(c.z,c.x),side=c.slot%2?1:-1;
  const patrol=radial+side*Math.PI/2+Math.sin(clock*.7+c.slot*.81)*.3;
  let desired=flee?(d>.001?Math.atan2(c.z-player.z,c.x-player.x):radial):patrol;
@@ -78,7 +93,7 @@ export function moveGolem(c,player,dt,clock,layout,dx,dz){
  for(const offset of directions){
   const a=desired+offset,x=c.x+Math.cos(a)*step,z=c.z+Math.sin(a)*step,rr=Math.hypot(x,z);
   if(rr<R.inner||rr>layout.waveRadius-R.margin)continue;
-  if(blockedByHolder(layout.holders,c,x,z))continue;
+  if(blockedByHolder(nearbyHolders?nearbyHolders(x,z):layout.holders,c,x,z))continue;
   const value=(flee?(Math.hypot(x-player.x,z-player.z)-d)/Math.max(step,.00001)*2:0)+Math.cos(offset)*.65+Math.cos(a-patrol)*.12;
   if(value>score){bestX=x;bestZ=z;score=value;}
  }

@@ -114,7 +114,22 @@ test('the attack flash peaks exactly on the gameplay hit',()=>{
  near(castEnergy(0),0);near(castEnergy(PLAYER_ATTACK.mark/PLAYER_ATTACK.duration),1);near(castEnergy(1),0);
 });
 
-test('active display never skips a callback after a stall; idle is throttled',()=>{const p=createFramePacing();let now=0;for(let i=0;i<50;i++)assert.equal(p.shouldRender(now+=1000/120,{active:true}),true);assert.equal(p.shouldRender(now+=130,{active:true}),true);for(let i=0;i<20;i++)assert.equal(p.shouldRender(now+=1000/120,{active:true}),true);assert.equal(p.shouldRender(now+=1,{active:false}),true);assert.equal(p.shouldRender(now+=10,{active:false}),false);assert.equal(p.shouldRender(now+=125,{active:false}),true);});
+test('active display never skips a callback after a stall; idle waits for a change',()=>{const p=createFramePacing();let now=0;for(let i=0;i<50;i++)assert.equal(p.shouldRender(now+=1000/120,{active:true}),true);assert.equal(p.shouldRender(now+=130,{active:true}),true);for(let i=0;i<20;i++)assert.equal(p.shouldRender(now+=1000/120,{active:true}),true);assert.equal(p.shouldRender(now+=1,{active:false}),true);assert.equal(p.shouldRender(now+=10,{active:false}),false);assert.equal(p.shouldRender(now+=125,{active:false}),false);});
+test('static panels retain a frame through rotation and keep camera previews and victory live',()=>{
+ const p=createFramePacing();
+ for(const flags of [{active:true},{cameraOpen:true},{victory:true}]){
+  const rect={width:360,height:720};
+  for(let i=0;i<4;i++)assert(p.shouldRender(i*16,{...flags,rect}));
+  assert(p.shouldRender(100,{revision:1,rect}));
+  assert(!p.shouldRender(10100,{revision:1,rect}));
+  rect.width=720;rect.height=360;
+  assert(!p.shouldRender(10116,{revision:1,rect}),'wait for the resize observer');
+  assert(p.shouldRender(10132,{revision:1,rect}),'apply the pending backing size');
+  assert(p.shouldRender(10148,{revision:2,rect}),'use the updated camera aspect');
+  assert(!p.shouldRender(10164,{revision:2,rect}));
+  p.reset();assert(p.shouldRender(10180,{revision:2,rect}));
+ }
+});
 test('telemetry separates frame, simulation, HUD, callback and backlog measurements',()=>{const t=createFrameTelemetry();t.record(80,4,1,8,2,65,35);const v=t.view();assert.equal(v.worstCpu,4);assert.equal(v.worstSimulation,8);assert.equal(v.worstHud,2);assert.equal(v.worstCallback,65);assert.equal(v.maxDebt,35);assert.equal(v.longFrames,1);t.reset();assert.equal(t.view(),null);});
 test('guardian difficulty pacing is immutable and reused',()=>{const a=guardianPacing('Hard',2),b=guardianPacing('Hard',2);assert.equal(a,b);assert.ok(Object.isFrozen(a));assert.notEqual(a,guardianPacing('Hard',3));});
 test('game has no audio source, audio runtime or sound settings',async()=>{const files=await readdir(new URL('src/',game));assert.ok(!files.some(n=>/audio/i.test(n)));for(const name of files.filter(n=>n.endsWith('.js'))){const source=await readFile(new URL('src/'+name,game),'utf8');assert.ok(!/AudioContext|createArenaAudio|audio[.]cue|Mute sound|Ambient sound|Sound volume|new Audio[(]/.test(source),name+' still contains audio runtime');}});
