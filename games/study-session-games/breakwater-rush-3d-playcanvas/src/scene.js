@@ -1,9 +1,13 @@
-import { createSurface } from './surface.js';
+import { initScene, createSurface } from './surface.js';
 import { createEffectBatch } from './effect-batch.js';
 import { drawAttack } from './attack.js';
 import { animateExtra } from './expansion.js';
 import {
-  Application,
+  AppBase,
+  AnimComponentSystem,
+  TextureHandler,
+  RenderHandler,
+  SoundManager,
   Entity,
   Color,
   createGraphicsDevice,
@@ -13,6 +17,7 @@ import {
 } from 'playcanvas';
 import {
   getPerformanceProfile,
+  registerGameplayMotion,
   prewarmShaders,
   attachContextLossHandler,
   reportGraphicsDiagnostic,
@@ -137,6 +142,7 @@ export async function createScene(canvas, signal, onLost, invalidate) {
     actor,
     sections = [],
     pose,
+    releaseMotion,
     quality = 1,
     contacts = true,
     closed = false;
@@ -153,15 +159,22 @@ export async function createScene(canvas, signal, onLost, invalidate) {
     for (const section of sections) section.dispose();
     drops?.dispose();
     trail?.dispose();
+    releaseMotion?.();
     actor?.dispose();
     shared?.dispose();
-    if (app) app.destroy();
+    if (app?.graphicsDevice) app.destroy();
     else device.destroy();
   }
   signal.addEventListener('abort', dispose, { once: true });
   try {
-    app = new Application(canvas, { graphicsDevice: device });
-    app.autoRender = false;
+    app = new AppBase(canvas);
+    initScene(app, device, {
+      systems: [AnimComponentSystem],
+      handlers: [TextureHandler, RenderHandler],
+      soundManager: new SoundManager(),
+    });
+    if (device.deviceType === DEVICETYPE_WEBGL2) app.scene.clusteredLightingEnabled = false;
+    else app.scene.lighting.shadowsEnabled = false;
     app.scene.fog.type = 'linear';
     app.scene.fog.start = 12;
     app.scene.fog.end = 174;
@@ -200,6 +213,7 @@ export async function createScene(canvas, signal, onLost, invalidate) {
     }
     actor = await model(app, 'courier', signal);
     pose = animate(actor);
+    releaseMotion = registerGameplayMotion({ animations: [actor.root.anim] });
     const h = shared.nodes;
     drops = createEffectBatch(device, h.Drop, low ? 10 : 24);
     trail = createEffectBatch(device, h.Trail, low ? 4 : 12);

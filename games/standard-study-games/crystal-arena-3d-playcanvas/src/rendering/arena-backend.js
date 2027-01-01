@@ -1,3 +1,4 @@
+import {SoundManager} from 'playcanvas';
 import {reportGraphicsDiagnostic} from 'studyverse/sdk';
 import {openStage} from '../platform-display.js';
 import {createPoseWork} from './pose-work.js';
@@ -13,7 +14,7 @@ export async function createArenaBackend({canvas,layout,assets,signal,camera,qua
     poses?.reset();
     availability(ok,message,recovering);
   }
-  const stage=await openStage(canvas,signal,status);
+  const stage=await openStage(canvas,signal,status,{createAudio:()=>new SoundManager()});
   quality.connect(stage.clock.getStats);
   const presentation=createAssetPresentation(assets.meshes);
   function dispose(){
@@ -39,7 +40,7 @@ export async function createArenaBackend({canvas,layout,assets,signal,camera,qua
       const frame=camera.frame(view,size.width,size.height);
       const visuals=crystals.frame(view,frame.reduced);
       const commands=presentation.frame(view,frame.reduced,visuals);
-      poses.prepare(commands,view.elapsed);
+      poses.prepare(commands);
       temple.submit(commands,size.contacts);
       stage.render(frame.eye,frame.target);
       labels.update(view,visuals,stage.camera,size.cssWidth,size.cssHeight);

@@ -32,9 +32,36 @@ test('persistent player and cooldowns on layout change',()=>{
  const {state}=stateFor('multiple_select',100);state.player.x=17;state.player.z=0;assert(state.useSkill('blink'));const cd=state.cooldowns();state.replace(createQuestionMode(fixture('flashcard')));assert.deepEqual(state.cooldowns(),cd);assert(Math.hypot(state.player.x,state.player.z)<=state.layout.radius-.4);const p=validPlayerPosition(state.player,state.layout);assert.deepEqual(p,{x:state.player.x,z:state.player.z});
 });
 test('host-authoritative eligibility and revision-bound acknowledgment',()=>{
- let current={index:0,total:2,revision:1,item:fixture('multiple_choice'),answer:null,checkMode:'review_at_end',remainingSeconds:null},calls=[],acks=[];
+ let current={index:0,total:2,revision:1,item:fixture('multiple_choice'),answer:null,checkMode:'after_answering',encounter:{mode:'completion',pass:1,eligible:false,canAdvance:false},remainingSeconds:null},calls=[],acks=[];
  const ctx={getState:()=>current,submit:(a,r)=>{calls.push(['submit',r,a]);return true;},next:r=>{calls.push(['next',r]);return true;},requestFinish:r=>{calls.push(['finish',r]);return true;},requestExit:()=>true};
- const requests=createSessionRequests(ctx,{onPending(){},onFailure(){assert.fail('unexpected failure');},onState:(s,b,ack)=>acks.push(ack),timeout:1000});requests.receive(current);const answer={kind:'single_choice',choiceId:'item-0'};assert(requests.issue('submit',answer));assert(!requests.issue('submit',answer));requests.receive({...current,remainingSeconds:10});assert.equal(requests.pending(),'submit');current={...current,revision:2,answer};requests.receive(current);assert.equal(acks.at(-1),'submit');assert(canAdvance(current));assert(!canFinish(current));assert(requests.issue('next'));current={...current,index:1,revision:3,answer:null};requests.receive(current);assert.equal(acks.at(-1),'next');assert(!canFinish(current));current={...current,revision:4,answer};requests.receive(current);assert(canFinish(current));assert(requests.issue('finish'));current={...current,revision:5};requests.receive(current);assert.equal(acks.at(-1),'finish');assert.equal(calls.length,3);requests.dispose();
+ const requests=createSessionRequests(ctx,{onPending(){},onFailure(){assert.fail('unexpected failure');},onState:(s,b,ack)=>acks.push(ack),timeout:1000});
+ requests.receive(current);
+ const answer={kind:'single_choice',choiceId:'item-0'};
+ assert(requests.issue('submit',answer));
+ assert(!requests.issue('submit',answer));
+ requests.receive({...current,remainingSeconds:10});
+ assert.equal(requests.pending(),'submit');
+ current={...current,revision:2,answer,encounter:{...current.encounter,canAdvance:true}};
+ requests.receive(current);
+ assert.equal(acks.at(-1),'submit');
+ assert(canAdvance(current));
+ assert(!canFinish(current));
+ assert(requests.issue('next'));
+ current={...current,index:1,revision:3,answer:null,encounter:{...current.encounter,canAdvance:false}};
+ requests.receive(current);
+ assert.equal(acks.at(-1),'next');
+ assert(!canFinish(current));
+ current={...current,revision:4,answer,encounter:{...current.encounter,eligible:true}};
+ requests.receive(current);
+ assert(canFinish(current));
+ assert(requests.issue('finish'));
+ current={...current,revision:5};
+ requests.receive(current);
+ assert.equal(acks.at(-1),'finish');
+ assert.equal(calls.length,3);
+ requests.dispose();
+ assert(!canFinish({...current,encounter:undefined}));
+ assert(!canAdvance({...current,index:0,encounter:undefined}));
  for(const mode of ['completion','mastery']){const s={...current,encounter:{mode,eligible:false,canAdvance:true}};assert(canAdvance(s));assert(!canFinish(s));assert(canFinish({...s,encounter:{mode,eligible:true,canAdvance:false}}));}
 });
 test('authored assets decode and match committed bytes',()=>{
@@ -42,7 +69,7 @@ test('authored assets decode and match committed bytes',()=>{
 });
 
 test('navigation supersedes a pending response and stale modal revisions cannot submit',()=>{
- let current={index:0,total:2,revision:3,item:fixture('multiple_choice'),answer:null,editing:false,remainingSeconds:null},calls=0,failures=0;
+ let current={index:0,total:2,revision:3,item:fixture('multiple_choice'),answer:null,editing:false,encounter:{mode:'mastery',pass:1,eligible:false,canAdvance:false},remainingSeconds:null},calls=0,failures=0;
  const ctx={getState:()=>current,submit:()=>{calls++;return true;},next:()=>true,requestFinish:()=>true,requestExit:()=>true};
  const requests=createSessionRequests(ctx,{onPending(){},onState(){},onFailure(){failures++;},timeout:1000});requests.receive(current);const old=current;assert(requests.issue('submit',{kind:'single_choice',choiceId:'item-0'},old));current={...current,index:1,revision:4};requests.receive(current);assert.equal(requests.pending(),null);assert(!requests.issue('submit',{kind:'single_choice',choiceId:'item-0'},old));assert.equal(calls,1);assert.equal(failures,0);assert(requests.issue('submit',{kind:'single_choice',choiceId:'item-0'},current));requests.dispose();
 });
@@ -74,7 +101,7 @@ test('session actions use four exclusive grid areas and the responsive layout is
 
 
 test('one finish gesture uses the current eligible host revision and locks duplicate requests',()=>{
- let current={index:2,total:3,revision:9,item:fixture('multiple_choice'),answer:{kind:'single_choice',choiceId:'item-0'},editing:false,remainingSeconds:20},sent=[];
+ let current={index:2,total:3,revision:9,item:fixture('multiple_choice'),answer:{kind:'single_choice',choiceId:'item-0'},editing:false,encounter:{mode:'completion',pass:1,eligible:true,canAdvance:false},remainingSeconds:20},sent=[];
  const ctx={getState:()=>current,requestFinish:r=>{sent.push(r);return true;}};
  const req=createSessionRequests(ctx,{onPending(){},onFailure(){assert.fail('unexpected failure');},onState(){}});
  const shown={...current,revision:8,remainingSeconds:21};req.receive(current);

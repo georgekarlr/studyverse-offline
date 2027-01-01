@@ -5,11 +5,11 @@
 - [Standard Study](standard-study-games) contains Car Parking, Cargo Crane, Maze Quest and Crystal Arena.
 - [Study Session](study-session-games) contains Boss Arena, Breakwater Rush, Crystal Arena and Crystal Boss Arena.
 
-## Migration status
+## Import a game
 
-All eight projects are awaiting migration to StudyVerse SDK 11.0.0. The platform and the games use PlayCanvas 2.25.0. The current compiler rejects the old application constructor in all eight projects and SDK namespace imports in seven. Keep existing installations and saves until the replacement project passes compilation and Live Test.
+All eight games use StudyVerse SDK 11.0.0 and the platform’s PlayCanvas 2.25.0 package. In **Games**, choose the matching category, start a new project and import one complete game folder from this repository on **main**. Check the parent category when selecting Crystal Arena. Run **Live Test**, save the module and install it. Existing offline copies keep their own code and saves.
 
-SDK 11 uses named package imports, `AppBase` and `AppOptions`. Call `registerPlayCanvasApp(app)` after initialization for managed graphics, loading and gameplay. See the [platform guide](../docs/offline-game-decoders.md).
+Each game initializes a native `AppBase` with `AppOptions`, registers it with StudyVerse and uses the PlayCanvas frame loop. The games import only the systems and handlers their scenes need. See the [platform guide](../docs/offline-game-decoders.md).
 
 ## Run the checks
 
@@ -21,7 +21,7 @@ npm --prefix games ci --ignore-scripts
 npm run test:games
 ```
 
-The compiler check builds the platform PlayCanvas package and compiles a native starter. It checks every project against the compiler and reports the exact outstanding migration errors. Unexpected errors fail the check. Once a project compiles with SDK 11, remove its entry from the [pending list](../tests/games/catalog.test.ts) to guard against regressions.
+The [catalog check](../tests/games/catalog.test.ts) builds the platform PlayCanvas package and compiles the native starter and every game. It loads each scene with its packaged assets on the PlayCanvas null graphics device, submits frames and checks host pause, resume and cleanup. This device does not draw pixels.
 
 The catalog suite checks gameplay, portable copies and packaged assets. Passing these checks still leaves device testing in Live Test. Use `npm --prefix games test` to run the catalog suite alone.
 

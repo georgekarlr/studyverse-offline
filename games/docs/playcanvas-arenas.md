@@ -1,6 +1,6 @@
 # PlayCanvas games in StudyVerse Offline
 
-The eight projects live under `games/` on [StudyVerse Offline main](https://github.com/georgekarlr/studyverse-offline/tree/main/games). All eight still need migration to SDK 11.0.0. See the [compiler checks](../README.md#run-the-checks) for the current status. Keep existing installations until each project passes compilation and Live Test.
+The eight projects live under `games/` on [StudyVerse Offline main](https://github.com/georgekarlr/studyverse-offline/tree/main/games). They use StudyVerse SDK 11.0.0 and PlayCanvas 2.25.0. The [catalog checks](../README.md#run-the-checks) compile every project against the platform’s offline engine.
 
 ## Choose your game
 
@@ -12,15 +12,15 @@ The eight projects live under `games/` on [StudyVerse Offline main](https://gith
 | [Boss Arena 3D – PlayCanvas](../study-session-games/boss-arena-3d-playcanvas) | Study Session Games | Completion or Mastery with Check After Answering |
 | [Breakwater Rush 3D](../study-session-games/breakwater-rush-3d-playcanvas) | Study Session Games | Completion or Mastery with Check After Answering |
 | [Crystal Arena 3D – PlayCanvas](../standard-study-games/crystal-arena-3d-playcanvas) | Standard Study Games | Multiple Select |
-| [Crystal Arena 3D Session – PlayCanvas](../study-session-games/crystal-arena-3d-playcanvas) | Study Session Games | Standard, Completion or Mastery |
+| [Crystal Arena 3D Session – PlayCanvas](../study-session-games/crystal-arena-3d-playcanvas) | Study Session Games | Completion or Mastery with Check After Answering |
 | [Crystal Boss Arena 3D – PlayCanvas](../study-session-games/crystal-boss-arena-3d-playcanvas) | Study Session Games | Completion or Mastery with Check After Answering |
 
-## Import a project after migration
+## Import a project
 
 1. While connected, open **Games** in StudyVerse Offline and select the category in the table.
 2. Create a new local project and choose **Import from GitHub**. Enter [StudyVerse Offline](https://github.com/georgekarlr/studyverse-offline), choose **main** and open `games/`.
 3. Select the complete folder linked above. The two Crystal Arena folders share the same final name, so check the parent category. Save as a separate game and let StudyVerse prepare the PlayCanvas package and offline assets.
-4. Choose the title shown in the table when configuring study. Start with automatic graphics.
+4. Run **Live Test** on your device, then save and install the game. Choose its title when configuring study. Start with automatic graphics.
 
 ## How to play
 
@@ -38,6 +38,6 @@ The eight projects live under `games/` on [StudyVerse Offline main](https://gith
 
 ## Graphics and recovery
 
-SDK 11.0.0 uses PlayCanvas 2.25.0. Once a project is ready, reimport the complete game folder. Existing local copies keep their previous code. WebGPU cameras use reversed depth to keep distant surfaces distinct. WebGL 2 uses standard depth. The game selects the graphics path automatically. For slower devices try 30 FPS, lower resolution and shadows off. Anti-aliasing uses PlayCanvas multisampling where supported. Turn it off to release the extra render targets. Study text stays at screen resolution. Materials and lighting can look different from the original editions.
+To update an existing installation, import the complete game folder as a separate project. Existing local copies keep their previous code. WebGPU cameras use reversed depth to keep distant surfaces distinct. WebGL 2 uses standard depth. The game selects the graphics path automatically. For slower devices try 30 FPS, lower resolution and shadows off. Anti-aliasing uses PlayCanvas multisampling where supported. Turn it off to release the extra render targets. Study text stays at screen resolution. Materials and lighting can look different from the original editions.
 
 Boss Arena shows engine render time on the CPU. Both Crystal Arena games show scene preparation time and recent frame intervals. GPU timing appears in Crystal Arena when the platform supplies it. The frame rate measures presented frames. A frame limit can reduce this number even when input and simulation run more often. On a graphics interruption, allow the game to recover. If the recovery message persists, reopen the game with graphics acceleration enabled.

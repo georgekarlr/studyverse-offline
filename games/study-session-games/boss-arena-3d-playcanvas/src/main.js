@@ -178,7 +178,7 @@ export function renderSession(ctx){
   }
   root.classList.toggle('ba-reduced-motion',reducedMotion);lifetime.listen(root,'keydown',menuKey);
   function drawHud(v=encounter.view(),world=null){
-    lastHud=performance.now();const notice=announcements.view();const visible=!blocking()&&notice.visible;if(announcement.hidden===visible)announcement.hidden=!visible;if(announcement.textContent!==notice.text)announcement.textContent=notice.text;
+    const notice=announcements.view();const visible=!blocking()&&notice.visible;if(announcement.hidden===visible)announcement.hidden=!visible;if(announcement.textContent!==notice.text)announcement.textContent=notice.text;
     const mv=world??motion.view();
     const sk=world??skills.view(),blocked=blocking()||!canUse();hud.update(v,latest,sk);skillBar.update(sk,blocked);pause.disabled=blocked;info.disabled=blocked;cameraButton.disabled=blocked&&!cameraOpen;
     encounterStatus.update(sk,mv.guardianAction);
@@ -246,7 +246,7 @@ export function renderSession(ctx){
       }
       catch(e){reportGraphicsDiagnostic({code:'unknown_error',stage:'render',severity:'error',rendererKind:scene?.kind});error('Unable to render arena. Return to StudyVerse and reopen the encounter.');}
     }
-    if(hudNeeded){const hudStart=performance.now();lastHudState=hudState;drawHud(encounterView,frameWorld);if(live)pendingHud+=performance.now()-hudStart;}
+    if(hudNeeded){lastHud=now;const hudStart=performance.now();lastHudState=hudState;drawHud(encounterView,frameWorld);if(live)pendingHud+=performance.now()-hudStart;}
   }
   function keytrap(e){if(e.key!=='Tab')return;const scope=!overlay.hidden?panel:cameraOpen?cameraPanel.root:null;if(!scope)return;const nodes=Array.from(scope.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),summary,a[href],[tabindex="0"]')).filter(n=>!n.closest('[hidden]')&&n.getClientRects().length);if(!nodes.length){e.preventDefault();return;}const first=nodes[0],last=nodes[nodes.length-1],focused=document.activeElement;if(e.shiftKey&&(focused===first||focused===scope||!scope.contains(focused))){e.preventDefault();last.focus();}else if(!e.shiftKey&&(focused===last||!scope.contains(focused))){e.preventDefault();first.focus();}}
   lifetime.listen(root,'keydown',keytrap);

@@ -1,6 +1,6 @@
 # Crystal Boss Arena 3D WASM performance guide
 
-These notes describe retired WebAssembly editions. See the [PlayCanvas catalog](playcanvas-arenas.md) for the projects in StudyVerse Offline and their SDK 11 migration status.
+These notes describe retired WebAssembly editions. See the [PlayCanvas catalog](playcanvas-arenas.md) for the projects in StudyVerse Offline and their import instructions.
 
 ## What changes while playing
 

@@ -1,4 +1,4 @@
-import * as platform from 'studyverse/sdk';
+import {getPerformanceProfile} from 'studyverse/sdk';
 import {multiply,multiplyFixed,transform,beginMatrixFrame,endMatrixFrame,warmMatrixPool,matrixFrameGrowth} from './math3d.js';
 import {sceneryObstructsView} from './arena-motion.js';
 import {createCameraAnchor} from './arena-ux.js';
@@ -27,10 +27,10 @@ export function openArena(canvas,onLost,onContext,signal){
 }
 
 export function createScene(stage,assets){
-  let composite,shieldRenderer,closed=false,report=null,ambient;
+  let composite,shieldRenderer,closed=false,report=null;
   function dispose(){
     if(closed)return;
-    closed=true;ambient?.dispose();shieldRenderer?.dispose();composite?.dispose();stage.dispose();
+    closed=true;shieldRenderer?.dispose();composite?.dispose();stage.dispose();
   }
   try{
   const frustum=createVisibility(),shieldPlan=createShieldPlan(frustum.visibleSphere);
@@ -99,23 +99,19 @@ export function createScene(stage,assets){
   // Only ambient motes use a deferred visual clock. Guardian telegraphs,
   // movement, summons, protection and damage always use the encounter clock.
   const motes=new Float32Array(budget.particles*3);
-  let moteTime=0,hasMotes=false;
-  function sampleMotes(){
-   for(let i=0;i<budget.particles;i++){
-    const angle=i*2.399+moteTime*.08,r=5+(i%5)*1.3;
-    motes[i*3]=Math.sin(angle)*r;
-    motes[i*3+1]=.7+(i%7)*.47+Math.sin(moteTime+i)*.2;
-    motes[i*3+2]=Math.cos(angle)*r;
-   }
-   hasMotes=true;
-  }
-  ambient=platform.createAnimationScheduler?.({budgetMs:1});
-  ambient?.add(sampleMotes,{far:true});
+  let moteFrames=0,previousCount=0;
   function renderParticles(t,dt){
-   moteTime=t;
-   if(!hasMotes||!ambient||dt<=0)sampleMotes();
-   else ambient.update(dt);
-   const count=Math.ceil(budget.particles*(platform.getPerformanceProfile?.().particleScale??1));
+   const {particleScale,farAnimationInterval}=getPerformanceProfile();
+   const count=Math.ceil(budget.particles*particleScale);
+   if(dt<=0||count!==previousCount||++moteFrames>=farAnimationInterval){
+    previousCount=count;moteFrames=0;
+    for(let i=0;i<count;i++){
+     const angle=i*2.399+t*.08,r=5+(i%5)*1.3;
+     motes[i*3]=Math.sin(angle)*r;
+     motes[i*3+1]=.7+(i%7)*.47+Math.sin(t+i)*.2;
+     motes[i*3+2]=Math.cos(angle)*r;
+    }
+   }
    for(let i=0;i<count*3;i+=3)draw('facet',transform(motes[i],motes[i+1],motes[i+2],.035,.045,.035),'cyan',.8);
   }
   function render(world,settings){

@@ -1,4 +1,5 @@
-import {Application,createGraphicsDevice,DEVICETYPE_WEBGPU,DEVICETYPE_WEBGL2} from 'playcanvas';
+import {AppBase,LightComponentSystem,SoundManager,createGraphicsDevice,DEVICETYPE_WEBGPU,DEVICETYPE_WEBGL2} from 'playcanvas';
+import {initScene} from '../surface.js';
 import {getPerformanceProfile,attachContextLossHandler} from 'studyverse/sdk';
 import {ArenaStartupError,fail} from '../arena-errors.js';
 import {createArenaCamera} from './camera.js';
@@ -51,7 +52,7 @@ export async function createPlayCanvasScene({assets,canvas,layout,signal,onAvail
     signal.removeEventListener('abort',dispose);
     recovery?.dispose();
     display?.dispose();poses?.dispose();temple?.dispose();
-    if(app)app.destroy();else device.destroy();
+    if(app?.graphicsDevice)app.destroy();else device.destroy();
     element.remove();
   }
   function lost(){
@@ -70,8 +71,8 @@ export async function createPlayCanvasScene({assets,canvas,layout,signal,onAvail
   try{
     if(signal.aborted)fail('cancelled');
     canvas.append(element);
-    app=new Application(element,{graphicsDevice:device});
-    app.autoRender=false;
+    app=new AppBase(element);
+    initScene(app,device,{systems:[LightComponentSystem],soundManager:new SoundManager()});
     camera=createArenaCamera(app);
     display=createDisplay(app,camera.component);
     poses=createPoseScheduler(assets.meshes);
@@ -87,7 +88,7 @@ export async function createPlayCanvasScene({assets,canvas,layout,signal,onAvail
       camera.frame(view,device.width,device.height);
       const commands=presentation.frame(view,reduced,getPerformanceProfile().particleScale??1);
       mark?.('effects');
-      poses.prepare(commands,view.elapsed);
+      poses.prepare(commands);
       temple.submit(commands,display.contacts);
       mark?.('animation');
       app.renderNextFrame=true;

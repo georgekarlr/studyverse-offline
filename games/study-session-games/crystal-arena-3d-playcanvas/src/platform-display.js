@@ -1,37 +1,35 @@
-import {Application,Entity,Color,createGraphicsDevice,DEVICETYPE_WEBGPU,DEVICETYPE_WEBGL2} from 'playcanvas';
+import {AppBase,LightComponentSystem,Entity,Color,createGraphicsDevice,DEVICETYPE_WEBGPU,DEVICETYPE_WEBGL2} from 'playcanvas';
 import {createLoop,attachContextLossHandler,getPerformanceProfile,reportGraphicsDiagnostic} from 'studyverse/sdk';
-import {createSurface} from './surface.js';
+import {initScene,createSurface} from './surface.js';
 
-// One application per sandbox. Run input and simulation even on capped ticks.
-// The SDK listener grants presentation for the current PlayCanvas tick only.
+// The managed update supplies native delta time on every tick. Only an
+// eligible presentation calls the loop callback. Consume both signals once,
+// before PlayCanvas tests renderNextFrame, even at a lower display cap.
 export function createDisplayClock(app){
-  let callback,due=false;
-  const clock=createLoop(()=>{due=true;},{onVisibilityChange:subscribe});
+  let callback,listener,updated=false,due=false,now=performance.now();
+  const clock=createLoop(()=>{due=true;},{
+    input(dt){now+=dt*1000;updated=true;}
+  });
   function tick(){
-    const present=due;
-    due=false;
-    if(callback&&!document.hidden)callback(performance.now(),present);
-  }
-  function subscribe(){
-    app.off('framerender',tick);
-    if(callback&&!document.hidden)app.on('framerender',tick);
-    due=false;
+    const present=due,ready=updated;
+    updated=due=false;
+    if(ready&&clock.isRunning())callback(now,present);
   }
   function stop(){
-    callback=null;
-    app.off('framerender',tick);
+    listener?.off();
+    listener=callback=null;
+    updated=due=false;
     clock.stop();
-    due=false;
   }
   return {app,getStats:clock.getStats,start(fn){
-    if(callback===fn)return;
     callback=fn;
+    if(listener)return;
     clock.start(app);
-    subscribe();
+    listener=app.on('framerender',tick);
   },stop,dispose(){stop();clock.dispose();}};
 }
 
-export async function openStage(canvas,signal,availability,zUp=false){
+export async function openStage(canvas,signal,availability,{zUp=false,createAudio}={}){
   const low=getPerformanceProfile().tier==='low';
   const device=await createGraphicsDevice(canvas,{
     deviceTypes:low?[DEVICETYPE_WEBGL2]:[DEVICETYPE_WEBGPU,DEVICETYPE_WEBGL2],
@@ -62,11 +60,11 @@ export async function openStage(canvas,signal,availability,zUp=false){
     recovery?.dispose();
     clock?.dispose();
     surface?.dispose();
-    if(app)app.destroy();else device.destroy();
+    if(app?.graphicsDevice)app.destroy();else device.destroy();
   }
   try{
-    app=new Application(canvas,{graphicsDevice:device});
-    app.autoRender=false;
+    app=new AppBase(canvas);
+    initScene(app,device,{systems:[LightComponentSystem],soundManager:createAudio?.()});
     const camera=new Entity('Scene camera',app);
     camera.addComponent('camera',{reverseZ:device.deviceType===DEVICETYPE_WEBGPU,clearColor:new Color(.06,.095,.15),fov:60,nearClip:.1,farClip:zUp?14000:512});
     // The Z-up scene and HTML labels share a world-to-clip matrix.

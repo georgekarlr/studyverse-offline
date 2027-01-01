@@ -1,7 +1,5 @@
 # Import a Standard Study 3D game
 
-> This project is awaiting SDK 11 migration. Check the [catalog status](../README.md#migration-status) before using the import instructions below.
-
 The four PlayCanvas games are separate Standard Study modules. Choose Car Parking 3D or Maze Quest 3D for Multiple Choice, Cargo Crane 3D for Matching, or Crystal Arena 3D for Multiple Select.
 
 ## GitHub

@@ -23,6 +23,10 @@ for (const [folder, type] of Object.entries(categories)) {
       const scripts = files.filter(path => path.endsWith('.js'))
         .map(path => readFileSync(join(game, path), 'utf8')).join('\n');
       assert.match(scripts, /\bfrom\s*['"]playcanvas['"]/, game);
+      assert.equal(scripts.match(/\bnew AppBase\(/g)?.length,1,game);
+      assert.equal(scripts.match(/\bapp\.init\(/g)?.length,1,game);
+      assert.equal(scripts.match(/\bregisterPlayCanvasApp\(app\)/g)?.length,1,game);
+      assert.doesNotMatch(scripts,/\bApplication\b|createAnimationScheduler|import\s+\*.*from ['"]studyverse\/sdk['"]/,game);
       assert.equal(scripts.match(/\bapp\.start\s*\(/g)?.length,1,game);
       assert.match(scripts,/\.start\(\s*(?:\w+\.)?app\s*\)/,game);
       assert.match(scripts,/observeViewport\(app,/,game);

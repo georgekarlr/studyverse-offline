@@ -1,7 +1,7 @@
 import './styles/base.css';
 import './styles/hud.css';
 import './styles/controls-layout.css';
-import {reportGraphicsDiagnostic} from 'studyverse/sdk';
+import {isGameplayPaused,reportGraphicsDiagnostic} from 'studyverse/sdk';
 import {safeArenaMessage} from './arena-errors.js';
 import {createArenaState} from './arena-state.js';
 import {createArenaController} from './arena-controller.js';
@@ -53,7 +53,7 @@ export function renderSession(ctx){
   else {state.setPhase('waiting');notice('Use the StudyVerse session controls to review or exit.');updatePause();}
  }
  function acceptedResponse(s){if(!accepted(s))return;state.setPhase('waiting');if(dialogs.isOpen())dialogs.forceClose();updatePause();
-  if(s.checkMode==='after_answering'&&s.feedback){const key=encounterKey(s)+'|'+s.revision;if(handledFeedback!==key){handledFeedback=key;feedbackModal(dialogs,s.feedback,proceed);}return;}
+  if(s.feedback){const key=encounterKey(s)+'|'+s.revision;if(handledFeedback!==key){handledFeedback=key;feedbackModal(dialogs,s.feedback,proceed);}return;}
   proceed();
  }
  function install(s,initial=false,defer=false){if(disposed)return;mode=createQuestionMode(s.item);draft={};handledFeedback=null;waitingContinue=false;if(!state)state=createArenaState(mode);else state.replace(mode);state.transition(0);if(s.answer){mode.restore(s.answer,state.crystals);if(s.answer.kind==='exact_text')draft.answers=[...s.answer.answers];if(s.answer.kind==='flashcard')draft.revealed=!!s.answer.reviewed;}controller?.invalidate();progress();if(defer)return;introduce(s,initial);
@@ -62,13 +62,47 @@ export function renderSession(ctx){
   if(!mode.modal)reference(dialogs,mode,initial);
   else notice('Fill four energy holders to unlock the study question.');
  }
- function transform(s){transitionFrame?.off();if(dialogs.isOpen())dialogs.forceClose();state.setPhase('transforming');updatePause();let previous=performance.now(),elapsed=0,emerge=false;const duration=camera.view().reduced?60:380;
-  function frame(){const now=performance.now();if(disposed)return;if(host?.remainingSeconds===0){transitionFrame?.off();transitionFrame=null;updatePause();return;}const dt=Math.min(100,now-previous);previous=now;if(host?.encounter?.paused||hidden||graphicsBlocked){return;}elapsed+=dt;const fraction=Math.min(1,elapsed/duration);state.transition(fraction);controller?.invalidate();if(fraction<1){return;}try{if(!emerge){install(host,false,true);state.setPhase('emerging');state.transition(0);elapsed=0;emerge=true;updatePause();}else{transitionFrame?.off();transitionFrame=null;state.setPhase('playing');state.transition(0);introduce(host);controller?.invalidate();}}catch{transitionFrame?.off();transitionFrame=null;graphicsBlocked=true;updatePause();dialogs.result('This question cannot fit in the arena. Use the session controls to exit.',()=>requests.issue('exit'));}}
-  transitionFrame=renderer.app.on("update",frame);
+ function transform(){
+  transitionFrame?.off();
+  if(dialogs.isOpen())dialogs.forceClose();
+  state.setPhase('transforming');
+  updatePause();
+  let elapsed=0,emerge=false;
+  const duration=camera.view().reduced?60:380;
+  function stop(){transitionFrame?.off();transitionFrame=null;}
+  function frame(dt){
+   if(disposed)return;
+   if(host?.remainingSeconds===0){stop();updatePause();return;}
+   if(isGameplayPaused()||host?.encounter?.paused||hidden||graphicsBlocked)return;
+   elapsed+=Math.min(100,dt*1000);
+   const fraction=Math.min(1,elapsed/duration);
+   state.transition(fraction);
+   controller?.invalidate();
+   if(fraction<1)return;
+   try{
+    if(!emerge){
+     install(host,false,true);
+     state.setPhase('emerging');
+     state.transition(0);
+     elapsed=0;emerge=true;updatePause();
+    }else{
+     stop();
+     state.setPhase('playing');
+     state.transition(0);
+     introduce(host);
+     controller?.invalidate();
+    }
+   }catch{
+    stop();
+    graphicsBlocked=true;updatePause();
+    dialogs.result('This question cannot fit in the arena. Use the session controls to exit.',()=>requests.issue('exit'));
+   }
+  }
+  transitionFrame=renderer.app.on('update',frame);
  }
  function receive(s,before,ack){host=s;progress();if(!state||loading)return;
   const changed=before&&(encounterKey(s)!==encounterKey(before)||ack==='next'||before.editing!==s.editing&&s.editing||accepted(before)&&!accepted(s));
-  if(changed){transform(s);return;}
+  if(changed){transform();return;}
   if(['transforming','emerging'].includes(state.phase())){updatePause();return;}
   if(accepted(s)&&(!before||!accepted(before)||ack==='submit'))acceptedResponse(s);
   else if(waitingContinue&&!s.encounter?.paused)proceed();
@@ -82,7 +116,7 @@ export function renderSession(ctx){
  listen(ui('question'),'click',openQuestion);listen(ui('info'),'click',openInfo);listen(ui('return'),'click',returnCrystal);
  listen(field,'pointerdown',e=>{if(!interactive()||!renderer)return;const pick=renderer.pick(e.clientX,e.clientY);if(pick&&state.select(pick.kind,pick.id)){controller?.invalidate();if(pick.kind==='energy'&&state.phase()==='complete'){e.preventDefault();finishArena();}}});
  async function start(){
-  let stage='question_service';try{host=ctx.getState();if(!host?.item)throw Error('No study item');mode=createQuestionMode(host.item);state=createArenaState(mode);updatePause();
+  let stage='question_service';try{host=ctx.getState();if(!host?.item||!host.encounter||host.checkMode!=='after_answering')throw Error('Continuous session required.');mode=createQuestionMode(host.item);state=createArenaState(mode);updatePause();
    stage='asset_read';assets=await loadArenaAssets(signal,(done,total)=>notice('Preparing offline graphics · '+done+'/'+total));if(disposed){assets.dispose();return;}
    stage='ui';root.style.setProperty('--ca-art','url("'+assets.uiUrl+'")');const image=new Image();image.src=assets.uiUrl;await image.decode();if(disposed)return;root.classList.add('ca-art-ready');
    stage='render';renderer=await createGpuScene({assets,canvas:root.querySelector('canvas'),labels:root.querySelector('[data-world-labels]'),layout:state.layout,signal,camera,quality,onAvailability(ok,message,recovering=false){graphicsBlocked=!ok;updatePause();controller?.invalidate();notice(message);if(!ok&&!recovering)dialogs.result(message,()=>requests.issue('exit'));}});if(disposed){renderer.dispose();return;}

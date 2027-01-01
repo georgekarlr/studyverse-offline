@@ -1,6 +1,6 @@
 # Playing the 3D WASM editions
 
-These notes describe retired WebAssembly editions. See the [PlayCanvas catalog](playcanvas-arenas.md) for the projects in StudyVerse Offline and their SDK 11 migration status.
+These notes describe retired WebAssembly editions. See the [PlayCanvas catalog](playcanvas-arenas.md) for the projects in StudyVerse Offline and their import instructions.
 
 ## Choosing a camera in Boss Arena 3D WASM
 

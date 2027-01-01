@@ -19,6 +19,7 @@ async function sync(name,folders){
 
 await sync('model-library.js',[...driving,boss]);
 await sync('gpu-view.js',driving);
+await sync('startup-errors.js',driving);
 await sync('playcanvas-batches.js',driving);
 await sync('game-keyboard.js',[...stages,duel,rush]);
 await sync('surface.js',[...stages,duel,rush]);
@@ -26,4 +27,5 @@ await sync('platform-display.js',stages);
 await sync('asset-stream.js',[...driving,boss,...[...crystals,duel].map(dir=>dir+'/rendering')]);
 await sync('rendering/graphics-report.js',crystals);
 await sync('rendering/arena-backend.js',crystals);
+await sync('rendering/pose-work.js',crystals);
 await sync('audio/arena-audio.js',[...crystals,duel]);

@@ -1,5 +1,19 @@
-import {CameraFrame} from 'playcanvas';
-import {observeViewport,registerGraphicsEffects} from 'studyverse/sdk';
+import {AppOptions,CameraComponentSystem,RenderComponentSystem,CameraFrame} from 'playcanvas';
+import {registerPlayCanvasApp,observeViewport,registerGraphicsEffects} from 'studyverse/sdk';
+
+// Every scene supplies just the extra systems and resources it uses.
+// The game submits explicit frames, including the first frame before play.
+export function initScene(app,device,{systems,handlers=[],soundManager}){
+  const options=new AppOptions();
+  options.graphicsDevice=device;
+  options.devtools=false;
+  options.componentSystems=[CameraComponentSystem,RenderComponentSystem,...systems];
+  options.resourceHandlers=handlers;
+  options.soundManager=soundManager;
+  app.init(options);
+  app.autoRender=false;
+  registerPlayCanvasApp(app);
+}
 
 // CSS determines layout. The platform applies dynamic resolution once, within
 // the scene's detail and pixel limits. Never resize the backing store by hand.

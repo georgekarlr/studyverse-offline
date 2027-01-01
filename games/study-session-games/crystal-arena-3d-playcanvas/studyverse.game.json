@@ -15,12 +15,12 @@
     "ordering"
   ],
   "session_requirements": {
-    "progressionPolicy": "any",
+    "progressionPolicy": "continuous_only",
     "allowedEncounterModes": [
-      "standard",
       "completion",
       "mastery"
     ],
-    "defaultEncounterMode": "standard"
+    "defaultEncounterMode": "completion",
+    "requiredCheckMode": "after_answering"
   }
 }

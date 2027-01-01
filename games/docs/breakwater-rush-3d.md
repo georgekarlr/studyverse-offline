@@ -1,12 +1,10 @@
 # Breakwater Rush 3D
 
-> This project is awaiting SDK 11 migration. Check the [catalog status](../README.md#migration-status) before using the import instructions below.
-
 Cross eight obstacles in a row to unlock a study question. Answer it and choose **Next run** to race a different route.
 
 ![Two drones and a locked target on Piston Pier, the second of eight obstacles](breakwater-rush-3d.png)
 
-## Install after migration
+## Install
 
 1. While connected, open **Games → Study Session Games**. Create a separate local project and select **Import from GitHub**.
 2. Enter [georgekarlr/studyverse-offline](https://github.com/georgekarlr/studyverse-offline). Choose `main` and open `games/study-session-games/`. For an existing copy, use **Pull from GitHub**, check the source and model changes together and save the module.

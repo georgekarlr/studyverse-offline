@@ -1,5 +1,5 @@
 // Common safe startup contract; each independently imported game owns its copy.
-import * as runtimeSdk from 'studyverse/sdk';
+import {reportGraphicsDiagnostic} from 'studyverse/sdk';
 export function failAt(code,stage,message){const error=new Error(message);error.startup={code,stage,message};return error;}
 export function describe(error,stage){
  if(error?.startup)return error.startup;
@@ -9,7 +9,7 @@ export function describe(error,stage){
 }
 export function reportFailure(error,stage,rendererSupport){
  const failure=describe(error,stage);
- runtimeSdk.reportGraphicsDiagnostic({code:failure.code,stage:failure.stage,severity:'error',...(rendererSupport?{rendererSupport}:{}),safeNote:failure.message});
+ reportGraphicsDiagnostic({code:failure.code,stage:failure.stage,severity:'error',...(rendererSupport?{rendererSupport}:{}),safeNote:failure.message});
  console.error(failure.message);
  return failure.message;
 }

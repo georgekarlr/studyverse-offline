@@ -18,47 +18,48 @@ test('portable projects contain the maintained platform adapters',()=>{
   execFileSync(process.execPath,['tools/sync-game-display.mjs','--check'],{cwd:new URL('../',import.meta.url)});
 });
 
-test('capped ticks still update gameplay and visibility changes do not shift presentation',()=>{
-  const app=new EventHandler(),document={hidden:false},frames=[];
-  let visible,due=true,subscribed=false,disposed=false;
+test('capped ticks update gameplay and suspended time never advances the simulation',()=>{
+  const app=new EventHandler(),frames=[];
+  let due=true,running=false,disposed=false;
   function createLoop(present,options){
-    function grant(){if(due)present();}
-    function stop(){app.off('framerender',grant);subscribed=false;}
+    function update(dt){
+      if(!running)return;
+      options.input(dt);
+      if(due)present();
+    }
+    function stop(){app.off('update',update);running=false;}
     function start(target){
       assert.equal(target,app);
-      if(!subscribed)app.on('framerender',grant);
-      subscribed=true;
+      app.on('update',update);
+      running=true;
     }
-    visible=show=>{
-      document.hidden=!show;
-      stop();
-      if(show)start(app);
-      options.onVisibilityChange(!show);
-    };
-    return {start,stop,dispose(){disposed=true;stop();}};
+    return {start,stop,isRunning:()=>running,dispose(){disposed=true;stop();}};
   }
-  const open=adapter('platform-display.js','createDisplayClock',{createLoop,document});
-  const clock=open(app);
-  const callback=(_,present)=>frames.push(present);
+  const clock=adapter('platform-display.js','createDisplayClock',{createLoop})(app);
+  const callback=(now,present)=>frames.push({now,present});
+  function step(dt){app.fire('update',dt);app.fire('framerender');}
   clock.start(callback);
   clock.start(callback);
-  for(let i=0;i<120;i++){due=i%4===0;app.fire('framerender');}
+  for(let i=0;i<120;i++){due=i%4===0;step(1/120);}
   assert.equal(frames.length,120);
-  assert.equal(frames.filter(Boolean).length,30);
-  visible(false);
-  app.fire('framerender');
-  visible(true);
-  due=true;app.fire('framerender');
-  due=false;app.fire('framerender');
-  assert.deepEqual(frames.slice(120),[true,false]);
+  assert.equal(frames.filter(f=>f.present).length,30);
+  running=false;
+  step(15);
+  running=true;
+  due=true;step(0);
+  due=false;step(.01);
+  assert.deepEqual(frames.slice(120).map(f=>f.present),[true,false]);
+  assert.equal(frames[120].now,frames[119].now);
+  assert.ok(Math.abs(frames[121].now-frames[120].now-10)<1e-6);
   clock.stop();
-  app.fire('framerender');
+  step(.01);
   assert.equal(frames.length,122);
   clock.start(callback);
-  app.fire('framerender');
+  step(.01);
   assert.equal(frames.length,123);
   clock.dispose();
   assert.ok(disposed);
+  assert.equal(app.hasEvent('update'),false);
   assert.equal(app.hasEvent('framerender'),false);
 });
 

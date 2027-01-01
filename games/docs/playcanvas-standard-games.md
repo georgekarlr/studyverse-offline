@@ -1,7 +1,5 @@
 # PlayCanvas driving, cargo and maze games
 
-> This project is awaiting SDK 11 migration. Check the [catalog status](../README.md#migration-status) before using the import instructions below.
-
 These three editions run in **Standard Study Games** in StudyVerse Offline. Each uses PlayCanvas, JavaScript and locally packaged assets.
 
 | Import folder | Study item | How to submit |
@@ -10,7 +8,7 @@ These three editions run in **Standard Study Games** in StudyVerse Offline. Each
 | [Cargo Crane 3D – PlayCanvas](../standard-study-games/cargo-crane-3d-playcanvas) | Matching | Deliver every container to a separate bay, then select **Submit**. |
 | [Maze Quest 3D – PlayCanvas](../standard-study-games/maze-3d-playcanvas) | Multiple Choice with 2–30 options | Reach a numbered gate and select **Enter gate**. |
 
-## Install a separate copy after migration
+## Install a separate copy
 
 1. While connected, open **Games → Standard Study Games → Local** in StudyVerse Offline.
 2. Start a new project and choose **Import from GitHub**. Select [StudyVerse Offline](https://github.com/georgekarlr/studyverse-offline) and the **main** branch. Open `games/standard-study-games/`.

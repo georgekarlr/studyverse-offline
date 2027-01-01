@@ -1,10 +1,8 @@
 # Crystal Boss Arena 3D – PlayCanvas
 
-> This project is awaiting SDK 11 migration. Check the [catalog status](../README.md#migration-status) before using the import instructions below.
-
 This edition runs the Crown Warden duel with PlayCanvas and JavaScript. The game uses the packaged models and animation clips and requires no WebAssembly module.
 
-## Install after migration
+## Install
 
 1. In StudyVerse Offline, open **Games → Study Session Games** and create a new local game. Leave your existing project in place.
 2. Choose **Import from GitHub**, enter [StudyVerse Offline](https://github.com/georgekarlr/studyverse-offline), and select **main**. Open `games/study-session-games/`.

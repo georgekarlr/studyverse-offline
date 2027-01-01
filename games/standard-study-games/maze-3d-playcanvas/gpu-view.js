@@ -33,7 +33,7 @@ export function createGpuView(canvas,onAvailability=()=>{}){
   async function initialize(){
     let step='init';
     try{
-      const engine=await openStage(canvas,abort.signal,availability,true);
+      const engine=await openStage(canvas,abort.signal,availability,{zUp:true});
       if(closed){engine.dispose();return false;}
       stage=engine;
       step='decode';

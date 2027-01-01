@@ -1,8 +1,8 @@
 // Host state is authoritative; only acknowledged changes advance the encounter.
 export function encounterKey(s){return JSON.stringify([s.index,s.item?.id??s.item?.item_id??null,s.encounter?.pass??0]);}
 export function accepted(s){return !!s.answer&&!s.editing;}
-export function canFinish(s){return accepted(s)&&(s.encounter?!!s.encounter.eligible:s.index===s.total-1);}
-export function canAdvance(s){return accepted(s)&&(s.encounter?!!s.encounter.canAdvance:s.index<s.total-1);}
+export function canFinish(s){return accepted(s)&&s.encounter?.eligible===true;}
+export function canAdvance(s){return accepted(s)&&s.encounter?.canAdvance===true;}
 export function createSessionRequests(ctx,{onPending,onFailure,onState,timeout=2500}){
  let pending=null,disposed=false,timer=0,last=null;
  function clear(){if(timer)clearTimeout(timer);timer=0;pending=null;onPending(null);}
