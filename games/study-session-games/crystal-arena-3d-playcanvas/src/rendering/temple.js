@@ -39,6 +39,29 @@ function place(app,name,mesh,material,casts,receives){
   return node;
 }
 
+// Build the ordinary combat pools before allowing input. Use the same
+// submission path as gameplay so shader variants, instance layouts and
+// materials match. No simulated attacks or changes to the study state.
+export function stageEffects(commands,meshes,reduced){
+  const white=[1,1,1];
+  function add(mesh,count=1,clip='base',glow=0){
+    if(!meshes[mesh])return;
+    for(let i=0;i<count;i++)commands.push({mesh,x:0,y:0,z:0,sx:1,sy:1,sz:1,angle:0,
+      color:white,glow,time:0,clip});
+  }
+  const quiet=reduced&&!meshes.aim?'Reduced':'';
+  add('target',meshes.sessionHolder?2:1);add('pulse');add('pulseImpact');add('protection');
+  add('waveWarning');add('waveBoundary');add('wave'+quiet);add('towerWarning');
+  add('hazardImpact');add('respawnEffect'+quiet,2);
+  // A five-shot volley, a tower projectile, and three aim markers per shot.
+  add('fireball'+quiet,meshes.aim?6:2);
+  add('aim',15);
+  if(!reduced||quiet){add('dashEffect'+quiet);add('blinkEffect'+quiet,2);}
+  if(!reduced){add('dashTrail');add('transfer');add('sessionCollectible',1,'float');}
+  if(meshes.sessionCollectible)add('sessionCollectible',1,'base',.35);
+  else add('answerCrystal',1,'base',.35);
+}
+
 export function createTempleScene(app,assets,actors,layout,initialLow=false){
   const device=app.graphicsDevice,{meshes}=assets;
   const texture=stone(device,assets.material);
@@ -59,6 +82,9 @@ export function createTempleScene(app,assets,actors,layout,initialLow=false){
     batch.addY(item.x,item.y,item.z,item.sx,item.sy,item.sz,item.angle);
   }
   function rebuild(next,low=coarse){
+    // New questions often reuse the same room and starting position.
+    if(slab&&coarse===low&&layout.radius===next.radius&&layout.waveRadius===next.waveRadius&&
+      layout.start.x===next.start.x&&layout.start.z===next.start.z)return;
     coarse=low;layout=next;
     slab?.destroy();inlays?.destroy();
     const scenery=createTemple(next);
@@ -74,7 +100,7 @@ export function createTempleScene(app,assets,actors,layout,initialLow=false){
     if(coarse!==low)rebuild(layout,low);
     const interval=getPerformanceProfile().farAnimationInterval;
     tick++;actors.begin(low);
-    for(const pool of pools.values())pool.used=0;
+    for(const pool of pools.values()){pool.previous=pool.used;pool.used=0;}
     for(const item of commands){
       let name=item.mesh;
       const lite=name+'Low';
@@ -98,14 +124,14 @@ export function createTempleScene(app,assets,actors,layout,initialLow=false){
         slot=presentCharacter(actors,item,frame?.eye,height,lod,low,tick,interval);
       }else{
         let pool=pools.get(name);
-        if(!pool){pool={slots:[],used:0};pools.set(name,pool);}
+        if(!pool){pool={slots:[],used:0,previous:0};pools.set(name,pool);}
         slot=pool.slots[pool.used++];
         if(!slot){
           const asset=meshes[name],stream=createEffectMesh(device,asset);
           stream.update(item);
           const lit=asset.shadow;
           const node=place(app,name,stream.mesh,lit?solid:cue,lit,lit);
-          slot={node,stream};pool.slots.push(slot);
+          slot={node,stream,instance:node.render.meshInstances[0]};pool.slots.push(slot);
         }else slot.stream.update(item);
       }
       const node=slot.node;
@@ -122,12 +148,14 @@ export function createTempleScene(app,assets,actors,layout,initialLow=false){
         node.setLocalScale(item.sx,item.sy,item.sz);
         slot.sx=item.sx;slot.sy=item.sy;slot.sz=item.sz;
       }
-      if(!node.enabled)node.enabled=true;
+      // Keep the warmed material on its layer between uses. Re-enabling
+      // a render component can invalidate all of its material variants.
+      if(slot.instance)slot.instance.visible=true;
     }
     actors.finish();shadows.flush();
     for(const batch of copies.values())batch.flush();
-    for(const {slots,used} of pools.values()){
-      for(let i=used;i<slots.length;i++)slots[i].node.enabled=false;
+    for(const {slots,used,previous} of pools.values()){
+      for(let i=used;i<previous;i++)slots[i].instance.visible=false;
     }
   }
   function dispose(){

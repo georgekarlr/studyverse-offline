@@ -37,7 +37,7 @@ async function start(){
     const cargo=yard.cargo.find(c=>c.id===run.holding),destination=yard.bays.find(b=>b.id===target);
     setText(loadLabel,cargo?'C'+cargo.number:'Empty');setText(targetLabel,destination?'B'+destination.number:'—');
     setText(alignmentLabel,run.submitted?'Submitted':aligned?(cargo?'Lower ready':'Lift ready'):(alignment.occupied?'Bay occupied':cargo?'Align with bay':'Align with cargo'));setTone(alignmentNode,aligned?'ready':alignment.occupied?'attention':'neutral');
-    const disabled=run.submitted||!graphicsReady,blockSend=disabled||run.holding!==null||pairs.length!==yard.cargo.length;
+    const disabled=!started||run.submitted||!graphicsReady,blockSend=disabled||run.holding!==null||pairs.length!==yard.cargo.length;
     if(grab.disabled!==disabled)grab.disabled=disabled;
     grab.classList.toggle('cc-ready',aligned);
     if(send.disabled!==blockSend)send.disabled=blockSend;
@@ -49,7 +49,7 @@ async function start(){
     tile=Math.max(38,Math.min(90,Math.max(w/yard.width,h/(yard.height*.76))));
     paint();
   }
-  function playable(){return graphicsReady&&!run.submitted&&!dialog.open&&!document.hidden;}
+  function playable(){return started&&graphicsReady&&!run.submitted&&!dialog.open&&!document.hidden;}
   function nudge(dx,dy){if(!playable())return;for(let i=0;i<4;i++){const msg=advanceCrane(run,dx,dy,.04);if(msg){announce(msg);break;}}brakeCrane(run);paint();}
   function act(){if(!playable())return;brakeCrane(run);const alignment=cargoAlignment(run);const message=cargoAction(run);announce(message,alignment.ready?'':alignment.occupied?'Bay occupied':'Align cargo');paint();}
   function reset(){if(!playable())return;stopHold();run=newRun(yard);scene.resetMotion();target=null;announce('Yard reset. Deliver every cargo.','Reset');paint();}
@@ -150,7 +150,11 @@ async function start(){
   }
   paint();if(!await scene.prepare())return;
   if(!root.isConnected){scene.dispose();return;}
-  started=true;fit();if(failed||!graphicsReady)return;
+  fit();if(failed||!graphicsReady)return;
+  announce('Preparing the yard…');
+  await scene.warm();
+  if(mount.signal.aborted||failed)return;
+  started=true;paint();
   scene.clock().start(animate);
   announce('Use arrows or WASD to move. Press I for Manifest and keyboard controls.');field.focus({preventScroll:true});
 }

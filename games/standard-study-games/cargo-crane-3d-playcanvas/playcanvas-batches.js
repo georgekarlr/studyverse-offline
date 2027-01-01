@@ -75,7 +75,21 @@ export function combineParts(parts,width,depth,height){
 function groundBatch(app,source,surface,mat){
   const {points,indices}=source,slots=[];
   const mesh=new Mesh(app.graphicsDevice),node=new Entity('Ground',app);
-  let count=0,used=0,dirty=false,instance;
+  let count=0,used=0,dirty=false,instance,capacity=0,pos,uv,colors;
+  function reserve(){
+    capacity=Math.max(8,count,capacity*2);
+    const n=capacity*points.length/3;
+    pos=new Float32Array(n*3);uv=new Float32Array(n*2);colors=new Uint8Array(n*4);
+    const faces=n>65535?new Uint32Array(capacity*indices.length):new Uint16Array(capacity*indices.length);
+    for(let k=0;k<capacity;k++){
+      const base=k*points.length/3;
+      for(let j=0;j<indices.length;j++)faces[k*indices.length+j]=base+indices[j];
+    }
+    // The tile topology never changes. Only refresh vertex attributes
+    // when the camera reveals a different part of the road or yard.
+    mesh.clear(true,false,n,faces.length);
+    mesh.setIndices(faces);
+  }
   function add(x,y,z,w,d,h,color){
     const old=slots[count++];
     if(old&&old.x===x&&old.y===y&&old.z===z&&old.w===w&&old.d===d&&old.h===h&&old.color===color)return;
@@ -86,11 +100,9 @@ function groundBatch(app,source,surface,mat){
     const changed=dirty||count!==used;
     if(changed&&count){
       const n=count*points.length/3;
-      const pos=new Float32Array(n*3),uv=new Float32Array(n*2),colors=new Uint8Array(n*4);
-      const faces=n>65535?new Uint32Array(count*indices.length):new Uint16Array(count*indices.length);
+      if(count>capacity)reserve();
       for(let k=0,v=0;k<count;k++){
         const {x,y,z,w,d,h,color}=slots[k],rgb=parseInt(color.slice(1),16);
-        for(let j=0;j<indices.length;j++)faces[k*indices.length+j]=v+indices[j];
         for(let i=0;i<points.length;i+=3,v++){
           const px=x+w*points[i],py=y+d*points[i+1];
           pos[3*v]=px;pos[3*v+1]=py;pos[3*v+2]=z+h*points[i+2];
@@ -98,7 +110,8 @@ function groundBatch(app,source,surface,mat){
           colors[v*4]=rgb>>16;colors[v*4+1]=rgb>>8;colors[v*4+2]=rgb;colors[v*4+3]=255;
         }
       }
-      mesh.setPositions(pos);mesh.setColors32(colors);mesh.setUvs(0,uv);mesh.setIndices(faces);mesh.update();
+      mesh.setPositions(pos,3,n);mesh.setColors32(colors,n);mesh.setUvs(0,uv,2,n);mesh.update();
+      mesh.primitive[0].count=count*indices.length;
       if(!instance){
         instance=new MeshInstance(mesh,mat,node);
         node.addComponent('render',{meshInstances:[instance],castShadows:false,receiveShadows:false});
@@ -111,7 +124,7 @@ function groundBatch(app,source,surface,mat){
   return {add,flush,get count(){return count;},dispose(){node.destroy();}};
 }
 
-function rigidBatch(app,source,surface,mat,palette){
+function rigidBatch(app,source,surface,mat,palette,capacity){
   const {points,directions,indices}=source,n=points.length/3;
   const colors=new Uint8Array(n*4),uv=new Float32Array(n*2);
   const paint=palette.map(color=>parseInt(color.slice(1),16));
@@ -126,14 +139,14 @@ function rigidBatch(app,source,surface,mat,palette){
   const node=new Entity('Scene copies',app),mesh=new Mesh(app.graphicsDevice);
   mesh.setPositions(points);mesh.setNormals(directions);mesh.setColors32(colors);
   mesh.setUvs(0,source.uv||uv);mesh.setIndices(indices);mesh.update();
-  const instance=new MeshInstance(mesh,mat,node),copies=createInstances(app.graphicsDevice,instance);
+  const instance=new MeshInstance(mesh,mat,node),copies=createInstances(app.graphicsDevice,instance,capacity);
   node.addComponent('render',{meshInstances:[instance],castShadows:false,receiveShadows:false});
   app.root.addChild(node);
   return {add:copies.addZ,flush:copies.flush,get count(){return copies.count;},
     dispose(){copies.dispose();node.destroy();}};
 }
 
-export function createBatches(app,assets){
+export function createBatches(app,assets,capacity={}){
   const clip=clipVolume(),groups=new Map(),materials=createMaterials(app.graphicsDevice,assets);
   let config,shadow;
   function begin(matrix,settings,view){
@@ -145,20 +158,43 @@ export function createBatches(app,assets){
     const size=clip.diameter(x,y,z+h/2,Math.hypot(w,d,h)*.501);
     if(size<0)return;
     const high=!!assets.high?.[name]&&size>=config.lod;
-    const source=high?assets.high[name]:assets.base[name];
     const surface=options.contact?-1:options.surface||(options.unlit?1:0);
     const opacity=options.contact ? (shadow==='low' ? .23 : shadow==='high' ? .45 : .38) : (options.opacity??1);
+    const batch=getGroup(name,palette,layer,surface,opacity,high).batch;
+    if(surface===2||surface===3)batch.add(x,y,z,w,d,h,palette[0]);
+    else batch.add(x,y,z,w,d,h,angle,options.spin||0);
+  }
+  function getGroup(name,palette,layer,surface,opacity,high){
     const ground=surface===2||surface===3;
     const key=name+'/'+high+'/'+layer+'/'+surface+'/'+opacity+'/'+config.texture+'/'+(ground?'':palette.join(''));
     let group=groups.get(key);
     if(!group){
+      const source=high?assets.high[name]:assets.base[name];
       const mat=materials.get(layer,surface,config.texture,opacity);
-      const batch=ground?groundBatch(app,source,surface,mat):rigidBatch(app,source,surface,mat,palette);
-      group={batch,triangles:source.indices.length/3,idle:0};
+      const batch=ground?groundBatch(app,source,surface,mat):rigidBatch(app,source,surface,mat,palette,capacity[name]);
+      group={batch,triangles:source.indices.length/3,idle:0,visible:false,reserved:false};
       groups.set(key,group);
     }
-    if(ground)group.batch.add(x,y,z,w,d,h,palette[0]);
-    else group.batch.add(x,y,z,w,d,h,angle,options.spin||0);
+    return group;
+  }
+  // Give the native shader scan one copy of each upcoming vehicle, gate
+  // or hazard variant. Never replace a batch already in the opening view.
+  function stageVariants(variants){
+    const staged=[];
+    if(config)for(const [name,palette,layer,surface=0] of variants){
+      function reserve(high){
+        const group=getGroup(name,palette,layer,surface,1,high);
+        if(group.reserved)return;
+        group.reserved=true;
+        if(group.visible)return;
+        group.batch.add(0,0,0,1,1,1,0,0);
+        group.batch.flush();
+        staged.push(group.batch);
+      }
+      reserve(false);
+      if(assets.high?.[name]&&config.lod<Infinity)reserve(true);
+    }
+    return ()=>{for(const batch of staged)batch.flush();};
   }
   function flush(){
     const stats={groups:0,triangles:0,changed:false};
@@ -166,8 +202,11 @@ export function createBatches(app,assets){
       const batch=group.batch;
       if(batch.count){
         stats.groups++;stats.triangles+=group.triangles*batch.count;group.idle=0;
-      }else if(++group.idle>180){
-        batch.dispose();groups.delete(key);continue;
+        group.visible=true;
+      }else{
+        if(!group.reserved&&++group.idle>180){batch.dispose();groups.delete(key);continue;}
+        if(!group.visible)continue;
+        group.visible=false;
       }
       if(batch.flush())stats.changed=true;
     }
@@ -177,5 +216,5 @@ export function createBatches(app,assets){
     for(const {batch} of groups.values())batch.dispose();
     groups.clear();materials.dispose();
   }
-  return {begin,model,flush,dispose};
+  return {begin,model,stageVariants,flush,dispose};
 }

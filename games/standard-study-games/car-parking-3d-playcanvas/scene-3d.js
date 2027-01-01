@@ -1,3 +1,4 @@
+import {TRAFFIC_CAR_COUNT} from './traffic-obstacles.js';
 import {STREET,LANES} from './scenery-data.js';
 import {blend,reducedMotion} from './visual-motion.js';
 import {createGpuView,perspectiveMatrix} from './gpu-view.js';
@@ -26,7 +27,13 @@ const palette={
 
 
 export function createScene3D(canvas,onAvailability){
- const gpu=createGpuView(canvas,onAvailability);let width=0,height=0,camera=null,follow=null,cachedTrack=null,cachedLanes=[];
+ // Reserve moving parts for every lane, including cars outside the
+ // opening camera. Wheel and lamp batches can gain four copies at once.
+ const cars=1+TRAFFIC_CAR_COUNT;
+ const gpu=createGpuView(canvas,onAvailability,{
+   tyre:4*cars,rim:4*cars,'lamp-lens':4*cars,trim:2*cars,bumper:2*cars,slab:4*cars
+ });
+ let width=0,height=0,camera=null,follow=null,cachedTrack=null,cachedLanes=[];
  function resize(){width=canvas.clientWidth;height=canvas.clientHeight;}
  function plane(x1,y1,x2,y2,color,z=0){gpu.model((x1+x2)/2,(y1+y2)/2,z,x2-x1,y2-y1,.01,[color],0,'slab',3,{surface:z>.3?1:2});}
  function box(car,cx,cy,z,w,l,h,colors,asset='block',material=0){const a=car.heading*Math.PI/180,c=Math.cos(a),s=Math.sin(a);gpu.model(car.x+cx*c-cy*s,car.y+cx*s+cy*c,z,w,l,h,colors,a,asset||'block',material);}
@@ -90,5 +97,12 @@ export function createScene3D(canvas,onAvailability){
 
   if(!gpu.end())return [];return track.bays.map(bay=>anchor(bay.centerX,bay.minY+28,28));
  }
- return {clock:gpu.clock,prepare:gpu.prepare,ready:gpu.ready,resize,draw,dispose:gpu.dispose};
+ function warm(){
+   return gpu.warm([
+     ['lamp-lens',bright,1],['lamp-lens',rear,1],['lamp-lens',palette.light,1],
+     ...palette.traffic.map(colors=>['shell',colors,0]),
+     ...STREET.map(part=>[part[7],part[6],part[8]])
+   ]);
+ }
+ return {warm,clock:gpu.clock,prepare:gpu.prepare,ready:gpu.ready,resize,draw,dispose:gpu.dispose};
 }

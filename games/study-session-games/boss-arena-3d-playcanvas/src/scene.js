@@ -18,6 +18,7 @@ import {RIGID_LOCAL_ROWS} from './arena-rigid-local-data.js';
 import {createRenderKey} from './arena-render-cache.js';
 const RIGID_LOCAL=RIGID_LOCAL_ROWS.map(row=>new Float32Array(row));
 const RIGID_DIAGONAL=RIGID_LOCAL.map(m=>m[1]===0&&m[2]===0&&m[4]===0&&m[6]===0&&m[8]===0&&m[9]===0);
+import {prepareGameplay} from './surface.js';
 import {openStage} from './platform-display.js';
 import {createVisibility} from './arena-visibility.js';
 import {createArenaMeshes,createShields} from './arena-playcanvas-mesh.js';
@@ -217,6 +218,12 @@ export function createScene(stage,assets){
       actorModels:actors.count,actorBytes:actors.bytes,matrixGrowth:matrixFrameGrowth()};
     }finally{endMatrixFrame();}
   }
-  return {render,dispose,kind:stage.kind,performance:()=>report};
+  async function prepare(opening,reduced,signal){
+    opening();
+    actors.prepareRoster();
+    composite.prepareEffects(stage.size.lowPower,reduced);
+    await prepareGameplay(stage.app,signal,opening);
+  }
+  return {prepare,render,dispose,kind:stage.kind,performance:()=>report};
   }catch(error){dispose();throw error;}
 }

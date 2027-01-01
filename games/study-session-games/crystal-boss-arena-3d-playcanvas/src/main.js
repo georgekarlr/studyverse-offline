@@ -1,6 +1,6 @@
 import './styles/arena.css';
 import './session/study-standard.css';
-import {createFixedStep,createLoop,prewarmShaders} from 'studyverse/sdk';
+import {createFixedStep,createLoop} from 'studyverse/sdk';
 import {createArenaAudio} from './audio/arena-audio.js';
 import {createDuel} from './gameplay/duel.js';
 import {createEncounter} from './session/encounter-state.js';
@@ -184,9 +184,11 @@ export function renderSession(ctx){
         actions:Object.entries(ui.actions).map(([key,button])=>({button,activate:()=>activate(key)}))});
       clock=createLoop(frame,{maxDt:.05,profile:true});
       stage='render';
-      draw();
-      await prewarmShaders(renderer.app,renderer.app.scene);
+      ui.loading.textContent='Preparing the arena…';
+      const opening=duel.view();
+      await renderer.prepare(presentation.frame(opening,simulation.getAlpha()));
       if(disposed)return;
+      ui.update(opening,encounter.view(),host,duel.cooldowns());
       ready=true;
       if(blocked)return;
       ui.loading.hidden=true;

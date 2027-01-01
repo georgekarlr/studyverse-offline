@@ -477,7 +477,12 @@ async function init(){
  try{
   item=normalizeItem(ctx.item);ui.exit.disabled=false;
   if(!item){phase='unavailable';announce('Incompatible Study Item. Use the StudyVerse menu to exit.');return;}
-  options=item.options;ui.question.textContent=item.question;makeOptions();phase='playing';ui.play.hidden=false;nextWorld();watchField();startHazards();ui.field.focus({preventScroll:true});
+  options=item.options;ui.question.textContent=item.question;makeOptions();ui.play.hidden=false;nextWorld();watchField();
+  if(!renderScene.clock())return;
+  announce('Preparing the maze…');
+  await renderScene.warm();
+  if(mount.signal.aborted)return;
+  phase='playing';draw();announce(navigationMessage());startHazards();ui.field.focus({preventScroll:true});
  }catch{phase='unavailable';ui.exit.disabled=false;announce('Could not load the Study Item. Use the StudyVerse menu to exit.');}
 }
 void init();

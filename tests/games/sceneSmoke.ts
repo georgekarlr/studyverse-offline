@@ -58,6 +58,7 @@ async function openScene(game:string,mod:Module,canvas:ReturnType<typeof canvasS
     const scene=await mod('rendering/playcanvas-scene').createPlayCanvasScene({
       assets,canvas:{append(){}},layout:duel.layout,signal,onAvailability(){},onFailure:fail,
     });
+    await scene.prepare(duel.view());
     return {app:scene.app,draw:()=>scene.draw(duel.view()),dispose:scene.dispose};
   }
   if (game==='crystal-arena') {
@@ -72,6 +73,13 @@ async function openScene(game:string,mod:Module,canvas:ReturnType<typeof canvasS
       camera:mod('rendering/camera').createArenaCamera(),quality:mod('rendering/graphics-quality').createGraphicsQuality(),
       labels:{clear(){},update(){},hide(){}},
     });
+    await scene.prepare(state.view());
+    const golems:RenderComponent[]=scene.app.root.findComponents('render')
+      .filter((c:RenderComponent)=>c.entity.name.startsWith('golem'));
+    const count=state.view().crystals.length;
+    assert.equal(golems.filter(c=>c.entity.name==='golemLow').length,count);
+    assert.equal(golems.filter(c=>c.entity.name==='golem').length,mobile?0:count);
+    assert.equal(golems.filter(c=>c.layers.length).length,count);
     return {app:scene.app,clock:scene.clock,draw(){state.step(1/60);scene.draw(state.view());},
       dispose(){scene.dispose();assets.dispose();}};
   }
@@ -85,10 +93,15 @@ async function openScene(game:string,mod:Module,canvas:ReturnType<typeof canvasS
     const camera=mod('arena-camera').createArenaCamera();
     const encounter=mod('encounter-state').createEncounter();
     let t=0;
-    return {app:stage.app,clock:stage.clock,draw(){
-      t+=1/60;
-      scene.render({...motion.view(),...skills.view(),player,boss,t,presentationDt:1/60,
+    function render(dt:number){
+      scene.render({...motion.view(),...skills.view(),player,boss,t,presentationDt:dt,
         camera:camera.view(),reducedMotion:false,victory:0},encounter.view());
+    }
+    await scene.prepare(()=>render(0),false,signal);
+    assert.equal(stage.app.root.findComponents('anim').length,mobile?9:18);
+    assert.equal(stage.app.root.findComponents('anim').filter((a:any)=>a.entity.findComponent('render').layers.length).length,2);
+    return {app:stage.app,clock:stage.clock,draw(){
+      t+=1/60;render(1/60);
     },dispose(){scene.dispose();assets.dispose();}};
   }
   const stage=await mod('platform-display').openStage(canvas,signal,()=>{},{zUp:true});
@@ -183,6 +196,13 @@ export async function checkScene(root:string,folder:string,compiled:CompiledMult
           assert.equal(shadow.depthWrite,false);
         }
       }else if(game.includes('arena')){
+        if(game.includes('crystal')){
+          for(const name of ['dashEffect','blinkEffect','pulseImpact','fireball']){
+            const prepared=renders.filter(c=>c.entity.name===name);
+            assert.ok(prepared.length>0,name+' should be ready before combat');
+            assert.ok(prepared.every(c=>!c.meshInstances[0].visible),name+' leaked into the opening frame');
+          }
+        }
         const actors=app.root.findComponents('anim');
         assert.ok(actors.length>=2,'Expected the player and at least one opponent');
         const bodies=renders.filter(c=>c.meshInstances[0]?.skinInstance);

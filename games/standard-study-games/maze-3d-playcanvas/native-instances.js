@@ -2,12 +2,14 @@ import {BUFFER_DYNAMIC,VertexFormat,VertexBuffer} from 'playcanvas';
 
 // Each visible copy costs one matrix. Keep capacity across frames, and only
 // send the changed span, including copies that were previously outside it.
-export function createInstances(device,instance){
+export function createInstances(device,instance,minimum=8){
   const format=VertexFormat.getDefaultInstancingFormat(device);
   let buffer,data,count=0,previous=0,first=Infinity,end=0,capacity=0;
   function next(){
     if(count===capacity){
-      capacity=Math.max(2,capacity*2);
+      // Eight matrices fit in 512 bytes. A small reserve handles another
+      // traffic lane or a group of newly visible tiles without reallocating.
+      capacity=Math.max(minimum,capacity*2);
       const nextBuffer=new VertexBuffer(device,format,capacity,{usage:BUFFER_DYNAMIC});
       const nextData=new Float32Array(nextBuffer.lock());
       if(data)nextData.set(data);

@@ -266,6 +266,8 @@ export function renderSession(ctx){
     const art=new Image(),hudArt=new Image();art.src=assets.uiUrl;hudArt.src=assets.hudUrl;await Promise.all([art.decode(),hudArt.decode()]);if(disposed)return;
     scene=createScene(stage,assets);
     if(disposed){scene.dispose();return;}lifetime.own(()=>scene?.dispose());
+    await scene.prepare(prepareMenuFrame,reducedMotion,assetAbort.signal);
+    if(disposed)return;
     loading=false;loadingNotice.remove();root.classList.remove('ba-loading');simulation.reset();prev=0;drawHud();
     if(overlay.hidden)canvas.focus({preventScroll:true});if(!disposed)stage.clock.start(loop);
    }catch{if(disposed)return;stage?.dispose();loading=false;loadingNotice.remove();root.classList.remove('ba-loading');error('The offline arena resources could not be prepared. Re-import the complete game or return to StudyVerse.');}

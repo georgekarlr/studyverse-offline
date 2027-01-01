@@ -65,10 +65,10 @@ function stream(app,geometry,mat,{environment=false}={}){
     }
     mesh.setPositions(pos);mesh.setNormals(normal);mesh.setColors32(color);mesh.update();
     if(!node)node=attach(app,mesh,mat,false,environment);
-    node.enabled=true;
+    node.render.meshInstances[0].visible=true;
     return node;
   }
-  return {update,hide(){if(node)node.enabled=false;},bytes:pos.byteLength+normal.byteLength+color.byteLength};
+  return {update,hide(){if(node)node.render.meshInstances[0].visible=false;},bytes:pos.byteLength+normal.byteLength+color.byteLength};
 }
 
 export function createArenaMeshes(app,assets,detail){
@@ -84,18 +84,18 @@ export function createArenaMeshes(app,assets,detail){
   let active=null,uploads=0,draws=0;
   function begin(){
     uploads=draws=0;
-    for(const pool of pools.values())pool.used=0;
+    for(const pool of pools.values()){pool.previous=pool.used;pool.used=0;}
   }
   function acquire(kind,key){
     const tag=kind+'/'+key;
     let pool=pools.get(tag);
-    if(!pool){pool={slots:[],used:0};pools.set(tag,pool);}
+    if(!pool){pool={slots:[],used:0,previous:0};pools.set(tag,pool);}
     let slot=pool.slots[pool.used++];
     if(!slot){
       if(kind==='rigid'){
         const mat=material(false,false);
         const node=attach(app,assets.base[key],mat);
-        slot={node,mat,mesh:{hide(){node.enabled=false;}}};
+        slot={node,mat,mesh:{hide(){node.render.meshInstances[0].visible=false;}}};
       }else{
         const asset=assets.composites.effects,variant=asset.variants[key];
         const mesh=stream(app,compact(asset,variant),cue);
@@ -124,7 +124,7 @@ export function createArenaMeshes(app,assets,detail){
       mat.diffuse.set(r,g,b);
       mat.update();
     }
-    node.enabled=true;draws++;
+    node.render.meshInstances[0].visible=true;draws++;
   }
   function record(shape,m,color,local,glow,metal,ground){
     if(!active)return false;
@@ -142,7 +142,7 @@ export function createArenaMeshes(app,assets,detail){
     else slot.mesh.hide();
   }
   function finish(){
-    for(const {used,slots} of pools.values())for(let i=used;i<slots.length;i++)slots[i].mesh.hide();
+    for(const {used,slots,previous} of pools.values())for(let i=used;i<previous;i++)slots[i].mesh.hide();
     for(const node of environment.values())if(node.enabled)draws++;
     return {draws,uploadBytes:uploads};
   }
@@ -152,7 +152,22 @@ export function createArenaMeshes(app,assets,detail){
     for(const group of groups)visible.add(group.id);
     for(const [id,node] of environment)node.enabled=visible.has(id);
   }
-  return {begin,draw,record,capture,setEnvironment,finish,dispose(){
+  function prepareEffects(low,reduced){
+    const identity=Mat4.IDENTITY.data;
+    for(const key of Object.keys(assets.composites.effects.variants)){
+      if(key.startsWith('cast:')&&!key.endsWith(reduced?':1':':0'))continue;
+      if(low&&(key.startsWith('cast:base:')||key==='phase-transition'))continue;
+      if(key==='arc-spark'||key==='recharge:'+(reduced?3:2))continue;
+      const slot=acquire('effects',key);
+      for(const i of slot.variant.slots)packCompositePart(slot.data,i,identity,'ice');
+      submit(slot);
+    }
+    // Shield impacts, projectile pairs, summon health bars and movement echoes.
+    for(const [name,count] of [['energyArc',4],['ball',2],['facet',4],['crystal',3],['plinth',8]]){
+      for(let i=0;i<count;i++)acquire('rigid',name);
+    }
+  }
+  return {begin,draw,record,capture,setEnvironment,prepareEffects,finish,dispose(){
     for(const pool of pools.values())for(const slot of pool.slots)slot.mat?.destroy();
     lit.destroy();cue.destroy();
   }};

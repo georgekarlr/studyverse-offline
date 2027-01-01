@@ -81,7 +81,13 @@ function createActor(app,model,material){
   function tint(r=1,g=1,b=1){
     color[0]=r;color[1]=g;color[2]=b;
   }
-  return {node,render,animation,tint,socket:node.findByName('Socket'),last:-1};
+  // Disabling a render component destroys its PlayCanvas skin. Park the
+  // character outside the draw layers instead. This keeps the bone texture
+  // resident without updating hidden skeletons in the renderer.
+  const layers=render.layers.slice();
+  function park(){render.layers=[];mesh.visible=false;}
+  function resume(){render.layers=layers;mesh.visible=true;}
+  return {node,render,animation,tint,park,resume,socket:node.findByName('Socket'),last:-1};
 }
 
 export async function loadActors(app,signal,roster,loadPairs,low){
@@ -142,16 +148,28 @@ export async function loadActors(app,signal,roster,loadPairs,low){
     const model=(!lite&&models.get(name))||models.get(name+'Low')||models.get(name);
     const i=model.used++;
     const actor=model.slots[i]??(model.slots[i]=createActor(app,model,material));
-    if(!actor.node.enabled)actor.node.enabled=true;
+    if(!actor.render.layers.length)actor.resume();
     return actor;
+  }
+  // Boss phases need one rig per model. Crowds can request specific counts
+  // for their detail levels. The opening frame parks the unused rigs.
+  function prepareRoster(counts){
+    for(const [name,model] of models){
+      const count=counts?(counts[name]??0):1;
+      while(model.slots.length<count){
+        const actor=createActor(app,model,material);
+        model.slots.push(actor);
+        actor.node.anim.update(0);
+      }
+    }
   }
   function finish(){
     let draws=0;
     for(const {slots,used} of models.values()){
       for(let i=0;i<used;i++)if(slots[i].render.meshInstances[0].visible)draws++;
-      for(let i=used;i<slots.length;i++)if(slots[i].node.enabled)slots[i].node.enabled=false;
+      for(let i=used;i<slots.length&&slots[i].render.layers.length;i++)slots[i].park();
     }
     return draws;
   }
-  return {begin,acquire,finish,dispose,get bytes(){return bytes;},get count(){return models.size;}};
+  return {begin,acquire,prepareRoster,finish,dispose,get bytes(){return bytes;},get count(){return models.size;}};
 }

@@ -1,4 +1,4 @@
-import { initScene, createSurface } from './surface.js';
+import { initScene, createSurface, prepareGameplay } from './surface.js';
 import { createEffectBatch } from './effect-batch.js';
 import { drawAttack } from './attack.js';
 import { animateExtra } from './expansion.js';
@@ -18,7 +18,6 @@ import {
 import {
   getPerformanceProfile,
   registerGameplayMotion,
-  prewarmShaders,
   attachContextLossHandler,
   reportGraphicsDiagnostic,
 } from 'studyverse/sdk';
@@ -333,7 +332,7 @@ export async function createScene(canvas, signal, onLost, invalidate) {
       const speed = Math.hypot(p.vx, p.v);
       const moving = speed > 0.15;
       pose(
-        splash >= 0
+        splash >= 0 && !warm
           ? 'Rescue'
           : p.stun
             ? 'Stumble'
@@ -414,9 +413,7 @@ export async function createScene(canvas, signal, onLost, invalidate) {
       // The engine drives compilation and updates. Gameplay subscribes to
       // this same clock only after loading, with explicit draws while active.
       if (!started) { app.start(); started = true; }
-      await prewarmShaders(app, app.scene);
-      if (closed) return;
-      draw(p, 0.016);
+      await prepareGameplay(app, signal, () => draw(p, 0));
     }
     return {
       app,

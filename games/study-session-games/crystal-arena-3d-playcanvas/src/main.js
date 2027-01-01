@@ -120,6 +120,9 @@ export function renderSession(ctx){
    stage='asset_read';assets=await loadArenaAssets(signal,(done,total)=>notice('Preparing offline graphics · '+done+'/'+total));if(disposed){assets.dispose();return;}
    stage='ui';root.style.setProperty('--ca-art','url("'+assets.uiUrl+'")');const image=new Image();image.src=assets.uiUrl;await image.decode();if(disposed)return;root.classList.add('ca-art-ready');
    stage='render';renderer=await createGpuScene({assets,canvas:root.querySelector('canvas'),labels:root.querySelector('[data-world-labels]'),layout:state.layout,signal,camera,quality,onAvailability(ok,message,recovering=false){graphicsBlocked=!ok;updatePause();controller?.invalidate();notice(message);if(!ok&&!recovering)dialogs.result(message,()=>requests.issue('exit'));}});if(disposed){renderer.dispose();return;}
+   notice('Preparing the arena…');
+   await renderer.prepare(state.view());
+   if(disposed)return;
    graphicsBlocked=false;controls=createControls({joystick:root.querySelector('[data-joystick]'),thumb:root.querySelector('[data-thumb]'),field,onMove:state.setMovement,onQuestion:openQuestion,onSkill:useSkill,onAttack:attack,onInteract:interact,onInfo:openInfo,actions:[{button:ui('attack'),activate:()=>attack()},{button:ui('dash'),activate:()=>useSkill('dash')},{button:ui('blink'),activate:()=>useSkill('blink')},{button:ui('interact'),activate:interact}],enabled:interactive,signal});
    controller=createArenaController({state,renderer,onFrame:view=>{for(const result of state.crystals.drainAttacks())reportAttack(result);hud.render(state);sceneCues.frame(view);for(const e of state.drainEvents()){sceneCues.event(e);controls.release();notice('Returned to START.'+(e.resetCount?' Affected crystals returned.':''));}},onDisconnect:dispose,root});
    loading=false;lastPaused=null;lastInteractive=null;notice('');install(host,true);controller.start();updatePause();

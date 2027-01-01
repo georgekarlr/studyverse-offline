@@ -79,6 +79,10 @@ test('low power reads only the small rigs and shares geometry, material and clip
 test('raising quality keeps the compact character visible until detail arrives and never reloads it',async()=>{
   await arena(crystal,[['hero',2,true]],true,async(models,reads)=>{
     const compact=models.acquire('hero',true);
+    const skin=compact.render.meshInstances[0].skinInstance;
+    const texture=skin.boneTexture;
+    const layers=compact.render.layers.slice();
+    assert.ok(texture&&layers.length);
     models.finish();
     const api=window.StudyVerseAssets,read=api.loadModel;
     let pending;
@@ -91,11 +95,14 @@ test('raising quality keeps the compact character visible until detail arrives a
     const detailed=models.acquire('hero',false);
     assert.notEqual(detailed,compact);
     models.finish();
-    assert.equal(compact.node.enabled,false);
+    assert.equal(compact.render.layers.length,0);
+    assert.equal(compact.render.meshInstances[0].skinInstance,skin);
     models.begin(true);
     assert.equal(models.acquire('hero',true),compact);
     models.finish();
-    assert.equal(detailed.node.enabled,false);
+    assert.equal(detailed.render.layers.length,0);
+    assert.deepEqual(compact.render.layers,layers);
+    assert.equal(compact.render.meshInstances[0].skinInstance.boneTexture,texture);
     models.begin(false);
     assert.equal(models.acquire('hero',false),detailed);
     assert.deepEqual(reads,['assets/heroLow.glb','assets/hero.glb']);

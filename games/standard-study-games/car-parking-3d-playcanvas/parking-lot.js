@@ -58,7 +58,7 @@ export function createParkingLot({bays,canvas,scroller,onChange,onAssist,onColli
   }
   function stopFrame(){scene?.clock()?.stop();previousFrame=0;visualDt=0;}
   function startFrame(){if(!locked&&!paused&&graphicsReady)scene.clock().start(frame);}
-  function mount(offeredOptions){
+  async function mount(offeredOptions,signal){
     lock();options=[...offeredOptions];track=buildTrack(options.length);vehicle=startingCar(track);resetView=true;wheelPhase=0;
     movingCars=createTraffic(track);
     buttons=options.map((option,index)=>{
@@ -68,8 +68,12 @@ export function createParkingLot({bays,canvas,scroller,onChange,onAssist,onColli
       button.addEventListener('click',()=>assistTo(index));return button;
     });
     bays.replaceChildren(...buttons);
-    locked=false;lastGuide='';previousReport=0;lastReady=false;assistedIndex=-1;clearInput();waypoints=[];
-    scene.resize();render();startFrame();
+    lastGuide='';previousReport=0;lastReady=false;assistedIndex=-1;clearInput();waypoints=[];
+    scene.resize();render();
+    if(!graphicsReady||signal.aborted)return;
+    await scene.warm();
+    if(signal.aborted)return;
+    locked=false;lastGuide='';render();startFrame();
   }
   function assistTo(index){
     if(locked||paused||!graphicsReady||!track||!vehicle||!Number.isInteger(index)||index<0||!options[index])return false;

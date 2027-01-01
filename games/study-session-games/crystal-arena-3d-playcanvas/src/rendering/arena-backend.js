@@ -2,14 +2,15 @@ import {loadActors} from '../native-actors.js';
 import {loadPairs} from './asset-stream.js';
 import {SoundManager,AnimComponentSystem,RenderHandler} from 'playcanvas';
 import {reportGraphicsDiagnostic} from 'studyverse/sdk';
+import {prepareGameplay} from '../surface.js';
 import {openStage} from '../platform-display.js';
 import {createPoseWork} from './pose-work.js';
 import {createCrystalPresentation} from './crystal-visuals.js';
 import {createAssetPresentation} from './asset-scene.js';
-import {createTempleScene} from './temple.js';
+import {createTempleScene,stageEffects} from './temple.js';
 
 export async function createArenaBackend({canvas,layout,assets,signal,camera,quality,availability,labels}){
-  let closed=false,failed=false,temple,poses,crystals;
+  let closed=false,failed=false,temple,poses,crystals,actors;
   function status(ok,message,recovering=false){
     if(!ok)labels.hide();
     if(!ok&&!recovering)failed=true;
@@ -29,11 +30,16 @@ export async function createArenaBackend({canvas,layout,assets,signal,camera,qua
     crystals=createCrystalPresentation(assets.meshes);
     poses=createPoseWork(assets.meshes);
     const low=stage.size.lowPower||quality.config().shadow===0;
-    const actors=await loadActors(stage.app,signal,[['hero',2.3,true],['golem',2,true]],loadPairs,low);
+    actors=await loadActors(stage.app,signal,[['hero',2.3,true],['golem',2,true]],loadPairs,low);
     temple=createTempleScene(stage.app,assets,actors,layout,low);
     signal.addEventListener('abort',dispose,{once:true});
   }catch(error){dispose();throw error;}
-  function draw(view){
+  async function prepare(view){
+    draw(view,true);
+    if(failed||closed)return;
+    await prepareGameplay(stage.app,signal,()=>draw(view));
+  }
+  function draw(view,warm=false){
     if(closed||failed)return;
     try{
       const now=performance.now(),config=quality.config(),size=stage.prepare(config);
@@ -45,15 +51,24 @@ export async function createArenaBackend({canvas,layout,assets,signal,camera,qua
       const frame=camera.frame(view,size.width,size.height);
       const visuals=crystals.frame(view,frame.reduced);
       const commands=presentation.frame(view,frame.reduced,visuals,low);
+      if(warm)stageEffects(commands,assets.meshes,frame.reduced);
       poses.prepare(commands);
       temple.submit(commands,size.contacts,frame,size.height,config.lod,low);
+      if(warm&&!low){
+        // A dash can switch several golems between near and far geometry.
+        // Bound the spare rigs for questions with up to 100 choices.
+        const count=Math.min(8,view.crystals.length);
+        actors.prepareRoster({golem:count,golemLow:count});
+      }
       stage.render(frame.eye,frame.target);
+      if(warm)return;
       labels.update(view,visuals,stage.camera,size.cssWidth,size.cssHeight);
       quality.record(size,stage.kind,performance.now()-now,view.presentation);
-    }catch{
+    }catch(error){
+      if(warm)throw error;
       status(false,'The arena could not be drawn. Reopen the game.');
       reportGraphicsDiagnostic({code:'runtime_interrupted',stage:'render',severity:'error',rendererKind:stage.kind});
     }
   }
-  return {app:stage.app,clock:stage.clock,size:stage.size,draw,dispose};
+  return {app:stage.app,clock:stage.clock,size:stage.size,prepare,draw,dispose};
 }

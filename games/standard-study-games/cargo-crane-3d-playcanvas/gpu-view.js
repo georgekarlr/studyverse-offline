@@ -1,10 +1,11 @@
+import {prepareGameplay} from './surface.js';
 import {openStage} from './platform-display.js';
 import {createBatches} from './playcanvas-batches.js';
 import {loadStudyAssets,sampleMotion} from './study-assets.js';
 import {createGraphicsControl} from './graphics-quality.js';
 import {reportFailure} from './startup-errors.js';
 
-export function createGpuView(canvas,onAvailability=()=>{}){
+export function createGpuView(canvas,onAvailability=()=>{},capacity){
   const root=canvas.closest('main'),notice=root.querySelector('[data-startup-notice]');
   const graphics=createGraphicsControl(root),abort=new AbortController();
   let task,stage,batches,assets,ready=false,closed=false;
@@ -31,6 +32,12 @@ export function createGpuView(canvas,onAvailability=()=>{}){
     }
     return false;
   }
+  // Resolve the launch quality before exposing the scene. Only an explicit
+  // upgrade from a compact launch can need another model read later.
+  async function loadDetail(){
+    const high=await assets.loadHigh();
+    if(!closed){assets.high=high;lastRevision=-1;}
+  }
   async function initialize(){
     let step='init';
     try{
@@ -44,8 +51,13 @@ export function createGpuView(canvas,onAvailability=()=>{}){
       if(closed){library.dispose?.();return false;}
       assets=library;
       if(assets.url)root.style.setProperty('--operator-art','url("'+assets.url+'")');
+      if(graphics.frame().lod<Infinity){
+        detailTask=loadDetail();
+        await detailTask;
+        if(closed)return false;
+      }
       step='init';
-      batches=createBatches(stage.app,assets);
+      batches=createBatches(stage.app,assets,capacity);
       availability(true,'Ready');
       return ready;
     }catch(error){return fail(error,step);}
@@ -56,9 +68,7 @@ export function createGpuView(canvas,onAvailability=()=>{}){
       started=performance.now();
       const config=graphics.frame();settings=config;
       if(config.lod<Infinity&&!detailTask){
-        detailTask=assets.loadHigh().then(high=>{
-          if(!closed){assets.high=high;lastRevision=-1;}
-        }).catch(error=>fail(error,'decode'));
+        detailTask=loadDetail().catch(error=>fail(error,'decode'));
       }
       view=stage.prepare(config);
       if(!view)return false;
@@ -83,12 +93,20 @@ export function createGpuView(canvas,onAvailability=()=>{}){
       return true;
     }catch(error){return fail(error,'render');}
   }
+  async function warm(variants){
+    if(closed||!ready)return;
+    const restore=batches.stageVariants(variants);
+    await prepareGameplay(stage.app,abort.signal,()=>{
+      restore();
+      if(vp)stage.render(vp,color);
+    });
+  }
   function invalidated(){
     if(!ready||stage.size.revision!==lastRevision)return true;
     const config=graphics.frame();
     return !settings||settings.lod!==config.lod||settings.texture!==config.texture||settings.pixels!==config.pixels;
   }
-  return {invalidated,clock:()=>stage?.clock,prepare:()=>task??=initialize(),ready:()=>ready,begin,model,end,
+  return {invalidated,warm,clock:()=>stage?.clock,prepare:()=>task??=initialize(),ready:()=>ready,begin,model,end,
     motion:t=>sampleMotion(assets?.curve,t),dispose};
 }
 

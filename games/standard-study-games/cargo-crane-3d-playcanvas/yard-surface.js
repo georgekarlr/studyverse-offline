@@ -1,6 +1,7 @@
 import {BACK_EDGE,SIDE_EDGE,START_PAD,CARGO_PAD} from './scenery-data.js';
 // World-space concrete and painted markings. Heights never depend on visibility,
 // iteration order, camera position or graphics quality. No overlapping tile seams.
+export const BAY_COLORS=['#b8c8ca','#f6ce71','#8bdabb','#30464e'];
 const LEVEL=Object.freeze({concrete:0,lane:.006,paint:.010,bay:.014,bayInset:.018,detail:.021});
 export function drawYardSurface(view,yard,target,pairs){
  const {width:w,height:h,lane}=yard,cx=(w-1)/2,cy=(h-1)/2;
@@ -17,9 +18,9 @@ export function drawYardSurface(view,yard,target,pairs){
  const occupied=new Set(pairs.map(p=>p.right));
  for(const bay of yard.bays){
   if(!view.visible(bay.x,bay.y))continue;
-  const color=bay.id===target?'#f6ce71':occupied.has(bay.id)?'#8bdabb':'#b8c8ca';
+  const color=BAY_COLORS[bay.id===target?1:occupied.has(bay.id)?2:0];
   ground(bay.x,bay.y,1.02,1.02,color,LEVEL.bay);
-  ground(bay.x,bay.y,.90,.90,'#30464e',LEVEL.bayInset);
+  ground(bay.x,bay.y,.90,.90,BAY_COLORS[3],LEVEL.bayInset);
   ground(bay.x,bay.y+.39,.63,.055,color,LEVEL.detail);
   view.label(bay.x,bay.y-.36,.055,'B'+bay.number,color);
  }

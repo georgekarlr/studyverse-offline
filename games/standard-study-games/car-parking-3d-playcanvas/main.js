@@ -120,9 +120,12 @@ async function start(nextSession){
     const loaded=await nextSession.load();
     if(session!==nextSession)return;
     stage='init';const ready=await lot.prepare();if(session!==nextSession)return;if(!ready){busy=false;refreshControls();return;}
-    item=loaded;finished=false;busy=false;
+    item=loaded;finished=false;
     setDialogItem(loaded);
-    stage='render';lot.mount(loaded.options);
+    stage='render';announce('Preparing the parking lot…');
+    await lot.mount(loaded.options,mount.signal);
+    if(session!==nextSession||mount.signal.aborted)return;
+    busy=false;
     if(!lot.canDrive()){busy=false;refreshControls();return;}
     refreshControls();
     byId('lot-viewport').focus({preventScroll:true});

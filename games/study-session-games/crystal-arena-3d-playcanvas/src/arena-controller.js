@@ -7,9 +7,9 @@ export function createArenaController({state,renderer,onFrame,onDisconnect,root}
  const physics=createFixedStep(dt=>{
   previous=current||state.view();
   state.step(dt);
-  current=state.view();
+  current=state.view();stepped=true;
  },{fixedDt:step,maxSubSteps:3,maxFrameDt:3*step});
- let lastPhase,lastActive,lastCrystals,lastRevision,lastX,lastZ,lastSize;
+ let stepped=false,lastPhase,lastActive,lastCrystals,lastRevision,lastX,lastZ,lastSize;
  function needsUpdate(){
   const phase=state.phase(),playing=state.active();
   const crystals=state.crystals.revision(),revision=state.revision(),{x,z}=state.player;
@@ -22,6 +22,7 @@ export function createArenaController({state,renderer,onFrame,onDisconnect,root}
  function resetClock(){last=null;physics.reset();previous=current=null;}
  function loop(now,present){
   if(closed)return;if(!root.isConnected){onDisconnect();return;}
+  stepped=false;
   const active=(state.active()||state.phase()==='complete'&&!state.paused)&&!document.hidden;
   if(active){
    const raw=last===null?0:Math.max(0,(now-last)/1000);
@@ -31,7 +32,7 @@ export function createArenaController({state,renderer,onFrame,onDisconnect,root}
   }
   else resetClock();
   const changed=needsUpdate();
-  if(changed){current=state.view();onFrame(current);}
+  if(changed){if(!stepped)current=state.view();onFrame(current);}
   if(active?present:changed){
    current=current||state.view();
    const alpha=physics.getAlpha();

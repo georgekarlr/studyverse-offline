@@ -1,9 +1,15 @@
 import {createWorldView} from './world-view.js';
 import {blend, reducedMotion} from './visual-motion.js';
-import {drawYardSurface, drawYardEdges} from './yard-surface.js';
+import {drawYardSurface, drawYardEdges, BAY_COLORS} from './yard-surface.js';
 
 export function createCargoScene(canvas,onAvailability){
   const view=createWorldView(canvas,onAvailability);
+  const barrier=['#9aaab0','#56696f','#798c96'];
+  const forkParts=[
+    ['fork-chassis',['#59616a','#232e38','#414a51'],2,0,.9,.64,.19],
+    ['fork-body',['#ffd083','#bd812b','#e5a843'],0,.19,.63,.51,.31],
+    ['fork-cab',['#a0d8ed','#496879','#7aa4b9'],2,.5,.39,.42,.35]
+  ];
   const containerColors=[['#e3a35e','#9b603b','#c88349'],['#83b8e5','#3e6f9b','#649bc6'],['#a4cdb0','#497862','#76aa86']];
   let camera=null,moving=false,fork=false,lastReduced;const lifts=new Map();
   function draw({yard,run,target,pairs,cell,dt=0}){
@@ -19,7 +25,7 @@ export function createCargoScene(canvas,onAvailability){
     if(!view.begin({x:camera.x,y:camera.y,cell,background:'#26383f'}))return false;
     let hookHeight=.54;
     drawYardSurface(view,yard,target,pairs);drawYardEdges(view,yard);
-    for(const b of yard.blocks)if(view.visible(b.x,b.y))view.model(b.x,b.y,0,.93,.93,.64,['#9aaab0','#56696f','#798c96'],'barrier',3);
+    for(const b of yard.blocks)if(view.visible(b.x,b.y))view.model(b.x,b.y,0,.93,.93,.64,barrier,'barrier',3);
     for(const [i,c] of yard.cargo.entries()){
       const p=run.positions.get(c.id);
       if(!p||!view.visible(p.x,p.y))continue;
@@ -34,9 +40,7 @@ export function createCargoScene(canvas,onAvailability){
     fork=view.visible(run.forkX,yard.lane);
     if(fork){
       view.shadow(run.forkX,yard.lane,.95,.74);
-      view.model(run.forkX,yard.lane,0,.9,.64,.19,['#59616a','#232e38','#414a51'],'fork-chassis',2);
-      view.model(run.forkX,yard.lane,.19,.63,.51,.31,['#ffd083','#bd812b','#e5a843'],'fork-body',0);
-      view.model(run.forkX,yard.lane,.5,.39,.42,.35,['#a0d8ed','#496879','#7aa4b9'],'fork-cab',2);
+      for(const [mesh,paint,layer,z,w,d,h] of forkParts)view.model(run.forkX,yard.lane,z,w,d,h,paint,mesh,layer);
       view.label(run.forkX,yard.lane,.97,'F','#ffdb9b');
     }
     const {x,y}=run.crane,steel=['#f4c75a','#a47525','#d6a23d'];
@@ -51,5 +55,11 @@ export function createCargoScene(canvas,onAvailability){
     view.model(x,y,lower,.48,.42,.07,steel,'spreader',0);
     return view.end();
   }
+  draw.warm=()=>view.warm([
+    ...forkParts.map(([name,colors,layer])=>[name,colors,layer]),
+    ...containerColors.map(colors=>['container',colors,1]),
+    ...BAY_COLORS.map(color=>['slab',[color],3,1]),
+    ['barrier',barrier,3]
+  ]);
   draw.resetMotion=()=>{camera=null;lifts.clear();};draw.clock=view.clock;draw.prepare=view.prepare;draw.ready=view.ready;draw.dispose=()=>{lifts.clear();view.dispose();};return draw;
 }

@@ -18,6 +18,50 @@ test('portable projects contain the maintained platform adapters',()=>{
   execFileSync(process.execPath,['tools/sync-game-display.mjs','--check'],{cwd:new URL('../',import.meta.url)});
 });
 
+test('preparation hides staged draws and waits for the actual opening render or cancellation',async()=>{
+  for(const stop of ['postrender','abort','devicelost','destroy']){
+    const controller=new AbortController();
+    const app=Object.assign(new EventHandler(),{
+      scene:{},frameRequestId:1,graphicsDevice:new EventHandler(),renderNextFrame:true,
+    });
+    const events=[];
+    const prepare=adapter('surface.js','prepareGameplay',{
+      async prewarmShaders(engine,scene,options,signal){
+        assert.equal(engine,app);
+        assert.equal(scene,app.scene);
+        assert.equal(signal,controller.signal);
+        assert.equal(app.renderNextFrame,false);
+        events.push('warm');
+        return true;
+      }
+    });
+    const ready=prepare(app,controller.signal,()=>{
+      events.push('opening');app.renderNextFrame=true;
+    }).then(()=>events.push('ready'));
+    await Promise.resolve();
+    assert.deepEqual(events,['warm','opening']);
+    assert.equal(app.renderNextFrame,true);
+    if(stop==='abort')controller.abort();
+    else if(stop==='devicelost')app.graphicsDevice.fire(stop);
+    else app.fire(stop);
+    await ready;
+    assert.deepEqual(events,['warm','opening','ready']);
+    assert.equal(app.hasEvent('postrender'),false);
+    assert.equal(app.hasEvent('destroy'),false);
+    assert.equal(app.graphicsDevice.hasEvent('devicelost'),false);
+  }
+});
+
+test('cancelled shader preparation cannot present a disposed scene',async()=>{
+  const controller=new AbortController();
+  const app={graphicsDevice:{},scene:{},renderNextFrame:true};
+  const prepare=adapter('surface.js','prepareGameplay',{
+    async prewarmShaders(){controller.abort();return false;}
+  });
+  await prepare(app,controller.signal,()=>assert.fail('unexpected opening'));
+  assert.equal(app.renderNextFrame,false);
+});
+
 test('capped ticks update gameplay and suspended time never advances the simulation',()=>{
   const app=new EventHandler(),frames=[];
   let due=true,running=false,disposed=false;
@@ -255,5 +299,47 @@ test('native instance buffers grow once, preserve wheel pivots and skip stationa
   }finally{
     batch.dispose();assert.equal(device.buffers.size,initial);
     model.destroy();mat.destroy();device.destroy();
+  }
+});
+
+test('changing visible road tiles reuses storage and parked batches survive idle frames',async()=>{
+  const {AppBase,AppOptions,NullGraphicsDevice,RenderComponentSystem}=await import('playcanvas');
+  const {createBatches}=await import(new URL('playcanvas-batches.js',project));
+  const device=new NullGraphicsDevice(),app=new AppBase(device.canvas);
+  app.init(Object.assign(new AppOptions(),{graphicsDevice:device,devtools:false,componentSystems:[RenderComponentSystem]}));
+  const tile={
+    points:new Float32Array([-.5,-.5,0,.5,-.5,0,0,.5,0]),
+    directions:new Float32Array([0,0,1,0,0,1,0,0,1]),indices:new Uint16Array([0,1,2])
+  };
+  const batches=createBatches(app,{base:{slab:tile,marker:tile}});
+  const matrix=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
+  const paint=['#888888'];
+  function draw(count,marker=false){
+    batches.begin(matrix,{lod:Infinity,texture:false},{height:400});
+    for(let i=0;i<count;i++)batches.model(i*.1,0,0,.1,.1,.01,paint,0,'slab',3,{surface:2});
+    if(marker)batches.model(0,0,0,.1,.1,.1,paint,0,'marker',1);
+    return batches.flush();
+  }
+  try{
+    draw(3);
+    const mesh=app.root.findByName('Ground').render.meshInstances[0].mesh;
+    const vertices=mesh.vertexBuffer,indices=mesh.indexBuffer[0];
+    assert.equal(mesh.primitive[0].count,9);
+    const restore=batches.stageVariants([['marker',paint,1]]);
+    const marker=app.root.findByName('Scene copies').render.meshInstances[0];
+    const buffer=marker.instancingData.vertexBuffer;
+    restore();
+    assert.equal(marker.visible,false);
+    draw(1);
+    assert.equal(mesh.primitive[0].count,3);
+    for(let frame=0;frame<200;frame++)assert.equal(draw(1).changed,false);
+    assert.equal(draw(6,true).groups,2);
+    assert.equal(mesh.primitive[0].count,18);
+    assert.equal(mesh.vertexBuffer,vertices);
+    assert.equal(mesh.indexBuffer[0],indices);
+    assert.equal(marker.visible,true);
+    assert.equal(marker.instancingData.vertexBuffer,buffer);
+  }finally{
+    batches.dispose();app.destroy();
   }
 });

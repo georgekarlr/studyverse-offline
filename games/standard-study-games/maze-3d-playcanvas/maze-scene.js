@@ -55,5 +55,10 @@ export function createMazeScene(canvas,onAvailability){
     }
     return view.end();
   }
+  draw.warm=()=>view.warm([
+    ['hazard',TILES.hazard,0],['floor-inlay',TILES.inlay,3],
+    ['portal-panel',TILES.panel,1],['portal-panel',TILES.rune,1],
+    ...GATE_PARTS.flatMap(part=>[[part[6],TILES.gate,3],[part[6],TILES.target,3]])
+  ]);
   draw.clock=view.clock;draw.prepare=view.prepare;draw.resetMotion=()=>{pose=null;clock=0;};draw.dispose=()=>view.dispose();return draw;
 }

@@ -1,12 +1,12 @@
 import {loadActors} from '../native-actors.js';
 import {loadPairs} from './asset-stream.js';
 import {AppBase,AnimComponentSystem,RenderHandler,LightComponentSystem,SoundManager,createGraphicsDevice,DEVICETYPE_WEBGPU,DEVICETYPE_WEBGL2} from 'playcanvas';
-import {initScene} from '../surface.js';
+import {initScene,prepareGameplay} from '../surface.js';
 import {getPerformanceProfile,attachContextLossHandler} from 'studyverse/sdk';
 import {ArenaStartupError,fail} from '../arena-errors.js';
 import {createArenaCamera} from './camera.js';
 import {createDisplay} from './display.js';
-import {createTempleScene} from './temple.js';
+import {createTempleScene,stageEffects} from './temple.js';
 import {createAssetPresentation} from './asset-scene.js';
 import {createPoseScheduler} from './pose-scheduler.js';
 
@@ -85,20 +85,27 @@ export async function createPlayCanvasScene({assets,canvas,layout,signal,onAvail
     signal.addEventListener('abort',dispose,{once:true});
   }catch(error){dispose();throw error;}
 
-  function draw(view,mark){
+  async function prepare(view){
+    draw(view,null,true);
+    if(failed||closed)return;
+    await prepareGameplay(app,signal,()=>draw(view));
+  }
+  function draw(view,mark,warm=false){
     if(closed||failed||paused)return;
     try{
       camera.frame(view,device.width,device.height);
       const commands=presentation.frame(view,reduced,getPerformanceProfile().particleScale??1);
       mark?.('effects');
+      if(warm)stageEffects(commands,assets.meshes,reduced);
       poses.prepare(commands);
       temple.submit(commands,display.contacts,null,device.height,0,false);
       mark?.('animation');
       app.renderNextFrame=true;
     }catch(error){
       if(device.contextLost){lost();return;}
+      if(warm)throw error;
       failed=true;onFailure(error,'render');
     }
   }
-  return {app,draw,hitsWarden:camera.hitsWarden,resetClock,dispose};
+  return {app,prepare,draw,hitsWarden:camera.hitsWarden,resetClock,dispose};
 }

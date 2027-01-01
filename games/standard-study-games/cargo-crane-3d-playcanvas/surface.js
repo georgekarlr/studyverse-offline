@@ -1,5 +1,5 @@
 import {DEVICETYPE_WEBGL2,AppOptions,CameraComponentSystem,RenderComponentSystem,CameraFrame} from 'playcanvas';
-import {registerPlayCanvasApp,observeViewport,registerGraphicsEffects,onPerformanceProfileChange} from 'studyverse/sdk';
+import {prewarmShaders,registerPlayCanvasApp,observeViewport,registerGraphicsEffects,onPerformanceProfileChange} from 'studyverse/sdk';
 
 // Every scene supplies just the extra systems and resources it uses.
 // The game submits explicit frames, including the first frame before play.
@@ -16,6 +16,36 @@ export function initScene(app,device,{systems,handlers=[],soundManager}){
   if(device.deviceType===DEVICETYPE_WEBGL2)app.scene.clusteredLightingEnabled=false;
   app.autoRender=false;
   registerPlayCanvasApp(app);
+}
+
+// Wait for PlayCanvas to submit the opening view on its normal frame loop.
+// A closing game or lost device should never leave startup waiting on a draw.
+function present(app,signal){
+  app.renderNextFrame=true;
+  if(app.frameRequestId==null||app.graphicsDevice.contextLost)return;
+  return new Promise(resolve=>{
+    const rendered=app.once('postrender',finish);
+    const lost=app.graphicsDevice.once('devicelost',finish);
+    const destroyed=app.once('destroy',finish);
+    signal.addEventListener('abort',finish,{once:true});
+    function finish(){
+      signal.removeEventListener('abort',finish);
+      rendered.off();lost.off();destroyed.off();resolve();
+    }
+  });
+}
+
+// The first scene is assembled with the simulation stopped. A warmup can
+// include extra effects, so never present the staging scene to the player.
+export async function prepareGameplay(app,signal,opening){
+  if(signal.aborted||!app.graphicsDevice)return;
+  const requested=app.renderNextFrame;
+  app.renderNextFrame=false;
+  await prewarmShaders(app,app.scene,{},signal);
+  if(signal.aborted||!app.graphicsDevice)return;
+  if(opening)opening();
+  else if(requested)app.renderNextFrame=true;
+  if(!signal.aborted&&app.graphicsDevice&&app.renderNextFrame)await present(app,signal);
 }
 
 // CSS determines layout. The platform applies dynamic resolution once, within
