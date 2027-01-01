@@ -50,7 +50,13 @@ export function advancedGraphicsSource({camera,shadows}:PlayCanvasFeatures) {
     else applyEngine(binding);
   }
   function applyEngine(binding){
-    try {binding.apply();} catch (_e) {binding.dispose();}
+    // A failed resize must not release ownership of a live native app.
+    // Registration owns its teardown until PlayCanvas or the guest closes.
+    try {binding.apply();}
+    catch (_e) {
+      emitSdkDiagnostic({stage:'render',code:'unknown_error',severity:'warn',
+        safeNote:'The game could not apply the graphics size.'});
+    }
   }
   function batchGraphics(apply){
     graphicsDepth++;

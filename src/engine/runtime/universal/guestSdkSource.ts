@@ -622,7 +622,7 @@ const services: Record<UniversalSdkExportName, ServiceSource> = {
     const maxSize=Math.min(8192,device.maxTextureSize || 4096);
     const priorMode=app.resolutionMode, priorWidth=canvas.width, priorHeight=canvas.height;
     const priorRatio=device.maxPixelRatio;
-    let closed=false, measuring=false, last=null, densityQuery=null;
+    let closed=false, measuring=false, last=null, densityQuery=null, resizeFailed=false;
     const {RESOLUTION_AUTO,RESOLUTION_FIXED}=binding.library;
     const view=binding.viewport={maxDpr:2,maxDimension:maxSize,maxPixels:Infinity,scale:1,adaptive:sized,
       mode:priorMode,resize};
@@ -683,7 +683,15 @@ const services: Record<UniversalSdkExportName, ServiceSource> = {
       if (!force && last && last.width===width && last.height===height &&
           last.backingWidth===backingWidth && last.backingHeight===backingHeight) return null;
       last={width,height,backingWidth,backingHeight,dpr:width ? backingWidth/width : 1};
-      onResize(last);
+      // Synchronous setup and explicit measurements can report errors to
+      // their caller. An observer must never interrupt native event delivery.
+      try {onResize(last);resizeFailed=false;}
+      catch (error) {
+        if (force) throw error;
+        if (!resizeFailed) emitSdkDiagnostic({stage:'render',code:'unknown_error',severity:'warn',
+          safeNote:'The game could not handle a viewport resize.'});
+        resizeFailed=true;
+      }
       return last;
     }
     function measure(force){

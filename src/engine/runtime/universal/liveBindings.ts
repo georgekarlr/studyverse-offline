@@ -1,6 +1,11 @@
 import { parse, type AnyNode, type Identifier, type Pattern } from 'acorn';
 
-type Scope = { parent?: Scope; functionScope?: boolean; locals?: Map<string,Identifier> };
+type Scope = {
+  parent?: Scope;
+  functionScope?: boolean;
+  parameters?: ReadonlyMap<string,Identifier>;
+  locals?: Map<string,Identifier>;
+};
 type Reference = { id: Identifier; scope: Scope; shorthand: boolean };
 export type SourceEdit = { start: number; end: number; text: string };
 
@@ -33,6 +38,9 @@ export function forEachReference(
 ) {
   const references: Reference[] = [];
   function declare(scope: Scope, id: Identifier) {
+    // A hoisted var with a parameter's name retains its incoming value.
+    // Keep body-only vars out of the scope used by default expressions.
+    if (scope.parameters?.has(id.name)) return;
     if (!names || names.has(id.name)) (scope.locals ??= new Map()).set(id.name,id);
   }
 
@@ -93,11 +101,14 @@ export function forEachReference(
         return;
       }
       case 'FunctionDeclaration': case 'FunctionExpression': case 'ArrowFunctionExpression': {
-        const params: Scope = { parent:scope };
         if (node.type === 'FunctionDeclaration' && node.id) declare(scope, node.id);
-        if (node.type === 'FunctionExpression' && node.id) declare(params, node.id);
+        if (node.type === 'FunctionExpression' && node.id) {
+          scope = { parent:scope };
+          declare(scope, node.id);
+        }
+        const params: Scope = { parent:scope };
         for (const param of node.params) pattern(param, params, params);
-        return visit(node.body, { parent:params, functionScope:true });
+        return visit(node.body, { parent:params, functionScope:true, parameters:params.locals });
       }
       case 'ClassDeclaration': case 'ClassExpression':
         if (node.type === 'ClassDeclaration' && node.id) declare(scope, node.id);

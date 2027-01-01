@@ -110,13 +110,17 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     });
   }
   function frameBudget(){return 1000/(graphicsRate() || 60);}
-  let spareCadence=0;
-  function yieldResolution(){clearWindow();}
+  let spareCadence=0, windowSquares=0, priorSteady=0, fastestMean=Infinity, hasGpuSamples=false;
+  function yieldResolution(){
+    clearWindow();
+    fastestMean=Infinity;
+    hasGpuSamples=false;
+  }
   function clearWindow(){
-    slowTime=fastTime=windowMs=windowFrames=spareCadence=0;
+    slowTime=fastTime=windowMs=windowFrames=windowSquares=spareCadence=priorSteady=0;
   }
   function resetAdaptation(){
-    clearWindow();
+    yieldResolution();
     lastScaleAt=0;
   }
   function samplePresentation(binding,ms,now){
@@ -127,11 +131,12 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     native.sampleLoad(now);
     // Average uneven display intervals. A 45 FPS cap on a 60 Hz display
     // alternates short and long frames even at steady performance.
-    windowMs+=ms;windowFrames++;
+    windowMs+=ms;windowSquares+=ms*ms;windowFrames++;
     // One delayed draw alone cannot establish sustained pressure.
     if (windowMs<250 || windowFrames<2) return;
     var mean=windowMs/windowFrames, elapsed=windowMs;
-    windowMs=windowFrames=0;
+    const variance=windowSquares/windowFrames-mean*mean;
+    windowMs=windowFrames=windowSquares=0;
     const budget=frameBudget(), gpu=native.gpu(now);
     const late=mean>budget*1.16;
     if(late && gpu==null) native.probe(now);
@@ -141,10 +146,22 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     // rate. Fewer pixels cannot help when measured GPU work is already cheap.
     // Keep a display-limited cadence stable between short probes, but
     // abandon that classification immediately if the cadence deteriorates.
-    if (gpu!=null) spareCadence=late && gpu<budget*.82 ? mean : 0;
+    if (gpu!=null) {
+      hasGpuSamples=true;
+      spareCadence=late && gpu<budget*.82 ? mean : 0;
+    }
     if (mean>spareCadence*1.12 || !late) spareCadence=0;
+    // Without GPU timestamps, require two consistent windows at roughly
+    // 30 Hz or better with under 8% interval jitter. Remember the best
+    // cadence across scale changes so a slower plateau still counts as load.
+    // A gap between successful probes should keep the measured policy.
+    fastestMean=Math.min(fastestMean,mean);
+    const steady=late && !hasGpuSamples && mean<=34 && mean<=fastestMean*1.12 &&
+      variance<=(mean*.08)**2;
+    const displayLimited=steady && Math.abs(mean-priorSteady)<=mean*.05;
+    priorSteady=steady ? mean : 0;
     const headroom=gpu!=null ? gpu<budget*.82 : spareCadence>0;
-    const overloaded=memoryPressure || (!cpuLimited && (gpuLimited || (late && !headroom)));
+    const overloaded=memoryPressure || (!cpuLimited && (gpuLimited || (late && !headroom && !displayLimited)));
     if (overloaded) {slowTime+=elapsed;fastTime=0;}
     else {
       slowTime=Math.max(0,slowTime-elapsed*2);

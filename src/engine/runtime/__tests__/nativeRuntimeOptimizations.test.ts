@@ -424,7 +424,8 @@ test('Only reachable asset helpers select streaming, LOD, progressive and GPU wo
   assert.match(compile('window?. /* gap */ [key]'),/__createLod/);
   const escaped=compile('window.StudyVerse\\u0041ssets /* test */ ?.readJson("data.json");');
   assert.doesNotMatch(escaped,/__createLod|__streamAsset/);
-  for(const code of ['const w=window; w.StudyVerseAssets[name]()','globalThis[method]','const {StudyVerseAssets:a}=window;']){
+  assert.equal(compile('const {StudyVerseAssets:a}=window;'),unused);
+  for(const code of ['const w=window; w.StudyVerseAssets[name]()','globalThis[method]','const {StudyVerseAssets:a}=window;a[method]()']){
     assert.match(compile(code),/__createLod/);
   }
   const small=compile('export const read=()=>window.StudyVerseAssets.readJson("data.json");');

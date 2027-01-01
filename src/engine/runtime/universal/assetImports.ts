@@ -1,4 +1,4 @@
-import { parse, type AnyNode, type Identifier, type MemberExpression } from 'acorn';
+import { parse, type AnyNode, type AssignmentProperty, type Identifier, type MemberExpression } from 'acorn';
 import { forEachReference } from './liveBindings';
 import type { TransformedJsModule } from './moduleGraphResolver';
 
@@ -7,8 +7,8 @@ const workerMethods = new Set(['runWasm','createPhysicsWorker','createPhysicsPoo
 const inputDevices = new Set(['Keyboard','Mouse','TouchDevice']);
 type Fn = Extract<AnyNode,{type:'FunctionDeclaration'|'FunctionExpression'|'ArrowFunctionExpression'}>;
 
-function property(node:MemberExpression) {
-  const key=node.property;
+function property(node:MemberExpression | AssignmentProperty) {
+  const key=node.type==='Property' ? node.key : node.property;
   if (!node.computed && key.type==='Identifier') return key.name;
   if (key.type==='Literal' && typeof key.value==='string') return key.value;
 }
@@ -150,6 +150,29 @@ export function collectAssetUsage(
     for (const ref of reads.get(id) ?? []) use(ref,global);
   }
 
+  // A default and an explicit argument flow into the same binding. Read
+  // literal window keys like member accesses, including nested aliases of
+  // the window or asset service. Rest and dynamic keys can expose anything.
+  function bind(pattern:AnyNode, global:boolean, stable=true):void {
+    if (pattern.type==='AssignmentPattern') return bind(pattern.left,global,stable);
+    if (pattern.type==='Identifier' && stable) return follow(pattern,global);
+    if (pattern.type!=='ObjectPattern') {opaque=true;return;}
+    for (const prop of pattern.properties) {
+      if (prop.type!=='Property') {opaque=true;continue;}
+      const key=property(prop);
+      if (!key) {opaque=true;continue;}
+      if (!global) methods.add(key);
+      else if (key==='StudyVerseAssets' || globals.has(key)) {
+        bind(prop.value,key!=='StudyVerseAssets',stable);
+      } else {
+        // An untracked nested object can lead back to a window, for
+        // example through document.defaultView.
+        const target=prop.value.type==='AssignmentPattern' ? prop.value.left : prop.value;
+        if (target.type!=='Identifier') opaque=true;
+      }
+    }
+  }
+
   // Trace values through known local parameters, including listener targets
   // and named project imports. Unknown calls, exports and dynamic indexing
   // retain every method, without granting permission to create workers.
@@ -174,23 +197,15 @@ export function collectAssetUsage(
           parent?.type==='WhileStatement') && parent.test===node)) return;
     if (parent?.type==='VariableDeclarator' && parent.init===node) {
       const decl=parents.get(parent);
-      if (decl?.type==='VariableDeclaration' && decl.kind==='const' &&
-          parents.get(decl)?.type!=='ExportNamedDeclaration') {
-        if (parent.id.type==='Identifier') return follow(parent.id,global);
-        if (!global && parent.id.type==='ObjectPattern') {
-          for (const prop of parent.id.properties) {
-            if (prop.type==='Property' && !prop.computed && prop.key.type==='Identifier' &&
-                prop.value.type==='Identifier') methods.add(prop.key.name);
-            else opaque=true;
-          }
-          return;
-        }
+      if (decl?.type==='VariableDeclaration' && parents.get(decl)?.type!=='ExportNamedDeclaration') {
+        if (decl.kind==='const') return bind(parent.id,global);
+        if (global && parent.id.type==='ObjectPattern') return bind(parent.id,true,false);
       }
     }
-    if (parent?.type==='AssignmentPattern' && parent.right===node && parent.left.type==='Identifier') {
+    if (parent?.type==='AssignmentPattern' && parent.right===node) {
       const fn=parents.get(parent);
       if ((fn?.type==='FunctionDeclaration' || fn?.type==='ArrowFunctionExpression' ||
-           fn?.type==='FunctionExpression') && !indirect.has(fn)) return follow(parent.left,global);
+           fn?.type==='FunctionExpression') && !indirect.has(fn)) return bind(parent.left,global);
     }
     if (parent?.type==='NewExpression' && global && parent.callee.type==='Identifier' && parent.arguments[0]===node) {
       const id=bindings.get(parent.callee), dep=id && imports.get(id);
@@ -201,7 +216,7 @@ export function collectAssetUsage(
       const pos=parent.arguments.findIndex(arg=>arg===node);
       if (fn && !indirect.has(fn) && pos>=0 && !parent.arguments.slice(0,pos).some(arg=>arg.type==='SpreadElement')) {
         const param=fn.params[pos];
-        if (param?.type==='Identifier') return follow(param,global);
+        if (param) return bind(param,global);
       }
     }
     opaque=true;

@@ -1572,6 +1572,89 @@ test('Pools release empty registrations and reacquire safely during disposal',()
   assert.equal(cleanupCount(),0);
 });
 
+test('A failed resize notification keeps the native app registered through pause and shutdown',t=>{
+  const {sdk,device,applyGraphics,runCleanups,create,mockWindow}=nativeAppTest();
+  mockWindow.devicePixelRatio=1;
+  Object.assign(device.canvas,{width:800,height:600,clientWidth:800,clientHeight:600,style:{width:'100%',height:'100%'}});
+  const app=create({scene:'procedural'});
+  t.after(()=>{runCleanups();if(app.graphicsDevice)app.destroy();});
+  app.start();
+  let destroyed=0,ticks=0,warnings=0;
+  const widths:number[]=[];
+  app.on('destroy',()=>destroyed++);
+  mockWindow.__STUDYVERSE_REPORT_DIAGNOSTIC__=(m:{severity:string})=>{
+    if(m.severity==='warn') warnings++;
+    return true;
+  };
+  applyGraphics('high');
+  const loop=sdk.createLoop(()=>ticks++);
+  loop.start(app);
+  sdk.observeViewport(app,({backingWidth}:{backingWidth:number})=>{
+    widths.push(backingWidth);
+    if(widths.length===2) throw Error('Game resize failed');
+  });
+  app.update(1/60);
+  assert.equal(applyGraphics('battery').closed,true);
+  assert.equal(sdk.isGameplayPaused(),false);
+  assert.equal(warnings,1);
+  applyGraphics('battery',{},false,true);
+  app.update(1/60);
+  assert.equal(ticks,1);
+  applyGraphics('high');
+  app.update(1/60);
+  assert.equal(ticks,2);
+  assert.deepEqual(widths,[800,480,800]);
+  runCleanups();
+  assert.equal(destroyed,1);
+  assert.ok(!app.graphicsDevice);
+  assert.equal(device.hasEvent('resizecanvas'),false);
+});
+
+test('A steady display below the selected cap preserves detail without GPU timings',t=>{
+  for(const [fps,hz,queries] of [['120',60,false],['90',60,true],['120',90,false]] as const) {
+    const {app,sdk,device,applyGraphics,runCleanups}=performanceApp(
+      loadGuestSdkInMockEnv({telemetry:false,deviceMemory:8,hardwareConcurrency:8}));
+    t.after(runCleanups);
+    device.extDisjointTimerQuery=queries;
+    applyGraphics('auto',{fps},false,false,true);
+    const loop=sdk.createLoop(()=>{});
+    loop.start(app);
+    for(let i=0;i<hz*12;i++)app.step(1000/hz+(i%2 ? .4 : -.4));
+    assert.equal(device.maxPixelRatio,1,fps);
+    assert.equal(sdk.getPerformanceProfile().tier,'high');
+    assert.equal(app.draws,hz*12);
+    // A sustained decline from a faster observed cadence is actionable.
+    for(let i=0;i<120;i++)app.step(1000/30);
+    assert.ok(device.maxPixelRatio<1);
+  }
+});
+
+test('Unsteady frames, measured GPU load and VRAM pressure still reduce automatic resolution',t=>{
+  for (const reason of ['jitter','gpu','memory']) {
+    const {app,device,applyGraphics,runCleanups}=performanceApp();
+    t.after(runCleanups);
+    applyGraphics('auto',{fps:'120',dynamic:'on'},reason==='gpu');
+    for (let i=0;i<200;i++)app.step(1000/60);
+    assert.equal(device.maxPixelRatio,1);
+    if (reason==='gpu') app.stats.gpuFrameTime=14;
+    if (reason==='memory') app.stats.vramTotalBytes=1024**3;
+    for (let i=0;i<240;i++)app.step(reason==='jitter' ? (i%2 ? 22 : 11) : 1000/60);
+    assert.ok(device.maxPixelRatio<1,reason);
+  }
+});
+
+test('Gaps between native GPU probes never hide measured overload at a steady cadence',t=>{
+  const {app,device,profiler,applyGraphics,runCleanups}=performanceApp();
+  t.after(runCleanups);
+  applyGraphics('auto',{fps:'120'});
+  for (let i=0;i<300;i++) {
+    app.stats.gpuFrameTime=profiler.enabled ? 16 : undefined;
+    app.step(1000/60);
+  }
+  assert.equal(profiler.enabled,false);
+  assert.ok(device.maxPixelRatio<=.8);
+});
+
 test('Sustained slow draws adapt on either side of 250 ms while measured CPU pressure keeps resolution',t=>{
   for (const [ms,cpu] of [[250,1],[251,1],[400,1],[400,30]]) {
     const {app,sdk,device,applyGraphics,runCleanups}=performanceApp();
