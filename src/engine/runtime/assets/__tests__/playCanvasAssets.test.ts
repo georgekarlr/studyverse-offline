@@ -416,9 +416,9 @@ test('Concurrent DDS decode joins a matching full read and keeps different revis
   api.dispose();
 });
 
-function meteredByteCache(encodedCacheBudgetBytes:number){
+function meteredByteCache(encodedCacheBudgetBytes:number,methods?:string[]){
   const files=Array.from({length:512},(_,i)=>({path:'img'+i+'.png',mimeType:'image/png',byteLength:1024}));
-  const script=buildGuestAssetRuntimeScript({tokenExpr:'"token"',manifest:files});
+  const script=buildGuestAssetRuntimeScript({tokenExpr:'"token"',manifest:files,methods});
   let scans=0;
   class MeteredMap<K,V> extends Map<K,V>{
     override [Symbol.iterator](){scans++;return super[Symbol.iterator]();}
@@ -630,6 +630,43 @@ test('Soft and pressure trims visit only eligible cache entries in recency order
   assert.equal(scans(),0);
   assert.doesNotMatch(script.slice(script.indexOf('function __trimCache'),script.indexOf('function __setMemoryPressure')),/\.sort\(/);
   api.dispose();
+});
+
+test('Full reads remain transient when leases already fill the cache',async t=>{
+  for (const urls of [false,true]) {
+    const methods=['readBytes','acquireLease','getStats',...(urls ? ['getObjectUrl','release'] : [])];
+    const {api,files,reads,scans}=meteredByteCache(2048,methods);
+    t.after(()=>api.dispose());
+    const [a,b,c]=files.map(file=>file.path);
+    const leases=[api.acquireLease(a),api.acquireLease(b)];
+    const load=urls ? api.getObjectUrl : api.readBytes;
+    const first=await load(a);
+    await load(b);
+    (await api.readBytes(c)).fill(7);
+    assert.equal((await api.readBytes(c))[0],0);
+    assert.equal(reads.length,4);
+    assert.equal(api.getStats().encodedCachedBytes,2048);
+    assert.equal(api.getStats().pinnedBytes,2048);
+    assert.deepEqual(await load(a),first);
+    if (!urls) {
+      await api.readBytes(a,{revision:'new'});
+      const before=reads.length;
+      await api.readBytes(a,{revision:'new'});
+      assert.equal(reads.length,before,'a held revision can replace itself');
+    }
+    leases[1].release();
+    if (urls) {
+      // A raw read must not revoke an idle URL to retain an optional copy.
+      await api.readBytes(c);
+      assert.equal(api.getStats().cachedUrlCount,2);
+      api.release(b);
+    }
+    await api.readBytes(c);
+    const before=reads.length;
+    await api.readBytes(c);
+    assert.equal(reads.length,before,'cache admission resumes when space is available');
+    assert.equal(scans(),0);
+  }
 });
 
 test('URL budget rejects oversized first reads before fetching or creating a Blob',async t=>{

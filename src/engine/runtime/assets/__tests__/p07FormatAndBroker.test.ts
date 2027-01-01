@@ -9,6 +9,7 @@ import {
   getUnsupportedFormatReason,
   sanitizeSvgMarkup,
   validateAssetReferenceGraph,
+  validateUniversalAssetAsync,
   validateUniversalAssetBytes,
 } from '../assetFormatRegistry';
 import {
@@ -21,8 +22,9 @@ import {
 import { prepareCandidateAssetBytes } from '../../assetPreflight';
 import { SESSION_HOST_ASSET_PATH } from '../../sessionProtocol.js';
 import { SESSION_ASSET_LIMITS } from '../../sessionAssetInspection.js';
+import { prepareSessionAssetEntries } from '../../sessionAssetPreparation';
 import { buildPreparedSessionRunnableApp } from '../../sessionRunnableBuilder';
-import { parseSessionRunnableApp } from '../../sessionRunnableImport';
+import { assertSessionRunnableExport, parseSessionRunnableApp, verifyParsedSessionRunnableAssets } from '../../sessionRunnableImport';
 import { decodeSessionGlbAsync } from '../../sessionGlbDecode.js';
 import { loadGuestSdkInMockEnv, nativeAppTest } from '../../__tests__/playCanvasHarness';
 import { buildGuestAssetRuntimeScript } from '../guestAssetRuntime';
@@ -125,6 +127,75 @@ function makeFakeGlb(images:Uint8Array[]=[],sources=images.map((_,index)=>index)
   images.forEach((image,i)=>out.set(image,binHeader+8+views[i].byteOffset));
   return out;
 }
+
+test('Session exports validate private bytes once and recheck imported asset contents',async t=>{
+  t.mock.method(globalThis,'fetch',async()=>new Response('/* test host */var StudyVerseSessionStandalone={};'));
+  const png=makeMinimalPng(), glb=makeFakeGlb([png]);
+  const assets=await prepareCandidateAssetBytes([{path:'tile.png',bytes:png},{path:'mesh.glb',bytes:glb}],
+    ['main.js'],SESSION_ASSET_LIMITS.assets);
+  const sourceCode="export function renderSession(){return StudyVerseAssets.readBytes('mesh.glb');}";
+  const parse=t.mock.method(JSON,'parse');
+  const models=()=>parse.mock.calls.filter(call=>call.result?.asset?.version==='2.0').length;
+  const encode=t.mock.method(Uint8Array.prototype,'toBase64');
+  const decode=t.mock.method(Uint8Array,'fromBase64');
+  const decoder=t.mock.fn(async()=>({width:1,height:1}));
+  const build=buildPreparedSessionRunnableApp({framework:'vanilla',name:'Scene',supportedTypes:['multiple_choice'],
+    files:[{path:'main.js',content:sourceCode}],sourceCode,entryFile:'main.js',assets,decoder});
+  assets[1].bytes.fill(0);
+  const html=await build;
+  assert.equal(models(),1);
+  assert.equal(encode.mock.callCount(),2);
+  assert.equal(decode.mock.callCount(),0);
+  assert.equal(decoder.mock.callCount(),2);
+  const entries=parseSessionRunnableApp(html).assets!;
+  assert.equal(entries[1].dataBase64,glb.toBase64());
+  assert.equal(decode.mock.callCount(),2);
+  await verifyParsedSessionRunnableAssets(entries,decoder);
+  assert.equal(decode.mock.callCount(),4,'verify uses the bytes returned by the backup decoder');
+  const changed=html.replace(entries[1].dataBase64,png.toBase64());
+  assert.throws(()=>assertSessionRunnableExport(changed,entries),/changed/);
+  assert.throws(()=>parseSessionRunnableApp(changed),/asset encoding/i);
+  await assert.rejects(verifyParsedSessionRunnableAssets([{...entries[1],sha256:'0'.repeat(64)}],decoder),/integrity/);
+});
+
+test('Session budgets precede raster checks and staged images must match their dimensions',async t=>{
+  const assets=await prepareCandidateAssetBytes(['a.png','b.png','c.glb'].map(path=>({
+    path,bytes:path.endsWith('glb') ? makeFakeGlb([makeMinimalPng()]) : modelImage(1024),
+  })),[],SESSION_ASSET_LIMITS.assets);
+  const decoder=t.mock.fn(async()=>({width:2,height:2}));
+  await assert.rejects(prepareSessionAssetEntries(assets,[],decoder),/pixel budget/);
+  assert.equal(decoder.mock.callCount(),0);
+  await assert.rejects(prepareSessionAssetEntries(assets.slice(2),[],decoder),/dimensions/);
+  assert.equal(decoder.mock.callCount(),1);
+});
+
+test('Universal validation parses a GLB once and keeps structural, semantic and image checks',async t=>{
+  const glb=makeFakeGlb([makeMinimalPng()]);
+  const prior=Object.getOwnPropertyDescriptor(globalThis,'createImageBitmap');
+  const close=t.mock.fn();
+  Object.defineProperty(globalThis,'createImageBitmap',{configurable:true,value:async()=>({width:1,height:1,close})});
+  t.after(()=>{
+    if (prior) Object.defineProperty(globalThis,'createImageBitmap',prior);
+    else Reflect.deleteProperty(globalThis,'createImageBitmap');
+  });
+  const parse=t.mock.method(JSON,'parse');
+  for (const strictSessionGlb of [true,false]) {
+    parse.mock.resetCalls();
+    const info=await validateUniversalAssetAsync('mesh.glb',glb,{strictSessionGlb});
+    assert.equal(parse.mock.callCount(),1);
+    assert.deepEqual(info.referencedPaths,[]);
+    assert.equal(info.modelGpu?.images.length,1);
+    assert.equal(info.estimatedDecodedBytes,strictSessionGlb ? glb.length+4 : glb.length*2);
+  }
+  assert.equal(close.mock.callCount(),2);
+  const broken=glb.slice();
+  broken[0]=0;
+  await assert.rejects(validateUniversalAssetAsync('mesh.glb',broken),/container header/);
+  const view=new DataView(glb.buffer);
+  view.setFloat32(28+view.getUint32(12,true),NaN,true);
+  await assert.rejects(validateUniversalAssetAsync('mesh.glb',glb),/accessor value/);
+  assert.equal(close.mock.callCount(),2);
+});
 
 test('Session exports keep all metadata and embed only the formats reachable by typed loaders',async t=>{
   t.mock.method(globalThis,'fetch',async (url:string)=>{
@@ -1943,6 +2014,28 @@ test('A pending native GLB has a single world reservation until its last caller 
   assert.equal(counts.reads,1);
   second.dispose();different.dispose();
   assert.equal(asset.loaded,false);
+});
+
+test('Private native containers retire their unique registry entries on unload',async t=>{
+  for (const images of [[],[modelImage()]]) {
+    const {app,api,path,load,unload,buffers}=modelGuest(t,makeFakeGlb(images));
+    const shared=await load();
+    const initial=app.assets.list().length, gpu=buffers();
+    for (let i=0;i<16;i++) {
+      const options={maxSize:512,shared:false};
+      const pending=api.loadModel(app,path,options);
+      options.shared=true; // Reusing caller options must not change ownership mid-load.
+      const asset=await pending;
+      assert.equal(app.assets.get(asset.id),asset);
+      asset.unload();
+      assert.equal(app.assets.get(asset.id),undefined);
+      assert.equal(app.assets.list().length,initial);
+      assert.deepEqual(buffers(),gpu);
+    }
+    assert.equal(await load(),shared);
+    unload(shared);
+    assert.equal(app.assets.list().length,0);
+  }
 });
 
 test('A geometry-only GLB uses the native container without any image or buffer view hooks',async t=>{

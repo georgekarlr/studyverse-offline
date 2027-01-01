@@ -1,7 +1,7 @@
 import {GRAPHICS_MODES} from './profileSource';
 
 // Emitted inside the isolated game SDK. No renderer or engine dependency.
-export const PERFORMANCE_SDK_SOURCE = String.raw`
+export const performanceSdkSource = (effects:boolean) => String.raw`
   ${GRAPHICS_MODES}
   var graphicsMode = 'auto', graphicsScale = 1, graphicsInitialized = false;
   var adaptiveLoops=0, hostPaused=false;
@@ -14,14 +14,13 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
   function publishGraphics({relief=gameRelief,resize,texture,modeChanged}) {
     const reliefChanged=relief!==gameRelief;
     gameRelief=relief;
-    batchGraphics(function(){
-      publishEffects();
+    ${effects ? 'batchGraphics(function(){publishEffects();' : ''}
       if (modeChanged || reliefChanged) refreshProfile();
       if (texture || reliefChanged) {
         try {window.StudyVerseAssets?.setTextureQuality?.(textureQuality());} catch (_e) {}
       }
       if (resize && activeBinding) sizeEngine(activeBinding);
-    });
+    ${effects ? '});' : ''}
   }
   // Device creation can outlive iframe load. Keep only the most recent
   // request until native sizing and scene effects can report real support.
@@ -106,7 +105,7 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
       pendingGraphicsPort?.close();
       pendingGraphicsPort=null;
       profileListeners.clear();
-      effectHandlers.shadows.clear();effectHandlers.antiAliasing.clear();
+      ${effects ? 'for (const handlers of Object.values(effectHandlers)) handlers.clear();' : ''}
     });
   }
   function frameBudget(){return 1000/(graphicsRate() || 60);}

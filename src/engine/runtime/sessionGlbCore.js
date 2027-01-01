@@ -1,7 +1,7 @@
 // A02 conservative semantic decoder for the self-contained GLB subset.
 // Embedded PNG/JPEG images use explicit header inspection + bounded async raster decode verification.
 import {
-  inspectSessionGlb,
+  preflightGlb,
   UNIVERSAL_SESSION_GLB_LIMITS,
 } from './sessionGlbPreflight.js';
 import { decodeStaticPng } from './staticPngDecode.js';
@@ -46,12 +46,10 @@ export function decodeSessionGlb(bytes, profile = 'legacy') {
   return inspectOwnedGlb(snapshotGlb(bytes, profile), profile);
 }
 
-function inspectOwnedGlb(raw, profile) {
-  const summary = inspectSessionGlb(raw, {}, profile);
-  const v = new DataView(raw.buffer);
-  const jsonLength = v.getUint32(12, true);
-  const bin = 28 + jsonLength;
-  const doc = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw.subarray(20, 20 + jsonLength)));
+export function inspectOwnedGlb(raw, profile) {
+  const { doc, summary } = preflightGlb(raw, {}, profile);
+  const v = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+  const bin = 28 + summary.jsonBytes;
   const accessors = doc.accessors ?? [], views = doc.bufferViews ?? [], nodes = doc.nodes ?? [], meshes = doc.meshes ?? [], skins = doc.skins ?? [];
   const decoded = accessors.map(a => {
     if ((a.normalized !== undefined && typeof a.normalized !== 'boolean') || (a.normalized && ![5120, 5121, 5122, 5123].includes(a.componentType))) {
@@ -210,7 +208,10 @@ async function decodeRasterImageDimensions(slice, mimeType, decodeImageFn) {
 }
 
 export async function validateGlbSnapshot(raw, profile, hasDecoder, decodeImageFn) {
-  const summary = inspectOwnedGlb(raw, profile);
+  return validateGlbImages(raw, inspectOwnedGlb(raw, profile), hasDecoder, decodeImageFn);
+}
+
+export async function validateGlbImages(raw, summary, hasDecoder, decodeImageFn) {
   const descriptors = summary.imageDescriptors ?? [];
   if (descriptors.length && !hasDecoder) fail('Embedded texture decoder is unavailable in this environment.');
   // Process one image at a time per model; the existing batch validator runs

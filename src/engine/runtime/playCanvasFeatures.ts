@@ -8,7 +8,7 @@ export function playCanvasFeatures(sdk:readonly string[], engine:readonly string
   const shadows=effects && has('LightComponentSystem');
   const particles=uses('registerGameplayMotion') && has('ParticleSystemComponentSystem');
   const lod=uses('registerPlayCanvasApp') && (!assets || assets.includes('createLod'));
-  return {camera,shadows,particles,lod,hierarchy:shadows || particles || lod};
+  return {effects,camera,shadows,particles,lod,hierarchy:shadows || particles || lod};
 }
 
 export type PlayCanvasFeatures=ReturnType<typeof playCanvasFeatures>;

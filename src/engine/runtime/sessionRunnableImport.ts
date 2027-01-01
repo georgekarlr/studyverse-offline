@@ -6,7 +6,7 @@ import {detectCrossCategoryRunnableMismatch} from './runnableCrossCategoryGuard'
 import {parseSessionRequirements} from './sessionCompatibility';
 import {validateAssetPath} from './assetPreflight';
 import {decodeAssetBackupEntries,type AssetBackupEntry} from './assetBackupEntries';
-import {inspectSessionAssetEntries,SESSION_ASSET_LIMITS} from './sessionAssetInspection.js';
+import {inspectSessionAssetBytes,SESSION_ASSET_LIMITS} from './sessionAssetInspection.js';
 import {inspectStaticPng,decodeStaticPng} from './staticPngDecode.js';
 import {decodeSessionGlb} from './sessionGlbDecode.js';
 import {
@@ -113,13 +113,30 @@ function parseRunnableAssetsSync(raw:unknown):readonly AssetBackupEntry[]{
   return Object.freeze(parsed);
 }
 export async function verifyParsedSessionRunnableAssets(assets:readonly AssetBackupEntry[],decoder:typeof decodeStaticPng=decodeStaticPng):Promise<void>{
-  await decodeAssetBackupEntries(assets,[],SESSION_ASSET_LIMITS.assets);
-  await inspectSessionAssetEntries(assets,decoder);
+  const prepared=await decodeAssetBackupEntries(assets,[],SESSION_ASSET_LIMITS.assets);
+  await inspectSessionAssetBytes(prepared,decoder);
 }
 /** Parse as text only. The outer HTML, executable host, and sample queue are
  * never returned or mounted by the in-app runtime. The guest is untrusted;
  * the caller must use the opaque sandbox and a fresh trusted controller. */
 export function parseSessionRunnableApp(raw:string):ParsedSessionRunnable{
+  return parseSessionDocument(raw,parseRunnableAssetsSync);
+}
+
+// A local export already verified its immutable entries. Check the serialized
+// result field by field. Imported documents always use the full parser above.
+export function assertSessionRunnableExport(raw:string,verified?:readonly AssetBackupEntry[]):void{
+  const parsed=parseSessionDocument(raw,items=>{
+    if(!verified?.length || !Array.isArray(items) || items.length!==verified.length ||
+       items.some((item,i)=>!exact(item,ENTRY_KEYS) || ENTRY_KEYS.some(key=>item[key]!==verified[i][key]))) {
+      throw Error('Session assets changed during export.');
+    }
+    return verified;
+  });
+  if(verified?.length && !parsed.assets)throw Error('Session assets missing from export.');
+}
+
+function parseSessionDocument(raw:string,readAssets:typeof parseRunnableAssetsSync):ParsedSessionRunnable{
   if(typeof raw!=='string'||!raw.trim()||!fitsRunnableAppBudget(raw))throw Error('Session runnable is empty or exceeds the 14 MiB HTML limit.');
   const crossCategoryError=detectCrossCategoryRunnableMismatch(raw,'study_session');
   if(crossCategoryError)throw Error(crossCategoryError);
@@ -128,7 +145,7 @@ export function parseSessionRunnableApp(raw:string):ParsedSessionRunnable{
   const isV3=manifest.version===SESSION_RUNNABLE_V3_VERSION;
   const expectedKeys=isV3?['manifest','guestDocument','queue','assets']:['manifest','guestDocument','queue'];
   if(!exact(config,expectedKeys)||JSON.stringify(parseManifest(config.manifest))!==JSON.stringify(manifest)||!Array.isArray(config.queue))throw Error('Session runnable manifest and configuration do not match.');
-  const assets=isV3?parseRunnableAssetsSync(config.assets):undefined;
+  const assets=isV3?readAssets(config.assets):undefined;
   const guest=config.guestDocument;
   if (!isStandaloneGuestDocument(guest))throw Error('Invalid or oversized isolated session guest document.');
   // Check the token slot now; every launch replaces it with a fresh token.

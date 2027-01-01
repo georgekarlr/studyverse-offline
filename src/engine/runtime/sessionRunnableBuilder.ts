@@ -7,15 +7,14 @@ import {prepareLocalEngineSource,type LocalEngineSourceProject} from './localEng
 import {createLocalEngineCapability} from './localEngineBundle';
 import {prepareSessionSandboxDocument} from './sessionSandboxDocument';
 import {assertSessionSourceFiles,assertSessionRunnableRecord} from './sessionSourceValidation';
-import {parseSessionRunnableApp,verifyParsedSessionRunnableAssets} from './sessionRunnableImport';
+import {assertSessionRunnableExport,verifyParsedSessionRunnableAssets} from './sessionRunnableImport';
 import {createSessionSampleQueue,validateSessionSupportedTypes} from './sessionAuthoring';
 import {getStandaloneSessionModeOptions,parseSessionRequirements} from './sessionCompatibility';
 import { standaloneHostPolicy } from './universal/sandboxBootstrap';
 import {STANDALONE_PRESENTATION_CSS,standalonePresentationMarkup} from './standalonePresentation';
 import type {PreparedCandidateAsset} from './assetPreflight';
-import {encodeAssetBackupEntries,type AssetBackupEntry} from './assetBackupEntries';
-import {prepareInlineSessionAssets,type InlineSessionAssets} from './sessionAssetPreparation';
-import {inspectSessionAssetEntries,SESSION_ASSET_LIMITS} from './sessionAssetInspection.js';
+import type {AssetBackupEntry} from './assetBackupEntries';
+import {prepareInlineSessionAssets,prepareSessionAssetEntries,type InlineSessionAssets} from './sessionAssetPreparation';
 import {decodeStaticPng} from './staticPngDecode.js';
 import {
   SESSION_RUNNABLE_FORMAT,
@@ -48,21 +47,18 @@ const escapeHtml=(value:string)=>value.replace(/&/g,'&amp;').replace(/</g,'&lt;'
 /** Internal standalone candidate. Produces v3 when binary assets are attached
  * to an editable Vanilla Session game, preserving v1/v2 for source-only builds. */
 export async function buildPreparedSessionRunnableApp(input:BuildSessionRunnableOptions,codeOptimizer?:RunnableCodeOptimizer):Promise<string>{
-  const snapshot={
-    ...structuredClone({...input,assets:undefined,decoder:undefined}),
-    assets:input.assets?.map(a=>({descriptor:{...a.descriptor},bytes:Uint8Array.from(a.bytes)})),
-    decoder:input.decoder,
-  };
+  // The asset preparer snapshots the bytes before the first await.
+  const {assets,decoder,...projectInput}=input;
+  const snapshot=structuredClone(projectInput);
   const types=validateSessionSupportedTypes(snapshot.supportedTypes);
   const requirements=parseSessionRequirements(snapshot.sessionRequirements);
   const project=normalizeProjectFiles(snapshot.framework,snapshot.files,snapshot.entryFile,snapshot.sourceCode);
   const sourceCode=project.files.find(f=>f.path===project.entryFile)?.content??'';
   assertSessionSourceFiles(snapshot.framework,project.files,project.entryFile,sourceCode);
   let inline:InlineSessionAssets|undefined;
-  if(snapshot.assets?.length){
+  if(assets?.length){
     if(snapshot.framework!=='vanilla')throw Error('Binary assets in session runnables require a Vanilla JS game.');
-    const encoded=await encodeAssetBackupEntries(snapshot.assets,project.files.map(f=>f.path),SESSION_ASSET_LIMITS.assets);
-    const inspected=await inspectSessionAssetEntries(encoded,snapshot.decoder??decodeStaticPng);
+    const inspected=await prepareSessionAssetEntries(assets,project.files.map(f=>f.path),decoder);
     inline=prepareInlineSessionAssets(inspected);
   }
   const assetManifest=inline?.assetManifest;
@@ -82,7 +78,7 @@ export async function buildPreparedSessionRunnableApp(input:BuildSessionRunnable
     ...(requirements?{session_requirements:requirements}:{}),
     built_at:new Date().toISOString(),
   };
-  return buildTrustedStandaloneDocument(manifest,guestDocument,assetEntries,snapshot.decoder);
+  return buildTrustedStandaloneDocument(manifest,guestDocument,assetEntries);
 }
 
 /** Re-export only validated guest content inside the current trusted host.
@@ -98,7 +94,8 @@ export async function buildSavedSessionRunnableApp(
   if(snapshot.game_type!=='study_session'||snapshot.is_builtin||snapshot.portable_package!==undefined)throw Error('Choose a saved session game.');
   if(snapshot.is_compiled_app){
     const {manifest,guestDocument,assets:embedded}=assertSessionRunnableRecord(snapshot);
-    return buildTrustedStandaloneDocument(manifest,guestDocument,embedded,decoder);
+    if(embedded?.length)await verifyParsedSessionRunnableAssets(embedded,decoder);
+    return buildTrustedStandaloneDocument(manifest,guestDocument,embedded);
   }
   return buildPreparedSessionRunnableApp({
     name:snapshot.name,
@@ -118,8 +115,7 @@ export async function buildSavedSessionRunnableApp(
 async function buildTrustedStandaloneDocument(
   manifest:SessionRunnableManifest,
   guestDocument:string,
-  assets?:readonly AssetBackupEntry[],
-  decoder?:typeof decodeStaticPng
+  assets?:readonly AssetBackupEntry[]
 ):Promise<string>{
   const config:SessionStandaloneConfig={
     manifest,
@@ -137,7 +133,6 @@ async function buildTrustedStandaloneDocument(
   const html='<!doctype html>\n<html lang="en"><head><meta http-equiv="Content-Security-Policy" content="'+standaloneHostPolicy(guestDocument)+" frame-src 'self' about:;"+'"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+escapeHtml(manifest.name)+'</title><style>'+STANDALONE_PRESENTATION_CSS+'</style></head><body>'+
     standalonePresentationMarkup('sv-session-stage',menu)+SESSION_MANIFEST_TAG+scriptJson(manifest)+'</script>'+SESSION_CONFIG_TAG+scriptJson(config)+'</script><script>'+hostScript+'\nStudyVerseSessionStandalone.startStandaloneSession();</script></body></html>';
   if(!fitsRunnableAppBudget(html))throw Error('Session runnable application exceeds the 14 MiB HTML limit. Export a .studyverse-package.zip package for larger projects.');
-  const parsed=parseSessionRunnableApp(html);
-  if(parsed.assets?.length)await verifyParsedSessionRunnableAssets(parsed.assets,decoder);
+  assertSessionRunnableExport(html,assets);
   return html;
 }

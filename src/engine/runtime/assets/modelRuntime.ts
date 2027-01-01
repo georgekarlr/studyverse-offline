@@ -153,7 +153,7 @@ export function buildModelRuntime(needsMeasurement: boolean,byteCache:boolean) {
     }
     return required || background;
   }
-  async function __loadModelVariant(app,clean,base,revision,opts,layout,buffer){
+  async function __loadModelVariant(app,clean,base,revision,opts,layout,privateModel,buffer){
     const state=__engineFor(app), {pc,loading}=state, registry=app.assets;
     const groups=state.modelGroups ??= new Map();
     const limit=Math.min(app.graphicsDevice.maxTextureSize || 8192,__textureLimit(opts));
@@ -170,14 +170,14 @@ export function buildModelRuntime(needsMeasurement: boolean,byteCache:boolean) {
       // container whose queued images have already been discarded.
       await __awaitEngineLoad(retiring.promise.catch(()=>{}),opts.signal);
       __checkAssetWork(opts.signal);
-      return __loadModelVariant(app,clean,base,revision,opts,layout,buffer);
+      return __loadModelVariant(app,clean,base,revision,opts,layout,privateModel,buffer);
     }
     const request={limit,fixed:__fixedTextureSize(opts),signal:opts.signal,priority:opts.priority};
     retiring?.sizes?.push(request);
     const result=await __joinEngineLoad(loading,url,opts,async(controller,work)=>{
       const initial=!group;
       work.sizes=[request];
-      group ??= {path:clean,layout,live:new Map(),pending:0,edge:0,first:0};
+      group ??= {path:clean,layout,privateModel,live:new Map(),pending:0,edge:0,first:0};
       group.pending++;
       try {
         ${byteCache ? `const cached=__cachedEncodedEntries.get(clean);
@@ -204,7 +204,7 @@ export function buildModelRuntime(needsMeasurement: boolean,byteCache:boolean) {
         if (!initial && Math.min(cap,group.edge)!==size)
           return {edge:group.edge,buffer:contents};
         const existing=registry.getByUrl(url);
-        const asset=existing || new pc.Asset('container','container',{url,filename:clean});
+        const asset=existing || __newEngineAsset(pc,registry,'container',url,clean,privateModel);
         const dimensions={edge:0};
         const releaseMeshes=__shareModelMeshes(asset,group.live.values().next().value);
         const finishImages=__limitModelImages(app,asset,opts,work,cap,dimensions,group);
@@ -236,7 +236,7 @@ export function buildModelRuntime(needsMeasurement: boolean,byteCache:boolean) {
     });
     __checkAssetWork(opts.signal);
     if (Math.min(request.limit,result.edge)===result.selected) return result.asset;
-    return __loadModelVariant(app,clean,base,revision,opts,layout,result.buffer);
+    return __loadModelVariant(app,clean,base,revision,opts,layout,privateModel,result.buffer);
   }
 
   // A native container unloads its own texture assets. Give every
@@ -374,7 +374,7 @@ export function buildModelRuntime(needsMeasurement: boolean,byteCache:boolean) {
       const actual=Math.max(bitmap.width,bitmap.height);
       const edge=Math.max(meta.width||0,meta.height||0,__textureSizes.get(meta)||0,actual);
       dimensions.edge=Math.max(dimensions.edge,edge);
-      const source={key:job.index,image:bitmap,refs:0,edge,shared:edge===actual && opts.shared!==false};
+      const source={key:job.index,image:bitmap,refs:0,edge,shared:edge===actual && !group.privateModel};
       try {open(job,asset,source);}
       catch (error) {if (!job.source) bitmap.close?.();throw error;}
       if (source.shared && source.refs) {

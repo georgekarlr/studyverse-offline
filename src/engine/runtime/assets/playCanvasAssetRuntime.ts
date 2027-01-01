@@ -111,6 +111,12 @@ export const PLAYCANVAS_ASSET_RUNTIME=String.raw`
   function __engineAssetUrl(clean,revision) {
     return (revision ? 'studyverse-revision/'+encodeURIComponent(revision)+'/' : 'studyverse-local/') + clean;
   }
+  function __newEngineAsset(pc,registry,type,url,clean,privateModel) {
+    const asset=new pc.Asset(type,type,{url,filename:clean});
+    // A private container has a unique URL that no later load will reuse.
+    if (privateModel) asset.once('unload',registry.remove,registry);
+    return asset;
+  }
   async function __loadEngineAsset(app, path, type, opts = {}) {
     const {pc, loading} = __engineFor(app);
     const clean = __normAssetPath(path);
@@ -129,11 +135,12 @@ export const PLAYCANVAS_ASSET_RUNTIME=String.raw`
     if (model && !registry.loader.getHandler('container'))
       registry.loader.addHandler('container',new pc.ContainerHandler(app));
     const revision=__assetRevision(opts);
-    const url=model && opts.shared===false ? 'studyverse-private/'+(++__privateAssetId)+'/'+clean :
+    const privateModel=model && opts.shared===false;
+    const url=privateModel ? 'studyverse-private/'+(++__privateAssetId)+'/'+clean :
       __engineAssetUrl(clean,revision);
     // Verified geometry-only containers need no image callbacks or variants.
     if (model && meta.modelGpu?.images.length!==0)
-      return __loadModelVariant(app,clean,url,revision,opts,meta.modelGpu?.images);
+      return __loadModelVariant(app,clean,url,revision,opts,meta.modelGpu?.images,privateModel);
     const existing = registry.getByUrl(url);
     if (existing?.loaded && existing.resource) return existing;
     if (!model && !registry.loader.getHandler('audio'))
@@ -143,7 +150,7 @@ export const PLAYCANVAS_ASSET_RUNTIME=String.raw`
         signal:controller.signal, priority:opts.priority, revision, cache:false
       },true);
       if (controller.signal.aborted) throw Error('Asset request aborted.');
-      const asset = existing || new pc.Asset(type, type, {url, filename:clean});
+      const asset = existing || __newEngineAsset(pc,registry,type,url,clean,privateModel);
       return __loadNativeSource(registry,asset,contents,work,!existing);
     });
   }

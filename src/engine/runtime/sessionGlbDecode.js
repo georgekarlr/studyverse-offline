@@ -1,5 +1,5 @@
 import { GLB_VALIDATOR_VERSION } from './sessionGlbPreflight.js';
-import { snapshotGlb, validateGlbSnapshot } from './sessionGlbCore.js';
+import { snapshotGlb, inspectOwnedGlb, validateGlbSnapshot, validateGlbImages } from './sessionGlbCore.js';
 export { decodeSessionGlb } from './sessionGlbCore.js';
 
 const fail = m => { throw Error('Session model: ' + m); };
@@ -64,7 +64,18 @@ async function backgroundValidation(raw, profile, hasDecoder) {
  */
 export async function decodeSessionGlbAsync(bytes, options = {}) {
   const profile = options.profile ?? 'legacy';
-  const raw = snapshotGlb(bytes, profile);
+  return validateOwnedGlb(snapshotGlb(bytes, profile), profile, options);
+}
+
+// Session checks the aggregate model and pixel budgets before decoding
+// any images. Bind both stages to one private snapshot and its own summary.
+export function stageSessionGlb(bytes, options) {
+  const raw = snapshotGlb(bytes, 'legacy');
+  const summary = inspectOwnedGlb(raw, 'legacy');
+  return { summary, verifyImages: () => validateOwnedGlb(raw, 'legacy', options, summary) };
+}
+
+async function validateOwnedGlb(raw, profile, options, inspected) {
   const decodeImageFn = options.decodeImage;
   const customDecoder = typeof decodeImageFn === 'function';
   const hasDecoder = customDecoder ||
@@ -81,12 +92,12 @@ export async function decodeSessionGlbAsync(bytes, options = {}) {
     if (validationCache.has(cacheKey)) return validationCache.get(cacheKey);
   }
 
+  if (inspected) {
+    await validateGlbImages(raw, inspected, hasDecoder, decodeImageFn);
+    return rememberValidation(cacheKey, inspected);
+  }
   const background = !customDecoder && raw.length >= 2 * 1024 * 1024 && typeof Worker === 'function'
     ? await backgroundValidation(raw,profile,hasDecoder) : null;
   const summary = background ?? await validateGlbSnapshot(raw,profile,hasDecoder,decodeImageFn);
   return rememberValidation(cacheKey, summary);
-}
-
-export async function decodeSessionGlbImagesAsync(bytes, options = {}) {
-  return decodeSessionGlbAsync(bytes, options);
 }

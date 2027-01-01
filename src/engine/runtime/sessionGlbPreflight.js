@@ -87,6 +87,12 @@ function inspectEmbeddedImageSlice(slice, mimeType, maxDimension) {
 
 /** Structural preflight only. Limits are staged candidate caps, not production quotas. */
 export function inspectSessionGlb(bytes, overrides = {}, profile = 'legacy') {
+  return preflightGlb(bytes, overrides, profile).summary;
+}
+
+// Keep the JSON document local to this validation pass. Only the frozen
+// summary can leave the validator for caching, workers or the guest.
+export function preflightGlb(bytes, overrides, profile) {
   const ceiling = profile === 'universal' ? UNIVERSAL_SESSION_GLB_LIMITS : DEFAULT_LIMITS;
   const limits = { ...ceiling, ...overrides };
   if (Object.keys(limits).some(k => !Object.hasOwn(ceiling, k) || !positive(limits[k]) || limits[k] > ceiling[k])) {
@@ -399,8 +405,7 @@ export function inspectSessionGlb(bytes, overrides = {}, profile = 'legacy') {
     Object.freeze(desc);
   }
   const modelGpu = Object.freeze({ geometryBytes, uint8Indices, images: Object.freeze(imageLayout) });
-  // Deliberately return only an immutable summary, not a runtime-ready model.
-  return Object.freeze({
+  const summary = Object.freeze({
     byteLength: bytes.length,
     jsonBytes: jsonLength,
     bufferBytes: bufferLength,
@@ -419,6 +424,7 @@ export function inspectSessionGlb(bytes, overrides = {}, profile = 'legacy') {
     imageDescriptors: Object.freeze(imageDescriptors),
     modelGpu,
   });
+  return { doc, summary };
 }
 /** The production Session path must reject supplied assets until all lifecycle gates are ready. */
 export function assertNoUnsupportedSessionAssets(assets) {

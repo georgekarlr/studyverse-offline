@@ -1,7 +1,7 @@
-// Internal A02 mixed-media preparation. Inputs have already passed the shared
-// bounded hash/backup codec. No runtime capability or installation is granted.
+// Inspect the private snapshots returned by the shared byte preparation
+// or backup decoder. Encoded strings are only needed for delivery.
 import { inspectStaticPng, decodeStaticPng } from './staticPngDecode.js';
-import { decodeSessionGlb, decodeSessionGlbAsync } from './sessionGlbDecode.js';
+import { stageSessionGlb } from './sessionGlbDecode.js';
 
 export const SESSION_ASSET_LIMITS = Object.freeze({
   assets: Object.freeze({ maxFiles: 4, maxFileBytes: 1024 * 1024, maxTotalBytes: 1536 * 1024 }),
@@ -31,9 +31,9 @@ async function decodeGlbRasterViaDefault(slice, mimeType, decodePng) {
   return null;
 }
 
-export async function inspectSessionAssetEntries(entries, decodePng = decodeStaticPng) {
+export async function inspectSessionAssetBytes(assets, decodePng = decodeStaticPng) {
   const limits = SESSION_ASSET_LIMITS;
-  if (!Array.isArray(entries) || entries.length > limits.assets.maxFiles) {
+  if (!Array.isArray(assets) || assets.length > limits.assets.maxFiles) {
     throw Error('Invalid Session asset count.');
   }
   let bytes = 0;
@@ -43,29 +43,18 @@ export async function inspectSessionAssetEntries(entries, decodePng = decodeStat
   let triangles = 0;
   const candidates = [];
 
-  // Snapshot bounded encoded entries before asynchronous image decode.
-  for (const e of entries) {
-    if (
-      !e ||
-      !Number.isSafeInteger(e.byteLength) ||
-      e.byteLength <= 0 ||
-      e.byteLength > limits.assets.maxFileBytes ||
-      e.byteLength > limits.assets.maxTotalBytes - bytes ||
-      typeof e.dataBase64 !== 'string' ||
-      e.dataBase64.length !== 4 * Math.ceil(e.byteLength / 3)
-    ) {
+  const decodeImage = decodePng === decodeStaticPng ? undefined
+    : (slice, mimeType) => decodeGlbRasterViaDefault(slice, mimeType, decodePng);
+
+  // Check every aggregate budget before starting the first raster decode.
+  for (const { descriptor: entry, bytes: raw } of assets) {
+    if (!(raw instanceof Uint8Array) || !raw.length || raw.length !== entry.byteLength ||
+        raw.length > limits.assets.maxFileBytes || raw.length > limits.assets.maxTotalBytes - bytes) {
       throw Error('Invalid Session asset byte budget.');
     }
-    bytes += e.byteLength;
-    encoded += e.dataBase64.length;
-    if (encoded > limits.maxEncodedBytes) {
-      throw Error('Encoded Session asset budget exceeded.');
-    }
-    const entry = Object.freeze({ ...e });
-    const raw = Uint8Array.fromBase64(entry.dataBase64, {lastChunkHandling: 'strict'});
-    if (raw.length !== entry.byteLength) {
-      throw Error('Session asset length mismatch.');
-    }
+    bytes += raw.length;
+    encoded += 4 * Math.ceil(raw.length / 3);
+    if (encoded > limits.maxEncodedBytes) throw Error('Encoded Session asset budget exceeded.');
     if (entry.mediaType === 'image/png') {
       const size = inspectStaticPng(raw);
       if (
@@ -76,9 +65,9 @@ export async function inspectSessionAssetEntries(entries, decodePng = decodeStat
         throw Error('PNG decoded pixel budget exceeded.');
       }
       pixels += size.width * size.height;
-      candidates.push({ entry, raw, kind: 'png', metadata: { kind: 'png', ...size } });
+      candidates.push({ raw, metadata: { kind: 'png', ...size } });
     } else if (entry.mediaType === 'model/gltf-binary') {
-      const model = decodeSessionGlb(raw, 'legacy');
+      const { summary: model, verifyImages } = stageSessionGlb(raw, { sha256: entry.sha256, decodeImage });
       // Embedded images share the existing legacy aggregate pixel budget.
       pixels += (model.decodedImageBytes ?? 0) / 4;
       if (pixels > limits.maxTotalPixels) throw Error('Aggregate embedded texture pixel budget exceeded.');
@@ -87,31 +76,23 @@ export async function inspectSessionAssetEntries(entries, decodePng = decodeStat
       if (scalars > limits.maxModelScalars || triangles > limits.maxTriangles) {
         throw Error('Aggregate model budget exceeded.');
       }
-      candidates.push({ entry, raw, kind: 'glb', metadata: { kind: 'glb', ...model } });
+      candidates.push({ verifyImages, metadata: { kind: 'glb', ...model } });
     } else {
       throw Error('Only static PNG and self-contained GLB candidates are supported.');
     }
   }
 
-  for (const c of candidates) {
-    if (c.kind === 'png') {
-      const size = await decodePng(c.raw);
-      if (size.width !== c.metadata.width || size.height !== c.metadata.height) {
+  for (const candidate of candidates) {
+    if ('raw' in candidate) {
+      const { raw, metadata } = candidate;
+      // A custom decoder must not be able to mutate a verified draft.
+      const size = await decodePng(decodePng === decodeStaticPng ? raw : raw.slice());
+      if (size.width !== metadata.width || size.height !== metadata.height) {
         throw Error('PNG decoded dimensions do not match header.');
       }
-    } else if (c.kind === 'glb' && (c.metadata.images ?? 0) > 0) {
-      const hasCustomPngDecoder = decodePng !== decodeStaticPng;
-      await decodeSessionGlbAsync(c.raw, {
-        profile: 'legacy',
-        sha256: c.entry.sha256,
-        decodeImage: hasCustomPngDecoder
-          ? (slice, mimeType) => decodeGlbRasterViaDefault(slice, mimeType, decodePng)
-          : undefined,
-      });
+    } else if (candidate.metadata.images) {
+      await candidate.verifyImages();
     }
   }
-
-  return Object.freeze(
-    candidates.map((c) => Object.freeze({ entry: c.entry, metadata: Object.freeze(c.metadata) }))
-  );
+  return Object.freeze(candidates.map(({ metadata }) => Object.freeze(metadata)));
 }

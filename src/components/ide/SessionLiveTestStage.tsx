@@ -1,7 +1,7 @@
 import type {OpenedRunnablePackage} from '../../marketplace/runnablePackage';
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Menu } from 'lucide-react';
-import { prepareInlineSessionAssets } from '../../engine/runtime/sessionAssetPreparation';
+import { prepareInlineSessionAssets, prepareSessionAssetEntries } from '../../engine/runtime/sessionAssetPreparation';
 import { createSessionSampleQueue } from '../../engine/runtime/sessionAuthoring';
 import { mountSessionSandbox, mountImportedSessionSandbox, mountPackagedSessionSandbox, type MountedSessionSandbox } from '../../engine/runtime/sessionSandbox';
 import { prepareLocalEngineSource, type LocalEngineSourceProject } from '../../engine/runtime/localEngineProject';
@@ -25,8 +25,6 @@ import { SessionResultsView } from '../player/SessionResultsView';
 import type { RuntimeConsoleLevel } from '../../engine/runtime/runtimeTypes';
 import type { PreparedCandidateAsset } from '../../engine/runtime/assetPreflight';
 import type { AssetByteSource } from '../../engine/runtime/assets/scopedAssetBroker';
-import { encodeAssetBackupEntries } from '../../engine/runtime/assetBackupEntries';
-import { inspectSessionAssetEntries, SESSION_ASSET_LIMITS } from '../../engine/runtime/sessionAssetInspection.js';
 import type {
   AnswerCheckMode,
   SessionEncounterOption,
@@ -321,11 +319,7 @@ export function SessionLiveTestStage({
         );
         const validationStartMs = performance.now();
         const preparedAssetsPromise = snap.textures.length
-          ? encodeAssetBackupEntries(
-              snap.textures,
-              (snap.source.files ?? []).map((f) => f.path),
-              SESSION_ASSET_LIMITS.assets
-            ).then((encoded) => inspectSessionAssetEntries(encoded))
+          ? prepareSessionAssetEntries(snap.textures, (snap.source.files ?? []).map((f) => f.path))
           : Promise.resolve(undefined);
         const [queue, bundles, inspectedAssets] = await Promise.all([
           Promise.resolve(createSessionSampleQueue(snap.supportedTypes)),

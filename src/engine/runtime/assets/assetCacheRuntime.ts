@@ -1,15 +1,24 @@
 import { idleListSource } from '../universal/idleListSource';
 
-// Byte copies and object URLs have separate budgets for eviction. Native
-// decoders can also use ownership tracking without either kind of store.
+// Byte copies and object URLs share a budget but have separate eviction
+// queues. Native decoders can use ownership tracking without either store.
 export function cacheRuntime(bytes:boolean,urls:boolean,protectedPaths:boolean) {
   const queue=bytes && urls ? 'soft ? __idleBytes : __idleUrls' : bytes ? '__idleBytes' : '__idleUrls';
   const store=bytes && urls ? 'soft ? __cachedEncodedEntries : __cachedAssetUrls' :
     bytes ? '__cachedEncodedEntries' : '__cachedAssetUrls';
   return String.raw`
-  ${idleListSource(urls)}
+  ${idleListSource(urls || protectedPaths)}
   ${bytes ? 'const __idleBytes=idleList(), __cachedEncodedEntries=new Map();' : ''}
   ${urls ? urlCache(bytes) : ''}
+  ${bytes && (urls || protectedPaths) ? `
+  // A byte copy is optional. Never revoke a URL or exceed the budget to
+  // keep one. Count a replaced revision once, even when held by a lease.
+  function __canCacheBytes(path,length) {
+    const needed=__cacheBytes+length-__maxEncodedCacheBytes;
+    if (needed<=__idleBytes.bytes) return true;
+    const old=__cachedEncodedEntries.get(path);
+    return !!old && !old.queue && needed<=__idleBytes.bytes+old.byteLength;
+  }` : ''}
   ${protectedPaths ? `
   // Count both resident copies, but a protected path only once.
   function __pathBytes(path) {

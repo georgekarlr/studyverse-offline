@@ -493,7 +493,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     // unless a pin or lease requires retaining the original bytes.
     const bytes=value instanceof Uint8Array;
     ${byteCache ? `const cache=bytes && tx.kind!=='range' && value.byteLength<=__maxEncodedCacheBytes/2 &&
-      pendingCallers.some(c=>c.cache) && (__isPathProtected(tx.path) || !pendingCallers.some(c=>c.consume));
+      pendingCallers.some(c=>c.cache) && (__isPathProtected(tx.path) || !pendingCallers.some(c=>c.consume))${urls || protectedPaths ? ' && __canCacheBytes(tx.path,value.byteLength)' : ''};
     if (cache) {
       __changeCache(__cachedEncodedEntries,tx.path,{bytes:value,byteLength:value.byteLength,
         path:tx.path,revision:tx.revision});

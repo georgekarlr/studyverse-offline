@@ -1,7 +1,7 @@
 // Engine bundles are evaluated inside the guest only. Each guest has its own
 // SDK instance. Never replace browser scheduling, canvas or WebGL prototypes.
 
-export function engineGraphicsSource(motion:boolean) {
+export function engineGraphicsSource(motion:boolean,effects:boolean) {
   const sync=motion ? 'syncMotion(binding);' : '';
   return String.raw`
   let automaticGraphics=true;
@@ -219,7 +219,7 @@ export function engineGraphicsSource(motion:boolean) {
         if (stopped) return;
         stopped = true;
         yieldResolution(binding);
-        pendingSizes.delete(binding);
+        ${effects ? 'pendingSizes.delete(binding);' : ''}
         if (activeBinding===binding) activeBinding=null;
         syncBackground();
         loops.clear();

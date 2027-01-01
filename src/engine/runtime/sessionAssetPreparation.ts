@@ -4,13 +4,21 @@ import {inspectLocalProjectDependencies} from './localEngineProject';
 import {assertSessionSourceFiles} from './sessionSourceValidation';
 import {parseSessionRequirements} from './sessionCompatibility';
 import {validateSessionSupportedTypes} from './sessionAuthoring';
-import {encodeAssetBackupEntries,type AssetBackupEntry} from './assetBackupEntries';
+import {prepareAssetBackup,type AssetBackupEntry} from './assetBackupEntries';
 import type {AssetDescriptorEntry} from './assets/scopedAssetBroker';
 import type {PreparedCandidateAsset} from './assetPreflight';
-import {inspectSessionAssetEntries,SESSION_ASSET_LIMITS} from './sessionAssetInspection.js';
+import {inspectSessionAssetBytes,SESSION_ASSET_LIMITS} from './sessionAssetInspection.js';
 import {decodeStaticPng} from './staticPngDecode.js';
 
-type InspectedEntries=Awaited<ReturnType<typeof inspectSessionAssetEntries>>;
+export async function prepareSessionAssetEntries(
+ assets:readonly PreparedCandidateAsset[],paths:readonly string[],decoder:typeof decodeStaticPng=decodeStaticPng
+) {
+ const {entries,prepared}=await prepareAssetBackup(assets,paths,SESSION_ASSET_LIMITS.assets);
+ const metadata=await inspectSessionAssetBytes(prepared,decoder);
+ return Object.freeze(entries.map((entry,i)=>Object.freeze({entry,metadata:metadata[i]})));
+}
+
+type InspectedEntries=Awaited<ReturnType<typeof prepareSessionAssetEntries>>;
 // Compile the loaders from inspected metadata. Only the delivery message
 // carries the encoded data, so the guest document never duplicates it.
 export function prepareInlineSessionAssets(inspected:InspectedEntries) {
@@ -52,8 +60,7 @@ function checkRevision(revision:string|null){
 export async function prepareSessionAssetCandidate(module:GameModuleRecord,assets:readonly PreparedCandidateAsset[],assetRevision:string|null=null,decoder:typeof decodeStaticPng=decodeStaticPng):Promise<PreparedSessionAssetCandidate>{
  checkRevision(assetRevision);
  const source=snapshot(module),moduleId=module.id;
- const entries=await encodeAssetBackupEntries(assets,source.paths,SESSION_ASSET_LIMITS.assets);
- const inspected=await inspectSessionAssetEntries(entries,decoder);
+ const inspected=await prepareSessionAssetEntries(assets,source.paths,decoder);
  const candidate=Object.freeze({moduleId,sourceIdentity:source.identity,assetRevision,renderer:source.renderer,entries:inspected});
  verified.add(candidate);return candidate;
 }

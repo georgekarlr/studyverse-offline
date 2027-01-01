@@ -14,21 +14,6 @@ export const GAME_MODE_SOURCE = String.raw`
     if (power) device.powerPreference=gamePower;
     return device;
   }
-  function effectiveEffect(key) {
-    if (key==='cascadeLimit') {
-      if (!automaticGraphics || graphicsOverrides.shadows) return null;
-      if (gameRelief || graphicsMode==='battery') return 1;
-      return graphicsMode==='performance' ? 2 : null;
-    }
-    if (key==='postProcessing') {
-      if (!automaticGraphics) return null;
-      if (gameRelief || graphicsMode==='battery') return 'off';
-      return graphicsMode==='performance' ? 'low' : null;
-    }
-    if (graphicsOverrides[key]) return graphicsOverrides[key];
-    if (gameRelief) return key==='shadows' ? 'low' : 'off';
-    return automaticGraphics && graphicsModes[graphicsMode].tier==='low' ? 'low' : null;
-  }
 `;
 
 export const PREWARM_SOURCE = String.raw`

@@ -1,7 +1,6 @@
 import { prepareCandidateAssetBytes, validateAssetPath, type PreparedCandidateAsset } from './assetPreflight';
 import { prepareNativeWebGlPreviewAssets, type NativeWebGlPreviewLimits } from './nativeWebGlPreview';
-import { encodeAssetBackupEntries } from './assetBackupEntries';
-import { inspectSessionAssetEntries, SESSION_ASSET_LIMITS } from './sessionAssetInspection.js';
+import { inspectSessionAssetBytes, SESSION_ASSET_LIMITS } from './sessionAssetInspection.js';
 import { decodeStaticPng } from './staticPngDecode.js';
 import { normalizeProjectFiles } from '../multiFileBundler';
 import type { GameModuleRecord } from '../../types/study';
@@ -74,8 +73,7 @@ export async function readDraftCategoryAsset(
     ...existing.filter(a=>a.descriptor.path!==path).map(a=>({path:a.descriptor.path,bytes:a.bytes})),
     {path,bytes},
   ],paths,SESSION_ASSET_LIMITS.assets);
-  const encoded=await encodeAssetBackupEntries(next,paths,SESSION_ASSET_LIMITS.assets);
-  await inspectSessionAssetEntries(encoded,decoder);
+  await inspectSessionAssetBytes(next,decoder);
   return next;
 }
 

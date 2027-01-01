@@ -384,19 +384,9 @@ export function sanitizeSvgMarkup(rawSvg: string): string {
   return clean;
 }
 
-function validateAndInspectGlb(
-  path: string,
-  bytes: Uint8Array,
-  strictSessionGlb: boolean
-): AssetLayout & { referencedPaths: string[]; estimatedDecodedBytes: number } {
-  if (strictSessionGlb) {
-    const info = decodeSessionGlb(bytes, 'universal');
-    return {
-      referencedPaths: [],
-      modelGpu: info.modelGpu,
-      estimatedDecodedBytes: Math.max(bytes.byteLength, (info.decodedScalars ?? 0) * 4) + (info.decodedImageBytes ?? 0),
-    };
-  }
+// Synchronous, non-strict discovery also accepts GLBs with local references.
+// Full validation requires self-contained data and checks every URI itself.
+function glbReferences(path: string, bytes: Uint8Array): string[] {
   if (bytes.byteLength < 20 || !startsWithBytes(bytes, [0x67, 0x6c, 0x54, 0x46])) {
     throw new Error('Invalid GLB magic header.');
   }
@@ -421,11 +411,7 @@ function validateAndInspectGlb(
     images?: Array<{ uri?: unknown }>;
     meshes?: unknown[];
   };
-  const refs = collectGltfLocalReferences(path, doc);
-  return {
-    referencedPaths: refs,
-    estimatedDecodedBytes: Math.min(UNIVERSAL_ASSET_MAX_FILE_BYTES * 2, bytes.byteLength * 2),
-  };
+  return collectGltfLocalReferences(path, doc);
 }
 
 function collectGltfLocalReferences(
@@ -718,11 +704,12 @@ function validateFontSignature(ext: string, bytes: Uint8Array): void {
   }
 }
 
-export function validateUniversalAssetBytes(
-  rawPath: string,
-  rawBytes: Uint8Array,
-  options: { strictSessionGlb?: boolean; maxFileBytes?: number } = {}
-): ValidatedUniversalAsset {
+interface AssetValidationOptions {
+  strictSessionGlb?: boolean;
+  maxFileBytes?: number;
+}
+
+function checkAssetInput(rawPath: string, rawBytes: Uint8Array, options: AssetValidationOptions) {
   const path = canonicalizeAssetPath(rawPath);
   const spec = getUniversalAssetFormatSpec(path);
   const maxFileBytes = Math.min(options.maxFileBytes ?? UNIVERSAL_ASSET_MAX_FILE_BYTES, UNIVERSAL_ASSET_MAX_FILE_BYTES);
@@ -738,6 +725,24 @@ export function validateUniversalAssetBytes(
     throw new Error('GLB exceeds 128 MiB. Split the model into separate areas.');
   if (spec.extension === 'stl' && rawBytes.byteLength > 64 * 1024 * 1024)
     throw new Error('STL exceeds 64 MiB. Convert it to GLB before importing.');
+  return { path, spec };
+}
+
+export function validateUniversalAssetBytes(
+  rawPath: string,
+  rawBytes: Uint8Array,
+  options: AssetValidationOptions = {}
+): ValidatedUniversalAsset {
+  const { path, spec } = checkAssetInput(rawPath, rawBytes, options);
+  const model = spec.extension === 'glb' && options.strictSessionGlb
+    ? decodeSessionGlb(rawBytes, 'universal') : undefined;
+  return inspectAsset(path, spec, rawBytes, options, model);
+}
+
+function inspectAsset(
+  path: string, spec: AssetFormatSpec, rawBytes: Uint8Array, options: AssetValidationOptions,
+  model?: ReturnType<typeof decodeSessionGlb>
+): ValidatedUniversalAsset {
   let outBytes = rawBytes;
   let width: number | undefined;
   let height: number | undefined;
@@ -803,10 +808,11 @@ export function validateUniversalAssetBytes(
       break;
     }
     case 'glb': {
-      const glbInfo = validateAndInspectGlb(path, rawBytes, Boolean(options.strictSessionGlb));
-      referencedPaths = glbInfo.referencedPaths;
-      modelGpu = glbInfo.modelGpu;
-      estimatedDecodedBytes = glbInfo.estimatedDecodedBytes;
+      if (model) modelGpu = model.modelGpu;
+      else referencedPaths = glbReferences(path, rawBytes);
+      estimatedDecodedBytes = model && options.strictSessionGlb
+        ? Math.max(rawBytes.byteLength, model.decodedScalars * 4) + model.decodedImageBytes
+        : Math.min(UNIVERSAL_ASSET_MAX_FILE_BYTES * 2, rawBytes.byteLength * 2);
       break;
     }
     case 'gltf': {
@@ -915,12 +921,15 @@ export function validateUniversalAssetBytes(
 export async function validateUniversalAssetAsync(
   rawPath: string,
   rawBytes: Uint8Array,
-  options: { strictSessionGlb?: boolean; maxFileBytes?: number; sha256?: string } = {}
+  options: AssetValidationOptions & { sha256?: string } = {}
 ): Promise<ValidatedUniversalAsset> {
-  // The async GLB decoder below already performs the complete semantic pass,
-  // including strict Session checks. Avoid a second large snapshot and decode.
-  const validated = validateUniversalAssetBytes(rawPath, rawBytes,
-    options.strictSessionGlb && /\.glb$/i.test(rawPath) ? { ...options, strictSessionGlb:false } : options);
+  const { path, spec } = checkAssetInput(rawPath, rawBytes, options);
+  // The worker or its local equivalent validates the entire container.
+  // Skip synchronous JSON discovery on the main thread for this path.
+  const model = spec.extension === 'glb'
+    ? await decodeSessionGlbAsync(rawBytes, { profile: 'universal', sha256: options.sha256 })
+    : undefined;
+  const validated = inspectAsset(path, spec, rawBytes, options, model);
   if (validated.mimeType === 'image/png' && typeof createImageBitmap === 'function') {
     const decoded = await decodeStaticPng(validated.bytes);
     if (decoded.width !== validated.width || decoded.height !== validated.height) {
@@ -948,16 +957,6 @@ export async function validateUniversalAssetAsync(
         bitmap?.close?.();
       } catch {}
     }
-  } else if (validated.mimeType === 'model/gltf-binary') {
-    const info = await decodeSessionGlbAsync(validated.bytes, {
-      // This registry serves Universal projects, including strict Session projects.
-      profile: 'universal',
-      sha256: options.sha256,
-    });
-    return Object.freeze({ ...validated, modelGpu: info.modelGpu,
-      estimatedDecodedBytes: options.strictSessionGlb
-        ? Math.max(validated.byteLength,(info.decodedScalars ?? 0)*4)+(info.decodedImageBytes ?? 0)
-        : validated.estimatedDecodedBytes });
   }
   return validated;
 }

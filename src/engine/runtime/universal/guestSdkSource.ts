@@ -15,7 +15,7 @@ import { advancedGraphicsSource, managedEffectsSource } from './advancedGraphics
 import { gameplayMotionSource, motionSource } from './gameplayMotionSource';
 import { HIERARCHY_SOURCE } from './hierarchySource';
 import { engineGraphicsSource } from './engineGraphicsSource';
-import { PERFORMANCE_SDK_SOURCE, WASM_SIMD_SOURCE } from './performanceSdkSource';
+import { performanceSdkSource, WASM_SIMD_SOURCE } from './performanceSdkSource';
 import {
   UNIVERSAL_SDK_BUILTIN_ID,
   UNIVERSAL_SDK_EXPORTS,
@@ -86,12 +86,12 @@ export function buildGuestSdkFactoryCode(imports:readonly string[],engineImports
   ${budgetSource}
   ${GAME_MODE_SOURCE}
   ${advancedGraphicsSource(features)}
-  ${PERFORMANCE_SDK_SOURCE}
+  ${performanceSdkSource(features.effects)}
   ${NATIVE_PERFORMANCE_SOURCE}
   ${features.hierarchy ? HIERARCHY_SOURCE : ''}
   ${motion}
   ${BACKGROUND_SOURCE}
-  ${engineGraphicsSource(!!motion)}
+  ${engineGraphicsSource(!!motion,features.effects)}
   ${applicationSource(features.lod)}
   ${FRAME_TOOLS_SOURCE}
   ${MEMORY_PRESSURE_SOURCE}

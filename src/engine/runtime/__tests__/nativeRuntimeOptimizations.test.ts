@@ -31,6 +31,21 @@ import {SessionRequirementsSchema} from '../../schemas';
 import {buildGuestCleanupHostScript,buildGuestModuleLoaderScript,isStandaloneGuestDocument,standaloneHostPolicy} from '../universal/sandboxBootstrap';
 import {loadGuestSdkInMockEnv, performanceApp} from './playCanvasHarness';
 
+test('A managed viewport without effects keeps sizing and FPS controls without effect dispatch',t=>{
+  const imports=['registerPlayCanvasApp','observeViewport'];
+  const source=buildGuestSdkFactoryCode(imports,['AppBase','CameraFrame','LightComponentSystem'],[]);
+  assert.doesNotMatch(source,/effectHandlers|appliedEffects|publishEffects|effectiveEffect|batchGraphics|pendingSizes/);
+  const {applyGraphics,app,device,runCleanups}=performanceApp(loadGuestSdkInMockEnv({imports}));
+  t.after(runCleanups);
+  const {reply}=applyGraphics('performance',{shadows:'high',antiAliasing:'high'});
+  assert.deepEqual((reply as {advanced:unknown}).advanced,{
+    fps:true,scale:true,dynamic:true,texture:false,shadows:false,antiAliasing:false,
+  });
+  assert.equal(device.maxPixelRatio,0.75);
+  for (let i=0;i<60;i++) app.step(1000/60);
+  assert.equal(app.draws,30);
+});
+
 test('Compiler caches validated analysis and distinguishes static exports, changed dependencies and policy',()=>{
   function source(other:string, allowBundledPackages=true) {
     return resolveModuleGraph({

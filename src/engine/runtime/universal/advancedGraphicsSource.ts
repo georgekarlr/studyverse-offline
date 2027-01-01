@@ -5,15 +5,11 @@ import { SHADOW_EFFECTS_SOURCE } from './shadowEffectsSource';
 
 // Inside the isolated SDK. Keep requested values separate from frame-by-frame
 // resolution changes. Only explicitly registered effects touch creator state.
-export function advancedGraphicsSource({camera,shadows}:PlayCanvasFeatures) {
+export function advancedGraphicsSource({effects}:PlayCanvasFeatures) {
+  const {fps,scale,dynamic,texture}=advancedOptions;
   return String.raw`
-  var allowedOverrides = ${JSON.stringify(advancedOptions)};
+  var allowedOverrides = ${JSON.stringify(effects ? advancedOptions : {fps,scale,dynamic,texture})};
   var graphicsOverrides = {};
-  var effectHandlers = {
-    shadows:new Set(),antiAliasing:new Set(),
-    ${shadows ? 'cascadeLimit:new Set(),' : ''}
-    ${camera ? 'postProcessing:new Set(),' : ''}
-  };
   function parseOverrides(raw) {
     var result={};
     if (raw && typeof raw==='object') {
@@ -41,15 +37,7 @@ export function advancedGraphicsSource({camera,shadows}:PlayCanvasFeatures) {
     if (quality==='medium') return 'balanced';
     return quality || (graphicsMode==='battery' || gameRelief ? 'performance' : graphicsMode);
   }
-  // Effects can create or release a CameraFrame inside a preset callback.
-  // Resolve the final sizing owner before committing each changed pass once.
-  const pendingSizes=new Set();
-  let graphicsDepth=0;
-  function sizeEngine(binding){
-    if (graphicsDepth) pendingSizes.add(binding);
-    else applyEngine(binding);
-  }
-  function applyEngine(binding){
+  function ${effects ? 'applyEngine' : 'sizeEngine'}(binding){
     // A failed resize must not release ownership of a live native app.
     // Registration owns its teardown until PlayCanvas or the guest closes.
     try {binding.apply();}
@@ -58,42 +46,13 @@ export function advancedGraphicsSource({camera,shadows}:PlayCanvasFeatures) {
         safeNote:'The game could not apply the graphics size.'});
     }
   }
-  function batchGraphics(apply){
-    graphicsDepth++;
-    try {return apply();}
-    finally {
-      if (graphicsDepth===1) {
-        for (const binding of pendingSizes) applyEngine(binding);
-        pendingSizes.clear();
-      }
-      graphicsDepth--;
-      ${camera ? 'if (!graphicsDepth) for (const frame of pendingFrames) commitCamera(frame);' : ''}
-    }
-  }
-
-  function effectChange(key,handler) {
-    try {handler(effectiveEffect(key));}
-    catch (_e) {effectHandlers[key].delete(handler);}
-  }
-  // Compare resolved levels so a preset change can restore authored
-  // settings, and identical defaults never rebuild a camera or shadow map.
-  const appliedEffects={cascadeLimit:null,shadows:null,antiAliasing:null,postProcessing:null};
-  function publishEffects() {
-    Object.keys(effectHandlers).forEach(function(key){
-      const next=effectiveEffect(key);
-      if (appliedEffects[key]===next) return;
-      appliedEffects[key]=next;
-      for (var handler of Array.from(effectHandlers[key])) {
-        if (effectHandlers[key].has(handler)) effectChange(key,handler);
-      }
-    });
-  }
   function advancedCapabilities(support) {
     const timed=adaptiveLoops>0 || !!(automaticGraphics && activeBinding?.sampleAllowed());
     return {
       fps:support.fps, scale:support.resolution, dynamic:support.resolution && timed,
       texture:automaticGraphics && window.StudyVerseAssets?.supportsTextureQuality===true,
-      shadows:effectHandlers.shadows.size>0, antiAliasing:effectHandlers.antiAliasing.size>0
+      ${effects ? 'shadows:effectHandlers.shadows.size>0, antiAliasing:effectHandlers.antiAliasing.size>0' :
+        'shadows:false, antiAliasing:false'}
     };
   }
 `;
@@ -140,6 +99,64 @@ const EFFECT_OWNERSHIP_SOURCE=String.raw`
 // Custom quality callbacks remain available even with neither native system.
 export function managedEffectsSource({camera,shadows}:PlayCanvasFeatures) {
   return String.raw`
+  var effectHandlers = {
+    shadows:new Set(),antiAliasing:new Set(),
+    ${shadows ? 'cascadeLimit:new Set(),' : ''}
+    ${camera ? 'postProcessing:new Set(),' : ''}
+  };
+  function effectiveEffect(key) {
+    if (key==='cascadeLimit') {
+      if (!automaticGraphics || graphicsOverrides.shadows) return null;
+      if (gameRelief || graphicsMode==='battery') return 1;
+      return graphicsMode==='performance' ? 2 : null;
+    }
+    if (key==='postProcessing') {
+      if (!automaticGraphics) return null;
+      if (gameRelief || graphicsMode==='battery') return 'off';
+      return graphicsMode==='performance' ? 'low' : null;
+    }
+    if (graphicsOverrides[key]) return graphicsOverrides[key];
+    if (gameRelief) return key==='shadows' ? 'low' : 'off';
+    return automaticGraphics && graphicsModes[graphicsMode].tier==='low' ? 'low' : null;
+  }
+  // Effects can create or release a CameraFrame inside a preset callback.
+  // Resolve the final sizing owner before committing each changed pass once.
+  const pendingSizes=new Set();
+  let graphicsDepth=0;
+  function sizeEngine(binding){
+    if (graphicsDepth) pendingSizes.add(binding);
+    else applyEngine(binding);
+  }
+  function batchGraphics(apply){
+    graphicsDepth++;
+    try {return apply();}
+    finally {
+      if (graphicsDepth===1) {
+        for (const binding of pendingSizes) applyEngine(binding);
+        pendingSizes.clear();
+      }
+      graphicsDepth--;
+      ${camera ? 'if (!graphicsDepth) for (const frame of pendingFrames) commitCamera(frame);' : ''}
+    }
+  }
+
+  function effectChange(key,handler) {
+    try {handler(effectiveEffect(key));}
+    catch (_e) {effectHandlers[key].delete(handler);}
+  }
+  // Compare resolved levels so a preset change can restore authored
+  // settings, and identical defaults never rebuild a camera or shadow map.
+  const appliedEffects={cascadeLimit:null,shadows:null,antiAliasing:null,postProcessing:null};
+  function publishEffects() {
+    Object.keys(effectHandlers).forEach(function(key){
+      const next=effectiveEffect(key);
+      if (appliedEffects[key]===next) return;
+      appliedEffects[key]=next;
+      for (var handler of Array.from(effectHandlers[key])) {
+        if (effectHandlers[key].has(handler)) effectChange(key,handler);
+      }
+    });
+  }
   ${camera || shadows ? EFFECT_OWNERSHIP_SOURCE : ''}
   ${camera ? CAMERA_EFFECTS_SOURCE : ''}
   ${shadows ? SHADOW_EFFECTS_SOURCE : ''}
