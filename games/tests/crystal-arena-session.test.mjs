@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync,readdirSync} from 'node:fs';
 import {createQuestionMode} from '../study-session-games/crystal-arena-3d-playcanvas/src/questions/mode-registry.js';
 import {createSessionLayout,validPlayerPosition} from '../study-session-games/crystal-arena-3d-playcanvas/src/gameplay/session-layout.js';
+import {boundGolem,resetGolem,moveGolem,createGolemMovement} from '../study-session-games/crystal-arena-3d-playcanvas/src/gameplay/golem-movement.js';
 import {createCrystalSystem} from '../study-session-games/crystal-arena-3d-playcanvas/src/gameplay/crystal-system.js';
 import {createArenaState} from '../study-session-games/crystal-arena-3d-playcanvas/src/arena-state.js';
 import {createSessionRequests,canFinish,canAdvance,requestArenaFinish} from '../study-session-games/crystal-arena-3d-playcanvas/src/session/progression.js';
@@ -16,6 +17,38 @@ function collect(crystals,id){for(let i=0;i<5;i++){const p=crystals.view().find(
 test('layout capacity for 2–100 items in all physical question modes',()=>{
  for(const type of types.slice(0,4))for(let n=2;n<=100;n++){const m=createQuestionMode(fixture(type,n)),l=createSessionLayout(m);assert.equal(l.spawns.length,n);assert.equal(l.holders.length,m.holders.length);assert(l.radius<=20);for(const h of l.holders)assert(Math.hypot(h.x,h.z)<l.waveRadius);}
 });
+test('spatial neighbours match sequential movement across cell and roster boundaries',()=>{
+ const n=100,layout=createSessionLayout(createQuestionMode(fixture('ordering',n)));
+ const initial=layout.spawns.map((point,slot)=>{
+  const c={slot,...boundGolem(point,layout,slot)};
+  resetGolem(c,0);
+  return c;
+ });
+ const indexed=structuredClone(initial),step=createGolemMovement(layout,n);
+ // Keep a reference scan in tests only. Each move sees earlier moves in the same step.
+ function reference(world,p,t){
+  for(const c of world){
+   let dx=0,dz=0;
+   for(const other of world){
+    const x=c.x-other.x,z=c.z-other.z,d=x*x+z*z;
+    if(d<=1e-6||d>=1.15*1.15)continue;
+    const r=Math.sqrt(d),weight=(1.15-r)/r;
+    dx+=x*weight;dz+=z*weight;
+   }
+   moveGolem(c,p,1/60,t,layout,dx,dz);
+  }
+ }
+ for(const active of [100,65,64,33,32,31,0,100]){
+  const expected=initial.slice(0,active),actual=indexed.slice(0,active);
+  for(let i=0;i<12;i++){
+   const player={x:2*Math.sin(i/8),z:3};
+   reference(expected,player,i/60);
+   step(actual,player,1/60,i/60);
+  }
+  assert.deepEqual(actual,expected);
+ }
+});
+
 test('all seven modes and canonical placement serialization',()=>{
  for(const type of types){const {mode,state}=stateFor(type,4),c=state.crystals;assert(!mode.ready(c));const count=mode.needed;for(let i=0;i<count;i++){const id=mode.options[i].id;collect(c,id);assert.equal(c.carried().id,id);assert(c.place(mode.holders[i].id));}assert(mode.ready(c));assert.equal(c.selected().length,count);
  const answer=mode.serialize(c);if(mode.modal)assert.equal(answer,null);else assert.equal(answer.kind,{multiple_choice:'single_choice',multiple_select:'multiple_select',matching:'matching_pairs',ordering:'sequence_order'}[type]);

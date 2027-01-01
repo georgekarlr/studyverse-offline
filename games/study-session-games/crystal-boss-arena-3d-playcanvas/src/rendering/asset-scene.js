@@ -3,7 +3,8 @@ import {VOLLEY_SPACING} from '../gameplay/fireballs.js';
 import {createHeroPlayback} from './animation-playback.js';
 
 const white=[1,1,1],amber=[1.42,.86,.4],ice=[.38,1.1,1.6],danger=[1.45,.60,.62];
-const rage=[1.25,.72,.95];
+// The effect stream uses palette identity to skip uploads between pose samples.
+const rage=[1.25,.72,.95],wardenBolt=[1,.42,1.82];
 const colors=[ice,[1,.5,1.4],ice,[1,.5,1.4],amber];
 function object(mesh,x,y,z,angle=0,sx=1,sy=1,sz=1,extra){
   return {mesh,x,y,z,angle,sx,sy,sz,color:white,glow:0,...extra};
@@ -56,7 +57,7 @@ export function createAssetPresentation(){
       const lag=Math.min(v.renderLag||0,orb.age),age=orb.age-lag;
       const lift=reduced?0:Math.max(0,1-age/.25)*(orb.fromTower?1.67:1.06);
       add('fireball',orb.x-orb.dx*lag,lift,orb.z-orb.dz*lag,orb.angle,1,1,1,{
-        actor:orb,color:orb.fromTower?white:[1,.42,1.82],time:(age*1.5)%1,clip:reduced?'reduced':'base'});
+        actor:orb,color:orb.fromTower?white:wardenBolt,time:(age*1.5)%1,clip:reduced?'reduced':'base'});
     }
     if(!reduced){
       // Keep the newest visual echoes. Never thin warnings, bolts or hit cues.

@@ -14,15 +14,15 @@ import {renderRadiance} from './arena-radiance.js';
 import {createActorLod} from './arena-mesh-lod.js';
 import {createShieldPlan} from './arena-shield-visuals.js';
 import {createRenderKey} from './arena-render-cache.js';
-import {prepareGameplay} from './surface.js';
 import {openStage} from './platform-display.js';
 import {createVisibility} from './arena-visibility.js';
 import {createArenaMeshes,createShields} from './arena-playcanvas-mesh.js';
 
-export function openArena(canvas,onLost,onContext,signal){
-  return openStage(canvas,signal,(ok,message,recovering)=>{
-    if(!ok&&!recovering)onLost(message);else onContext(!ok);
-  },{systems:[AnimComponentSystem],handlers:[RenderHandler]});
+export function openArena(canvas,onContext,signal){
+  return openStage(canvas,signal,ok=>onContext(!ok),{
+    systems:[AnimComponentSystem],handlers:[RenderHandler],
+    pixels:getVisualBudget().pixels,contactsOnly:true
+  });
 }
 
 export function createScene(stage,assets){
@@ -212,8 +212,7 @@ export function createScene(stage,assets){
     opening();
     actors.prepareRoster();
     meshes.prepareEffects();
-    await prepareGameplay(stage.app,signal,opening);
-    if(!closed&&!signal.aborted)stage.opened();
+    await stage.warm(signal,opening);
   }
   return {prepare,render,dispose,kind:stage.kind,performance:()=>report};
   }catch(error){dispose();throw error;}

@@ -11,29 +11,65 @@ export function resetGolem(c,clock,retreat=false){
 }
 // Deposited golems are excluded from the active world.
 const directions=[0,.65,-.65,1.3,-1.3,Math.PI/2,-Math.PI/2,Math.PI];
-export function moveGolems(world,player,dt,clock,layout){
- if(!world.length)return;
- // Earlier moves are visible to later golems in the same step.
- for(const current of world){
-  let dx=0,dz=0;
-  for(const other of world){
-   const x=current.x-other.x,z=current.z-other.z,d2=x*x+z*z;
-   if(d2<=1e-6||d2>=1.15*1.15)continue;
-   const distance=Math.sqrt(d2),weight=(1.15-distance)/distance;
-   dx+=x*weight;dz+=z*weight;
-  }
-  moveGolem(current,player,dt,clock,layout,dx,dz);
+// Each cell lists the residents of its 3 x 3 neighbourhood in roster order.
+// A question has at most 100 actors, so four words cover even the largest
+// roster. Reuse the grid between steps and keep the old summation order.
+const separation=1.15;
+export function createGolemMovement(layout,count){
+ const words=Math.ceil(count/32);
+ const origin=Math.ceil(layout.waveRadius/separation)+1;
+ const stride=(2*origin+1)*words;
+ const nearby=new Int32Array((2*origin+1)*stride);
+ function cell(c){
+  return (origin+Math.floor(c.z/separation))*stride+(origin+Math.floor(c.x/separation))*words;
  }
+ // Flip a bit when entering or leaving the cell. Overlapping neighbourhoods
+ // retain the bit when an actor crosses a boundary during this step.
+ function toggle(center,i){
+  const index=center+(i>>>5),mask=1<<(i&31);
+  for(let j=index-stride;j<=index+stride;j+=stride){
+   nearby[j-words]^=mask;
+   nearby[j]^=mask;
+   nearby[j+words]^=mask;
+  }
+ }
+ return function moveGolems(world,player,dt,clock){
+  if(!world.length)return;
+  nearby.fill(0);
+  for(let i=0;i<world.length;i++)toggle(cell(world[i]),i);
+  for(let i=0;i<world.length;i++){
+   const current=world[i],before=cell(current);
+   let dx=0,dz=0;
+   for(let word=0;word<words;word++){
+    let bits=nearby[before+word];
+    while(bits){
+     const slot=word*32+31-Math.clz32(bits&-bits);
+     bits&=bits-1;
+     if(slot===i)continue;
+     const other=world[slot];
+     const x=current.x-other.x,z=current.z-other.z,d2=x*x+z*z;
+     if(d2<=1e-6||d2>=separation*separation)continue;
+     const distance=Math.sqrt(d2),weight=(separation-distance)/distance;
+     dx+=x*weight;dz+=z*weight;
+    }
+   }
+   moveGolem(current,player,dt,clock,layout,dx,dz);
+   // Earlier moves must be visible to the remaining golems in this tick.
+   const after=cell(current);
+   if(before!==after){toggle(before,i);toggle(after,i);}
+  }
+ };
 }
 function blockedByHolder(holders,c,x,z){
  if(!holders)return false;
  for(const h of holders){
+  if(Math.abs(x-h.x)>=1.05||Math.abs(z-h.z)>=1.05)continue;
   const next=Math.hypot(x-h.x,z-h.z);
   if(next<1.05&&next<distance(c,h))return true;
  }
  return false;
 }
-function moveGolem(c,player,dt,clock,layout,dx,dz){
+export function moveGolem(c,player,dt,clock,layout,dx,dz){
  const d=distance(c,player),flee=d<R.fleeRange||clock<c.retreatUntil,radial=Math.atan2(c.z,c.x),side=c.slot%2?1:-1;
  const patrol=radial+side*Math.PI/2+Math.sin(clock*.7+c.slot*.81)*.3;
  let desired=flee?(d>.001?Math.atan2(c.z-player.z,c.x-player.x):radial):patrol;

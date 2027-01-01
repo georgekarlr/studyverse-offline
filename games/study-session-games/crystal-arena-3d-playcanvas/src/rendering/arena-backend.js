@@ -10,6 +10,10 @@ import {createCrystalPresentation} from './crystal-visuals.js';
 import {createAssetPresentation} from './asset-scene.js';
 import {createTempleScene,stageEffects} from './temple.js';
 
+// The tower launches one projectile per interval. Reserve the live overlap,
+// not the safety limit. The pool still grows if a future attack requires it.
+const towerShots=Math.min(HAZARD_RULES.maxOrbs,Math.ceil(HAZARD_RULES.orbLife/HAZARD_RULES.orbEvery));
+
 export async function createArenaBackend({canvas,layout,assets,signal,camera,quality,availability,labels}){
   let closed=false,failed=false,temple,poses,crystals,actors,crowd;
   function status(ok,message,recovering=false){
@@ -52,9 +56,9 @@ export async function createArenaBackend({canvas,layout,assets,signal,camera,qua
       const frame=camera.frame(view,size.width,size.height);
       const visuals=crystals.frame(view,frame.reduced);
       const commands=presentation.frame(view,frame.reduced,visuals,low);
-      if(warm)stageEffects(commands,assets.meshes,frame.reduced,HAZARD_RULES.maxOrbs);
+      if(warm)stageEffects(commands,assets.meshes,frame.reduced,towerShots);
       stage.render(frame.eye,frame.target);
-      if(size.lowPower&&view.crystals.length>=8&&!crowd)crowd=createCrowd(stage.app,actors,view.crystals.length);
+      if(size.compact&&view.crystals.length>=8&&!crowd)crowd=createCrowd(stage.app,actors,view.crystals.length);
       crowd?.submit(commands,view,stage.camera,size,warm);
       poses.prepare(commands);
       temple.submit(commands,size.contacts,frame,size.height,config.lod,low);

@@ -1,5 +1,5 @@
 import {AppBase,LightComponentSystem,Entity,Color,createGraphicsDevice,DEVICETYPE_WEBGPU,DEVICETYPE_WEBGL2} from 'playcanvas';
-import {createLoop,reportGraphicsDiagnostic} from 'studyverse/sdk';
+import {createLoop,reportGraphicsDiagnostic,getPerformanceProfile} from 'studyverse/sdk';
 import {initScene,createSurface,launchProfile} from './surface.js';
 
 // The managed update supplies native delta time on every tick. Only an
@@ -29,8 +29,11 @@ export function createDisplayClock(app){
   },stop,dispose(){stop();clock.dispose();}};
 }
 
-export async function openStage(canvas,signal,availability,{zUp=false,createAudio,systems=[],handlers=[]}={}){
-  const {compact,lowPower}=launchProfile();
+export async function openStage(canvas,signal,availability,{
+  zUp=false,createAudio,systems=[],handlers=[],contactsOnly=false,pixels=2100000
+}={}){
+  const profile=getPerformanceProfile(),{compact,lowPower}=launchProfile(profile);
+  const dpr=Math.min(compact?1:1.6,globalThis.devicePixelRatio||1);
   const device=await createGraphicsDevice(canvas,{
     deviceTypes:compact?[DEVICETYPE_WEBGL2]:[DEVICETYPE_WEBGPU,DEVICETYPE_WEBGL2],
     antialias:false,alpha:false,stencil:false
@@ -64,19 +67,19 @@ export async function openStage(canvas,signal,availability,{zUp=false,createAudi
     else app.scene.ambientLight.set(.57,.62,.71);
     const shadows={off:0,low:512,medium:1024,high:1536};
     let currentShadow=-1;
-    surface=createSurface(app,camera.camera,{maxDpr:1.6,pixels:2100000,compact,lowPower,availability,
+    surface=createSurface(app,camera.camera,{maxDpr:1.6,pixels,compact,lowPower,availability,
       shadows(level){override=level;}});
     app.start();
     clock=createDisplayClock(app);
     reportGraphicsDiagnostic({code:'unknown_error',stage:'init',severity:'info',rendererKind:device.deviceType,rendererSupport:'supported'});
     function prepare(config){
-      if(closed||device.contextLost)return null;
-      const size=surface.configure(config.pixels);
+      if(closed||device.contextLost||surface.blocked)return null;
+      const size=surface.configure(config?.pixels);
       if(!size.width||!size.height)return null;
       if(zUp)size.shadow=override??(size.lowPower?'low':'medium');
       else{
         // Keep cheap contact cues on low power. Higher shadow settings still opt into a map.
-        const contactOnly=compact&&(!override||override==='low');
+        const contactOnly=contactsOnly||(compact&&(!override||override==='low'));
         size.shadow=contactOnly?0:(shadows[override]??config.shadow);
         if(currentShadow!==size.shadow){
           currentShadow=size.shadow;
@@ -99,6 +102,6 @@ export async function openStage(canvas,signal,availability,{zUp=false,createAudi
       if(eye){camera.setPosition(...eye);camera.lookAt(...target);}
       app.renderNextFrame=true;
     }
-    return {app,clock,warm:surface.prepare,size:surface.size,camera:camera.camera,cameraEntity:camera,kind:device.deviceType,prepare,render:zUp?project:render,dispose};
+    return {app,clock,profile,dpr,warm:surface.prepare,size:surface.size,camera:camera.camera,cameraEntity:camera,kind:device.deviceType,prepare,render:zUp?project:render,dispose};
   }catch(error){dispose();throw error;}
 }

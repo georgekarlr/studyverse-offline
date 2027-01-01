@@ -60,7 +60,6 @@ async function openScene(game:string,mod:Module,canvas:ReturnType<typeof canvasS
     const encounter=mod('session/encounter-state').createEncounter();
     const duel=mod('gameplay/duel').createDuel(encounter,()=>{});
     const assets=await mod('rendering/asset-loader').loadArenaAssets(signal);
-    const availability:boolean[]=[];
     const scene=await mod('rendering/playcanvas-scene').createPlayCanvasScene({
       assets,canvas:{append(){}},layout:duel.layout,signal,
       onAvailability(ok:boolean){availability.push(ok);},onFailure:fail,
@@ -77,11 +76,12 @@ async function openScene(game:string,mod:Module,canvas:ReturnType<typeof canvasS
       app.graphicsDevice.fire('devicerestored');
       assert.equal(app.renderNextFrame,true);
     }
-    assert.deepEqual(availability,[false,false]);
+    assert.deepEqual(availability,[false]);
     app.tick(0);
-    assert.deepEqual(availability,[false,false,true]);
+    assert.deepEqual(availability,[false,true]);
+    availability.length=0;
     assert.equal(duel.view().elapsed,0);
-    return {app,draw:()=>scene.draw(duel.view()),dispose:scene.dispose};
+    return {app,availability,draw:()=>scene.draw(duel.view()),dispose:scene.dispose};
   }
   if (game==='crystal-arena') {
     const options=[{id:'x',text:'one'},{id:'y',text:'two'}];
@@ -99,6 +99,8 @@ async function openScene(game:string,mod:Module,canvas:ReturnType<typeof canvasS
     const golems:RenderComponent[]=scene.app.root.findComponents('render')
       .filter((c:RenderComponent)=>c.entity.name.startsWith('golem'));
     const count=state.view().crystals.length;
+    const shots=scene.app.root.findComponents('render').filter((c:RenderComponent)=>c.entity.name==='fireball');
+    assert.equal(shots.length,2,'only two tower shots can overlap');
     assert.equal(golems.filter(c=>c.entity.name==='golemLow').length,count);
     assert.equal(golems.filter(c=>c.entity.name==='golem').length,mobile?0:count);
     assert.equal(golems.filter(c=>c.layers.length).length,count);
@@ -106,8 +108,7 @@ async function openScene(game:string,mod:Module,canvas:ReturnType<typeof canvasS
       dispose(){scene.dispose();assets.dispose();}};
   }
   if (game==='boss-arena') {
-    const recovery:boolean[]=[];
-    const stage=await mod('scene').openArena(canvas,fail,(lost:boolean)=>recovery.push(lost),signal);
+    const stage=await mod('scene').openArena(canvas,(lost:boolean)=>availability.push(!lost),signal);
     const assets=await mod('arena-asset-store').loadArenaAssets(stage,signal);
     const scene=mod('scene').createScene(stage,assets);
     const player={x:0,z:3.8,heading:Math.PI},boss={x:0,z:-1.8,heading:0};
@@ -130,13 +131,14 @@ async function openScene(game:string,mod:Module,canvas:ReturnType<typeof canvasS
       assert.equal(stage.app.renderNextFrame,true);
       assert.equal(stage.prepare(),null);
     }
-    assert.deepEqual(recovery,[true,true]);
+    assert.deepEqual(availability,[false]);
     stage.app.tick(0);
-    assert.deepEqual(recovery,[true,true,false]);
+    assert.deepEqual(availability,[false,true]);
+    availability.length=0;
     assert.ok(stage.prepare());
     assert.equal(stage.app.root.findComponents('anim').length,mobile?9:18);
     assert.equal(stage.app.root.findComponents('anim').filter((a:any)=>a.entity.findComponent('render').layers.length).length,2);
-    return {app:stage.app,clock:stage.clock,draw(){
+    return {app:stage.app,availability,clock:stage.clock,draw(){
       t+=1/60;render(1/60);
     },dispose(){scene.dispose();assets.dispose();}};
   }
@@ -277,46 +279,44 @@ export async function checkScene(root:string,folder:string,compiled:CompiledMult
       clock.stop();
       app.tick(175);
       assert.deepEqual([updates,frames],[ticks+3,expected+3]);
-      if(game!=='boss-arena'){
-        // Phone chrome and rotation can resize the view with no draw due.
-        // Preserve the existing pixels until the very next presentation.
-        assert.ok(resize);
-        const width=canvas.width;
-        canvas.clientWidth=460;resize();
-        canvas.clientWidth=350;resize();
-        app.tick(190);
-        assert.equal(canvas.width,width);
-        assert.equal(frames,expected+3);
-        app.renderNextFrame=true;
-        app.tick(208);
-        assert.ok(canvas.width<width);
-        assert.equal(frames,expected+4);
-        doc.hidden=true;doc.dispatchEvent(new Event('visibilitychange'));
-        doc.hidden=false;doc.dispatchEvent(new Event('visibilitychange'));
-        app.tick(225);
-        assert.equal(frames,expected+5,'returning to a paused game must redraw');
-        const beforePreset=canvas.width;
-        suspend(false,{scale:'50',shadows:'low'});
-        app.tick(245);
-        assert.ok(canvas.width<beforePreset);
-        assert.equal(frames,expected+6,'resolution changes must repaint a stopped game');
-        if(game==='crystal-boss-arena')assert.equal(lights[0].castShadows,false);
-        if(scene.availability){
-          for(let i=0;i<2;i++){
-            app.graphicsDevice.fire('devicelost');
-            assert.equal(canvas.style.visibility,'hidden');
-            app.renderNextFrame=false;
-            app.graphicsDevice.fire('devicerestored');
-            assert.equal(app.renderNextFrame,true);
-            assert.deepEqual(scene.availability,i?[false,true,false]:[false]);
-            app.tick(265+i*20);
-            assert.notEqual(canvas.style.visibility,'hidden');
-          }
-          assert.deepEqual(scene.availability,[false,true,false,true]);
-          assert.equal(frames,expected+8);
-        }
-        assert.equal(updates,ticks+3,'redraws must not step the game');
+      // Phone chrome and rotation can resize the view with no draw due.
+      // Preserve the existing pixels until the very next presentation.
+      assert.ok(resize);
+      const width=canvas.width;
+      canvas.clientWidth=460;resize();
+      canvas.clientWidth=350;resize();
+      app.tick(190);
+      assert.equal(canvas.width,width);
+      assert.equal(frames,expected+3);
+      app.renderNextFrame=true;
+      app.tick(208);
+      assert.ok(canvas.width<width);
+      assert.equal(frames,expected+4);
+      doc.hidden=true;doc.dispatchEvent(new Event('visibilitychange'));
+      doc.hidden=false;doc.dispatchEvent(new Event('visibilitychange'));
+      app.tick(225);
+      assert.equal(frames,expected+5,'returning to a paused game must redraw');
+      const beforePreset=canvas.width;
+      suspend(true,{scale:'50',shadows:'low'});
+      app.tick(245);
+      assert.ok(canvas.width<beforePreset);
+      assert.equal(frames,expected+6,'resolution changes must repaint a stopped game');
+      if(game.includes('boss-arena'))assert.equal(lights[0].castShadows,false);
+      app.tick(253);
+      assert.equal(frames,expected+6,'a paused resize must request only one draw');
+      for(let i=0;i<2;i++){
+        app.graphicsDevice.fire('devicelost');
+        assert.equal(canvas.style.visibility,'hidden');
+        app.renderNextFrame=false;
+        app.graphicsDevice.fire('devicerestored');
+        assert.equal(app.renderNextFrame,true);
+        assert.deepEqual(scene.availability,i?[false,true,false]:[false]);
+        app.tick(265+i*20);
+        assert.notEqual(canvas.style.visibility,'hidden');
       }
+      assert.deepEqual(scene.availability,[false,true,false,true]);
+      assert.equal(frames,expected+8);
+      assert.equal(updates,ticks+3,'redraws must not step the game');
     } finally {
       if (!scene.clock) clock.dispose();
       scene.dispose();

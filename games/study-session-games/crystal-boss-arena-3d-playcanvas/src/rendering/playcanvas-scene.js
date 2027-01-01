@@ -2,8 +2,8 @@ import {PROJECTILE_LIMIT} from '../gameplay/fireballs.js';
 import {loadActors} from '../native-actors.js';
 import {loadPairs} from './asset-stream.js';
 import {AppBase,AnimComponentSystem,RenderHandler,LightComponentSystem,SoundManager,createGraphicsDevice,DEVICETYPE_WEBGPU,DEVICETYPE_WEBGL2} from 'playcanvas';
-import {initScene,prepareGameplay} from '../surface.js';
-import {getPerformanceProfile,attachContextLossHandler} from 'studyverse/sdk';
+import {initScene,launchProfile} from '../surface.js';
+import {getPerformanceProfile} from 'studyverse/sdk';
 import {fail} from '../arena-errors.js';
 import {createArenaCamera} from './camera.js';
 import {createDisplay} from './display.js';
@@ -41,65 +41,34 @@ async function openDevice(compact,signal){
 }
 
 export async function createPlayCanvasScene({assets,canvas,layout,signal,onAvailability,onFailure}){
-  const {tier}=getPerformanceProfile();
-  const compact=tier==='low'||(tier==='medium'&&window.matchMedia?.('(pointer: coarse)').matches);
+  const profile=launchProfile();
+  const {compact}=profile;
   const device=await openDevice(compact,signal);
   const element=device.canvas;
   let app,camera,display,temple,poses,closed=false,paused=false,failed=false;
-  let recoveryTimer=0,recovery,restoreFrame,prepared=false,lastView;
+  let lastView;
   const presentation=createAssetPresentation();
   const reduced=!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
   function resetClock(){camera?.resetClock();poses?.reset();}
   function dispose(){
     if(closed)return;
-    closed=true;cancelRecovery();
+    closed=true;
     signal.removeEventListener('abort',dispose);
-    recovery?.dispose();
     display?.dispose();poses?.dispose();temple?.dispose();
     if(app?.graphicsDevice)app.destroy();else device.destroy();
     element.remove();
   }
-  function cancelRecovery(){
-    clearTimeout(recoveryTimer);
-    restoreFrame?.off();
-    restoreFrame=null;
-  }
-  function lost(){
+  function availability(ok){
     if(closed||failed)return;
-    // A second interruption can arrive between restoration and the draw.
-    cancelRecovery();
-    paused=true;resetClock();onAvailability(false,'Restoring the arena…');
-    recoveryTimer=setTimeout(()=>{
-      if(!closed&&paused&&!failed)onAvailability(false,'Still restoring graphics. The duel is paused.',true);
-    },10000);
+    paused=!ok;
+    if(paused)resetClock();
+    onAvailability(ok,ok?'':'Restoring the arena…');
   }
   function resized({backingWidth,backingHeight}){
-    if(!prepared||closed||failed||device.contextLost||document.hidden||!backingWidth||!backingHeight)return;
-    // Manual resolution changes can also clear the image while the guide
-    // or a question is open. Fit the same pose without starting the clock.
-    camera.frame(lastView,backingWidth,backingHeight);
-    if(!paused)app.renderNextFrame=true;
-  }
-  function redraw(){
-    if(!prepared||closed||failed||document.hidden||device.contextLost)return;
-    if(!paused){
-      // A tab can return with no backing image while a menu or study
-      // question has stopped the simulation.
-      app.renderNextFrame=true;
-      return;
-    }
-    if(restoreFrame)return;
-    restoreFrame=app.once('postrender',()=>{
-      restoreFrame=null;
-      if(closed||failed||device.contextLost||document.hidden)return;
-      clearTimeout(recoveryTimer);
-      paused=false;
-      onAvailability(true,'');
-    });
-    // Rebuild the last real pose even if loss interrupted submission.
-    // Do not advance the encounter or expose the shader warmup scene.
-    submit(lastView);
+    // Refit the camera to the retained pose. The shared surface requests the draw.
+    if(lastView&&!closed&&!failed&&!device.contextLost&&backingWidth&&backingHeight)
+      camera.frame(lastView,backingWidth,backingHeight);
   }
   try{
     if(signal.aborted)fail('cancelled');
@@ -107,11 +76,16 @@ export async function createPlayCanvasScene({assets,canvas,layout,signal,onAvail
     app=new AppBase(element);
     initScene(app,device,{systems:[LightComponentSystem,AnimComponentSystem],handlers:[RenderHandler],soundManager:new SoundManager()});
     camera=createArenaCamera(app);
-    display=createDisplay(app,camera.component,{compact,onResize:resized});
+    display=createDisplay(app,camera.component,{
+      ...profile,availability,onResize:resized,
+      onRestore(){if(lastView&&!failed)submit(lastView);},
+      onSlowRestore(){
+        if(!closed&&!failed)onAvailability(false,'Still restoring graphics. The duel is paused.',true);
+      }
+    });
     poses=createPoseScheduler(assets.meshes);
     const actors=await loadActors(app,signal,[['knight',2.6],['warden',3]],loadPairs,false);
     temple=createTempleScene(app,assets,actors,layout);
-    recovery=attachContextLossHandler(app,{onLost:lost,onResumeLoop:redraw,onResume:redraw});
     app.start();
     signal.addEventListener('abort',dispose,{once:true});
   }catch(error){dispose();throw error;}
@@ -119,10 +93,7 @@ export async function createPlayCanvasScene({assets,canvas,layout,signal,onAvail
   async function prepare(view){
     draw(view,null,true);
     if(failed||closed)return;
-    await prepareGameplay(app,signal,()=>draw(view));
-    if(closed||failed||signal.aborted)return;
-    prepared=true;
-    if(paused)redraw();
+    await display.prepare(signal,()=>draw(view));
   }
   function draw(view,mark,warm=false){
     if(closed||failed)return;
@@ -140,9 +111,9 @@ export async function createPlayCanvasScene({assets,canvas,layout,signal,onAvail
       mark?.('animation');
       app.renderNextFrame=true;
     }catch(error){
-      if(device.contextLost){lost();return;}
+      if(device.contextLost)return;
       if(warm)throw error;
-      failed=true;cancelRecovery();onFailure(error,'render');
+      failed=true;onFailure(error,'render');
     }
   }
   return {app,prepare,draw,hitsWarden:camera.hitsWarden,resetClock,dispose};

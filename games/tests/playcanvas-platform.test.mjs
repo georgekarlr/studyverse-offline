@@ -217,6 +217,36 @@ test('a second interruption cancels the stale frame and hidden pages wait for a 
   assert.equal(handler,null);
 });
 
+test('a slow restoration prompt is optional, cancellable and never ends recovery',async()=>{
+  const app=Object.assign(new EventHandler(),{graphicsDevice:{canvas:{style:{}}}});
+  const changes=[];
+  let handler,reminder;
+  const watch=adapter('surface.js','watchPresentation',{
+    document:{hidden:false},async prewarmShaders(){},
+    attachContextLossHandler(_,h){handler=h;return {dispose(){}};},
+    setTimeout(fn,delay){assert.equal(delay,10000);reminder=fn;return 1;},
+    clearTimeout(id){if(id===1)reminder=null;}
+  });
+  const ready=new AbortController().signal;
+  const basic=watch(app,ok=>changes.push(ok));
+  await basic.prepare(ready,()=>{});
+  handler.onLost();
+  assert.equal(reminder,undefined);
+  handler.onResumeLoop();app.fire('postrender');
+  basic.dispose();
+  const duel=watch(app,ok=>changes.push(ok),{onSlowRestore:()=>changes.push('waiting')});
+  await duel.prepare(ready,()=>{});
+  handler.onLost();reminder();
+  handler.onResumeLoop();
+  assert.equal(duel.blocked,true);
+  app.fire('postrender');
+  assert.deepEqual(changes,[false,true,false,'waiting',true]);
+  assert.equal(reminder,null);
+  assert.equal(duel.blocked,false);
+  handler.onLost();duel.dispose();
+  assert.equal(reminder,null);
+});
+
 test('startup interrupted during staging waits for the real opening frame or cancellation',async()=>{
   for(const cancel of [false,true]){
     const controller=new AbortController(),events=[];

@@ -5,8 +5,7 @@ const standard='standard-study-games/',session='study-session-games/';
 const driving=['car-parking','cargo-crane','maze'].map(name=>standard+name+'-3d-playcanvas');
 const crystals=[standard,session].map(folder=>folder+'crystal-arena-3d-playcanvas/src');
 const [boss,duel,rush]=['boss-arena','crystal-boss-arena','breakwater-rush'].map(name=>session+name+'-3d-playcanvas/src');
-// Boss Arena uses fixed opening detail, contact shadows and grouped actions.
-const stages=[...driving,...crystals];
+const stages=[...driving,...crystals,boss];
 
 async function sync(name,folders){
   const file=folder=>new URL('../'+folder+'/'+name,import.meta.url);
@@ -28,12 +27,12 @@ await sync('startup-errors.js',driving);
 await sync('graphics-quality.js',driving);
 await sync('playcanvas-materials.js',driving);
 await sync('playcanvas-batches.js',driving);
-await sync('game-keyboard.js',[...stages,boss,duel,rush]);
-// Both boss games defer viewport changes and use a fixed launch budget.
-await sync('surface.js',[...stages,rush]);
+await sync('game-keyboard.js',[...stages,duel,rush]);
+await sync('surface.js',[...stages,duel,rush]);
 await sync('platform-display.js',stages);
 await sync('asset-stream.js',[...driving,boss,...[...crystals,duel].map(dir=>dir+'/rendering')]);
 await sync('rendering/graphics-report.js',crystals);
+await sync('gameplay/golem-movement.js',crystals);
 await sync('rendering/arena-backend.js',crystals);
 await sync('rendering/crowd.js',crystals);
 await sync('rendering/pose-work.js',crystals);

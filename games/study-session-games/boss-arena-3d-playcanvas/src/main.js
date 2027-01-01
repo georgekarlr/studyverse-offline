@@ -64,10 +64,6 @@ export function renderSession(ctx){
   function exit(){if(latest)ctx.requestExit(latest.revision);}
   function error(text){failed=true;notice('Arena unavailable',text,[['Exit session',exit]]);}
   function graphicsContext(lost){settingsTransition.invalidatePreparation();graphicsLost=lost;root.classList.toggle('ba-restoring',lost);graphicsNotice.hidden=!lost;graphicsText.textContent=lost?'Graphics paused. Restoring the arena…':'';input?.release();motion.stopMovement();framePacing.reset();lastRenderCost=0;prev=0;simulation.reset();if(!lost){if(menuOpen)lastRenderedAt=lastPresentationAt=null;pendingDiscard=pendingSimulation=pendingHud=pendingGap=pendingDebt=0;wasActive=false;if(overlay.hidden)canvas.focus({preventScroll:true});}drawHud();}
-  // A slow device may restore after the timeout. Keep the pause reversible.
-  function graphicsFailure(text){
-    graphicsText.textContent='Graphics recovery is taking longer than expected. Your accepted study progress is retained. '+text;
-  }
   function canUse(){return latest?.checkMode==='after_answering'&&['completion','mastery'].includes(latest.encounter?.mode);}
   const studyFlow=createStudyFlow({ctx,encounter,panel,getState:()=>latest,open,close,notice,exit,onFeedback:feedback=>{const previousEnergy=skills.view().energy;skills.reward(feedback);const energy=skills.view().energy,gain=energy-previousEnergy;if(gain>0)arenaCue.show(energy===100?'Ascension ready':'+'+gain+' Ascension energy',t,2.1,3);}});
   lifetime.own(()=>studyFlow.dispose());
@@ -260,7 +256,7 @@ export function renderSession(ctx){
   void (async()=>{
    let stage;
    try{
-    stage=await openArena(canvas,graphicsFailure,graphicsContext,assetAbort.signal);
+    stage=await openArena(canvas,graphicsContext,assetAbort.signal);
     if(disposed){stage.dispose();return;}
     lifetime.own(()=>stage.dispose());
     const assets=await loadArenaAssets(stage,assetAbort.signal,(done,total)=>{if(!disposed){loadingMeter.max=total;loadingMeter.value=done;loadingText.textContent=done===total?'Preparing graphics…':'Preparing offline arena · '+done+'/'+total;}});

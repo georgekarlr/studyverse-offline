@@ -96,9 +96,17 @@ test('compact crowds reuse lit walking poses and keep individual rigs for intera
     const eye=new Vec3(0,10,18),viewMatrix=new Mat4().setLookAt(eye,new Vec3(),Vec3.UP).invert();
     const camera={entity:{getPosition:()=>eye},viewMatrix,fov:60,nearClip:.1,farClip:512};
     const view={player:{x:0,z:8},crystals:Array(20)};
-    const size={width:360,height:640};
+    const size={width:360,height:640,lowPower:true};
     const golem=(x,z,extra={})=>({x,y:0,z,sx:1,sy:1,sz:1,angle:0,golem:{gait:0,...extra}});
     const keep=[golem(0,7),golem(-2,0,{aimed:true}),golem(2,0,{flash:true}),{hero:{}}];
+    // A projected 66px golem is still full detail on a medium phone.
+    const medium={width:480,height:900,lowPower:false};
+    const nearer=golem(0,0),mixed=[nearer,golem(0,-12)];
+    crowd.submit(mixed,view,camera,medium,false);
+    assert.deepEqual(mixed,[nearer]);
+    assert.equal(poses[0].instancingCount,1);
+    crowd.submit([nearer],view,camera,{...medium,lowPower:true},false);
+    assert.equal(poses[0].instancingCount,1);
     const staged=[golem(0,0),golem(1,0)];
     crowd.submit(staged,view,camera,size,true);
     assert.equal(staged.length,1);
@@ -119,6 +127,40 @@ test('compact crowds reuse lit walking poses and keep individual rigs for intera
     crowd.dispose();
     assert.ok(!app.root.findByName('Distant golems'));
   });
+});
+
+test('moving a Warden projectile with the same pose reuses its painted vertex buffer',async()=>{
+  const {createDuel}=await import(new URL('src/gameplay/duel.js',duel));
+  const {createEncounter}=await import(new URL('src/session/encounter-state.js',duel));
+  const {createAssetPresentation}=await import(new URL('src/rendering/asset-scene.js',duel));
+  const {createEffectMesh}=await import(new URL('src/rendering/mesh-stream.js',duel));
+  const {OBJECTS}=await import(new URL('src/rendering/asset-manifest.js',duel));
+  const {decodeObject,PART_FLOATS}=await import(new URL('src/rendering/composite-format.js',duel));
+  const {samplePalette}=await import(new URL('src/rendering/animation-playback.js',duel));
+  const bytes=entry=>Uint8Array.from(readFileSync(new URL(entry.path,duel))).buffer;
+  const desc=OBJECTS.fireball,mesh=decodeObject(bytes(desc),desc,bytes(desc.motion));
+  const device=new NullGraphicsDevice(),stream=createEffectMesh(device,mesh);
+  const view=createDuel(createEncounter(),()=>{}).view(),presentation=createAssetPresentation();
+  const pose=new Float32Array(mesh.slots*PART_FLOATS);
+  const orb={x:0,z:0,dx:1,dz:0,angle:0,age:.1,fromTower:false};
+  view.bolts.push(orb);
+  let writes=0;
+  const update=stream.mesh.update.bind(stream.mesh);
+  stream.mesh.update=(...args)=>{writes++;return update(...args);};
+  function draw(){
+    const shot=presentation.frame(view,false,.5).find(item=>item.mesh==='fireball');
+    samplePalette(mesh,shot,pose,0);
+    shot.pose=pose;
+    stream.update(shot);
+  }
+  try{
+    draw();orb.x=1;draw();
+    assert.equal(writes,1);
+    orb.fromTower=true;draw();
+    assert.equal(writes,2,'a new tint must still update');
+    orb.age=.3;draw();
+    assert.equal(writes,3,'a new animation sample must still update');
+  }finally{stream.mesh.destroy();device.destroy();}
 });
 
 test('raising quality keeps the compact character visible until detail arrives and never reloads it',async()=>{

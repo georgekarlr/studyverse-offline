@@ -37,7 +37,7 @@ function present(app,signal){
 
 // The first scene is assembled with the simulation stopped. A warmup can
 // include extra effects, so never present the staging scene to the player.
-export async function prepareGameplay(app,signal,opening){
+async function prepareGameplay(app,signal,opening){
   if(signal.aborted||!app.graphicsDevice)return;
   const requested=app.renderNextFrame;
   app.renderNextFrame=false;
@@ -50,8 +50,8 @@ export async function prepareGameplay(app,signal,opening){
 
 // Pick the device and the 3D ceiling once. The SDK still adjusts resolution
 // within that budget. A slow frame must not reload actors or change shadows.
-export function launchProfile(){
-  const {tier}=getPerformanceProfile(),lowPower=tier==='low';
+export function launchProfile({tier}=getPerformanceProfile()){
+  const lowPower=tier==='low';
   // A medium phone shares the display budget but keeps its full models.
   const compact=lowPower||(tier==='medium'&&!!window.matchMedia?.('(pointer: coarse)').matches);
   return {lowPower,compact};
@@ -59,15 +59,19 @@ export function launchProfile(){
 
 // PlayCanvas restores the resources on the existing device. Keep the scene
 // and the gameplay clock stopped until that scene actually reaches postrender.
-function watchPresentation(app,availability){
+function watchPresentation(app,availability,{onRestore,onSlowRestore}={}){
   const device=app.graphicsDevice,canvas=device.canvas;
-  let closed=false,prepared=false,interrupted=false,notified=false,frame,waiting,opening;
+  let closed=false,prepared=false,interrupted=false,notified=false,frame,waiting,opening,reminder;
   const visibility=canvas.style.visibility;
   function lost(){
     if(closed)return;
     frame?.off();frame=null;
     canvas.style.visibility='hidden';
     interrupted=true;
+    if(prepared&&onSlowRestore&&reminder===undefined){
+      // This is an optional prompt to wait or exit. Restoration stays live.
+      reminder=setTimeout(onSlowRestore,10000);
+    }
     if(prepared&&!notified){
       notified=true;
       availability(false,'Restoring graphics…',true);
@@ -79,9 +83,12 @@ function watchPresentation(app,availability){
       // A loss during precompilation can leave a staged scene. Submit the
       // real opening view before allowing a frame to become visible.
       if(opening){const draw=opening;opening=null;draw();}
+      else onRestore?.();
+      if(closed||device.contextLost)return;
       frame=app.once('postrender',()=>{
         frame=null;
         if(closed||device.contextLost||document.hidden)return;
+        clearTimeout(reminder);reminder=undefined;
         interrupted=false;
         canvas.style.visibility=visibility;
         waiting?.();
@@ -116,20 +123,21 @@ function watchPresentation(app,availability){
     if(prepared&&!interrupted&&!closed&&!document.hidden&&!device.contextLost)app.renderNextFrame=true;
   }
   function dispose(){
-    closed=true;frame?.off();handler.dispose();
+    closed=true;clearTimeout(reminder);frame?.off();handler.dispose();
     canvas.style.visibility=visibility;
     opening=null;waiting?.();
   }
-  return {prepare,resize,dispose};
+  return {prepare,resize,dispose,get blocked(){return notified;}};
 }
 
-export function createSurface(app,camera,{maxDpr,pixels,compact,lowPower,availability,shadows,invalidate}){
+export function createSurface(app,camera,options){
+  const {maxDpr,pixels,compact,lowPower,availability,shadows,invalidate,onResize}=options;
   const device=app.graphicsDevice,canvas=device.canvas;
   canvas.style.width='100%';
   canvas.style.height='100%';
   let viewport,pass,releasePass,unregister,closed=false;
-  const presentation=watchPresentation(app,availability);
-  const size={width:0,height:0,cssWidth:0,cssHeight:0,revision:0,lowPower};
+  const presentation=watchPresentation(app,availability,options);
+  const size={width:0,height:0,cssWidth:0,cssHeight:0,revision:0,lowPower,compact};
   const limits={maxDimension:4096,resizeOnDraw:true,
     maxDpr:compact?Math.min(1,maxDpr):maxDpr,maxPixels:compact?960*540:pixels};
   function changed(){
@@ -142,6 +150,7 @@ export function createSurface(app,camera,{maxDpr,pixels,compact,lowPower,availab
     size.width=metrics.backingWidth;
     size.height=metrics.backingHeight;
     changed();
+    onResize?.(metrics);
     presentation.resize();
   }
   // Keep the direct back buffer path until the player requests multisampling.
@@ -174,7 +183,7 @@ export function createSurface(app,camera,{maxDpr,pixels,compact,lowPower,availab
       shadows(level);
       changed();
     }});
-    return {size,prepare:presentation.prepare,configure(nextPixels=pixels){
+    return {size,prepare:presentation.prepare,get blocked(){return presentation.blocked;},configure(nextPixels=pixels){
       if(!closed&&!compact&&limits.maxPixels!==nextPixels){
         limits.maxPixels=nextPixels;
         viewport.setLimits(limits);

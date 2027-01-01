@@ -71,6 +71,9 @@ export function createCrowd(app,actors,count){
     projection.setPerspective(camera.fov,size.width/size.height,camera.nearClip,camera.farClip);
     frustum.setFromMat4(matrix.mul2(projection,camera.viewMatrix));
     const eye=camera.entity.getPosition(),player=view.player;
+    // Medium phones still use the detailed GLB up close. Only group actors
+    // already small enough for the compact mesh in presentCharacter.
+    const threshold=size.lowPower?88:48;
     let keep=0,warmRig=warm;
     for(const item of commands){
       const g=item.golem;
@@ -78,7 +81,7 @@ export function createCrowd(app,actors,count){
       else if(g&&!g.aimed&&!g.flash&&view.crystals.length>=8){
         const dx=item.x-player.x,dz=item.z-player.z;
         const distance=Math.hypot(eye.x-item.x,eye.y-item.y,eye.z-item.z);
-        if(dx*dx+dz*dz>5.5*5.5&&size.height*1.5*item.sy<distance*88){
+        if(dx*dx+dz*dz>5.5*5.5&&size.height*1.5*item.sy<distance*threshold){
           bounds.center.set(item.x,item.y+.9*item.sy,item.z);
           bounds.radius=2*item.sy;
           if(frustum.containsSphere(bounds)){
