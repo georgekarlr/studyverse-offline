@@ -1,8 +1,8 @@
 // Orthographic scene with pooled labels projected in CSS pixels.
 import {createGpuView,orthographicMatrix} from "./gpu-view.js";
 export function projectPoint(x,y,z,cx,cy,w,h,scale){return [w/2+(x-cx)*scale,h/2+((y-cy)*.76-z*.65)*scale];}
-export function createWorldView(canvas,onAvailability){
- const gpu=createGpuView(canvas,onAvailability),layer=document.createElement('div');layer.className='maze-world-labels';layer.setAttribute('aria-hidden','true');canvas.parentNode.append(layer);const nodes=[];let used=0,width=0,height=0,scale=48,cx=0,cy=0;
+export function createWorldView(canvas,onAvailability,capacity){
+ const gpu=createGpuView(canvas,onAvailability,capacity),layer=document.createElement('div');layer.className='maze-world-labels';layer.setAttribute('aria-hidden','true');canvas.parentNode.append(layer);const nodes=[];let used=0,width=0,height=0,scale=48,cx=0,cy=0;
  function begin({x,y,cell,background='#51636c'}){width=canvas.clientWidth;height=canvas.clientHeight;cx=x;cy=y;scale=Math.max(1,cell);used=0;if(!width||!height||!gpu.begin(orthographicMatrix(cx,cy,width,height,scale),background,[cx,cy+15,20])){layer.hidden=true;return false;}layer.hidden=false;return true;}
  function ground(x,y,w,d,color,stroke){gpu.model(x,y,.0005,w,d,.001,[color,stroke||color],0,'slab',3,{surface:4});}
  function model(x,y,z,w,d,h,palette,name='block',material=0,angle=0){gpu.model(x,y,z,w,d,h,palette,angle,name,material);}

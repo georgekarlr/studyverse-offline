@@ -1,8 +1,8 @@
 // Orthographic scene with pooled labels projected in CSS pixels.
 import {createGpuView,orthographicMatrix} from "./gpu-view.js";
 export function projectPoint(x,y,z,cx,cy,w,h,scale){return [w/2+(x-cx)*scale,h/2+((y-cy)*.76-z*.65)*scale];}
-export function createWorldView(canvas,onAvailability){
- const gpu=createGpuView(canvas,onAvailability),layer=document.createElement('div');layer.className='cc-world-labels';layer.setAttribute('aria-hidden','true');canvas.parentNode.append(layer);const nodes=[];let used=0,width=0,height=0,scale=48,cx=0,cy=0;
+export function createWorldView(canvas,onAvailability,capacity){
+ const gpu=createGpuView(canvas,onAvailability,capacity),layer=document.createElement('div');layer.className='cc-world-labels';layer.setAttribute('aria-hidden','true');canvas.parentNode.append(layer);const nodes=[];let used=0,width=0,height=0,scale=48,cx=0,cy=0;
  function begin({x,y,cell,background='#51636c'}){width=canvas.clientWidth;height=canvas.clientHeight;cx=x;cy=y;scale=Math.max(1,cell);used=0;if(!width||!height||!gpu.begin(orthographicMatrix(cx,cy,width,height,scale),background,[cx,cy+15,20])){layer.hidden=true;return false;}layer.hidden=false;return true;}
  function ground(x,y,w,d,color,stroke,z=0){const rect=(ww,dd,zz,c)=>gpu.model(x,y,zz,ww,dd,.001,[c],0,'slab',3,{surface:zz>.002?1:3});if(stroke){rect(w,d,z,stroke);rect(Math.max(.001,w-.018),Math.max(.001,d-.018),z+.002,color)}else rect(w,d,z,color);}
  function box(x,y,z,w,d,h,palette){gpu.model(x,y,z,w,d,h,palette,0,'block',2);}

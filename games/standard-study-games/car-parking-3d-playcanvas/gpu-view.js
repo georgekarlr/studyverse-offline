@@ -1,4 +1,3 @@
-import {prepareGameplay} from './surface.js';
 import {openStage} from './platform-display.js';
 import {createBatches} from './playcanvas-batches.js';
 import {loadStudyAssets,sampleMotion} from './study-assets.js';
@@ -96,7 +95,7 @@ export function createGpuView(canvas,onAvailability=()=>{},capacity){
   async function warm(variants){
     if(closed||!ready)return;
     const restore=batches.stageVariants(variants);
-    await prepareGameplay(stage.app,abort.signal,()=>{
+    await stage.warm(abort.signal,()=>{
       restore();
       if(vp)stage.render(vp,color);
     });

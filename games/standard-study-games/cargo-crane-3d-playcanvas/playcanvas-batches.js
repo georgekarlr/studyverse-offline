@@ -181,6 +181,9 @@ export function createBatches(app,assets,capacity={}){
   // or hazard variant. Never replace a batch already in the opening view.
   function stageVariants(variants){
     const staged=[];
+    // Keep the opening set too. Returning to the start after a long drive
+    // should reuse its buffers just like an explicitly staged variant.
+    for(const group of groups.values())if(group.visible)group.reserved=true;
     if(config)for(const [name,palette,layer,surface=0] of variants){
       function reserve(high){
         const group=getGroup(name,palette,layer,surface,1,high);

@@ -30,8 +30,10 @@ export function createScene3D(canvas,onAvailability){
  // Reserve moving parts for every lane, including cars outside the
  // opening camera. Wheel and lamp batches can gain four copies at once.
  const cars=1+TRAFFIC_CAR_COUNT;
+ const stop=['#a1a7a9','#5d656b'];
+ const bayPaint={top:'#77858b',bottom:'#7d8a8d',edge:'#dfb45e',ready:'#28755e',selected:'#536750',idle:'#414c51',stripe:'#f6d38b',exit:'#7ecbd8'};
  const gpu=createGpuView(canvas,onAvailability,{
-   tyre:4*cars,rim:4*cars,'lamp-lens':4*cars,trim:2*cars,bumper:2*cars,slab:4*cars
+   tyre:4*cars,rim:4*cars,'lamp-lens':4*cars,trim:2*cars,bumper:2*cars,slab:72,'wheel-stop':24
  });
  let width=0,height=0,camera=null,follow=null,cachedTrack=null,cachedLanes=[];
  function resize(){width=canvas.clientWidth;height=canvas.clientHeight;}
@@ -65,20 +67,20 @@ export function createScene3D(canvas,onAvailability){
   const delta=follow?Math.atan2(Math.sin(heading-follow.heading),Math.cos(heading-follow.heading)):0;
   follow=instant?{x:vehicle.x,y:vehicle.y,heading}:{x:blend(follow.x,vehicle.x,alpha),y:blend(follow.y,vehicle.y,alpha),heading:follow.heading+delta*(1-Math.exp(-8*(visual.dt||0)))};
   camera=makeCamera(follow.x,follow.y,follow.heading,width,height,visual.mode);if(!gpu.begin(camera.matrix,'#6c8895',[camera.cam.x,camera.cam.y,camera.cam.z]))return [];
-    plane(18,20,track.width-18,48,'#77858b',.4);
-    plane(18,track.height-18,track.width-18,track.height-5,'#7d8a8d',.4);
-    plane(8,10,18,track.height-10,'#dfb45e',.5);
-    plane(track.width-18,10,track.width-8,track.height-10,'#dfb45e',.5);
+    plane(18,20,track.width-18,48,bayPaint.top,.4);
+    plane(18,track.height-18,track.width-18,track.height-5,bayPaint.bottom,.4);
+    plane(8,10,18,track.height-10,bayPaint.edge,.5);
+    plane(track.width-18,10,track.width-8,track.height-10,bayPaint.edge,.5);
     for(const bay of track.bays){
-      plane(bay.x+3,bay.minY+3,bay.x+bay.width-3,bay.maxY-2,parking.index===bay.index?(parking.ready?'#28755e':'#536750'):'#414c51',.4);
-      plane(bay.x,bay.minY,bay.x+bay.width,bay.minY+5,'#f6d38b',.6);
-      plane(bay.x,bay.minY,bay.x+5,bay.maxY,'#f6d38b',.6);
-      plane(bay.x+bay.width-5,bay.minY,bay.x+bay.width,bay.maxY,'#f6d38b',.6);
-      box({x:bay.centerX,y:bay.minY+15,heading:0},0,0,.1,bay.width-16,7,5,['#a1a7a9','#5d656b'],'wheel-stop',3);
+      plane(bay.x+3,bay.minY+3,bay.x+bay.width-3,bay.maxY-2,parking.index===bay.index?(parking.ready?bayPaint.ready:bayPaint.selected):bayPaint.idle,.4);
+      plane(bay.x,bay.minY,bay.x+bay.width,bay.minY+5,bayPaint.stripe,.6);
+      plane(bay.x,bay.minY,bay.x+5,bay.maxY,bayPaint.stripe,.6);
+      plane(bay.x+bay.width-5,bay.minY,bay.x+bay.width,bay.maxY,bayPaint.stripe,.6);
+      box({x:bay.centerX,y:bay.minY+15,heading:0},0,0,.1,bay.width-16,7,5,stop,'wheel-stop',3);
     }
     if(cachedTrack!==track){cachedTrack=track;cachedLanes=[];for(const lane of LANES)for(let x=35;x<track.width-30;x+=95)cachedLanes.push([x,lane,Math.min(x+52,track.width-30),lane+3,'#a3acaf',.35]);}
     for(const lane of cachedLanes)plane(...lane);
-    plane(track.width/2-70,track.height-32,track.width/2+70,track.height-27,'#7ecbd8',.5);
+    plane(track.width/2-70,track.height-32,track.width/2+70,track.height-27,bayPaint.exit,.5);
     // Submit the painted surfaces first so depth rejection can skip
     // covered asphalt and the grass beneath the road.
     plane(0,0,track.width,track.height,'#4b5053',.1);
@@ -100,6 +102,7 @@ export function createScene3D(canvas,onAvailability){
  function warm(){
    return gpu.warm([
      ['lamp-lens',bright,1],['lamp-lens',rear,1],['lamp-lens',palette.light,1],
+     ['wheel-stop',stop,3],...Object.values(bayPaint).map(color=>['slab',[color],3,1]),
      ...palette.traffic.map(colors=>['shell',colors,0]),
      ...STREET.map(part=>[part[7],part[6],part[8]])
    ]);

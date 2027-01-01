@@ -6,12 +6,13 @@ const presets={
 export function createGraphicsControl(root){
   const select=root.querySelector('[data-graphics-quality]');
   const report=root.querySelector('[data-graphics-report]');
-  let next=0,lastMode,lastProfile,config;
+  const launch=getPerformanceProfile();
+  let next=0,lastMode,config;
   function frame(){
     const mode=select?.value||'Auto';
-    const profile=mode==='Auto'?getPerformanceProfile():null;
-    if(mode!==lastMode||profile!==lastProfile){
-      lastMode=mode;lastProfile=profile;
+    if(mode!==lastMode){
+      const profile=mode==='Auto'?launch:null;
+      lastMode=mode;
       const preset=presets[mode]||presets.Auto,low=mode==='Low'||profile?.tier==='low';
       config={lod:low?Infinity:preset.lod*(profile?.lodScale??1),
         texture:!low,pixels:low?1050000:2100000};

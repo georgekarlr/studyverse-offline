@@ -35,6 +35,7 @@ await sync('platform-display.js',stages);
 await sync('asset-stream.js',[...driving,boss,...[...crystals,duel].map(dir=>dir+'/rendering')]);
 await sync('rendering/graphics-report.js',crystals);
 await sync('rendering/arena-backend.js',crystals);
+await sync('rendering/crowd.js',crystals);
 await sync('rendering/pose-work.js',crystals);
 await sync('rendering/presentation-clock.js',crystals);
 await sync('rendering/temple.js',[...crystals,duel]);

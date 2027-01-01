@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import {readFileSync,statSync} from 'node:fs';
 import {
   AppBase,AppOptions,Asset,ContainerHandler,AnimComponentSystem,AnimComponent,
-  RenderComponentSystem,RenderHandler,NullGraphicsDevice
+  RenderComponentSystem,RenderHandler,NullGraphicsDevice,Vec3,Mat4
 } from 'playcanvas';
+import {createCrowd} from '../standard-study-games/crystal-arena-3d-playcanvas/src/rendering/crowd.js';
 import {loadActors} from '../standard-study-games/crystal-arena-3d-playcanvas/src/native-actors.js';
 import {loadPairs} from '../standard-study-games/crystal-arena-3d-playcanvas/src/rendering/asset-stream.js';
 import {presentCharacter} from '../standard-study-games/crystal-arena-3d-playcanvas/src/rendering/character.js';
@@ -40,7 +41,7 @@ async function arena(dir,roster,low,run){
   try{
     models=await (dir===boss?loadBossActors:loadActors)(app,controller.signal,roster,loadPairs,low);
     models.begin(low);
-    await run(models,reads);
+    await run(models,reads,app);
     models.finish();
     models.dispose();models.dispose();
     assert.equal(app.root.findComponents('anim').length,0);
@@ -74,6 +75,49 @@ test('low power reads only the small rigs and shares geometry, material and clip
     const initial=pose(first);assert.notDeepEqual(initial,pose(second));
     first.animation.gait(.25);near(pose(second),pose(first));
     first.animation.gait(0);near(initial,pose(first));
+  });
+});
+
+test('compact crowds reuse lit walking poses and keep individual rigs for interactions',async()=>{
+  await arena(crystal,[['golem',2,true]],true,(models,reads,app)=>{
+    const crowd=createCrowd(app,models,20);
+    const poses=app.root.findComponents('render').filter(c=>c.entity.name==='Distant golems')
+      .map(c=>c.meshInstances[0]);
+    assert.equal(app.root.findComponents('anim').length,20);
+    models.begin(true);
+    const source=models.acquire('golem',true).render.meshInstances[0];
+    assert.equal(poses.length,16);
+    for(const body of poses){
+      assert.equal(body.material,source.material);
+      assert.ok(body.material.useLighting&&body.material.vertexColorGamma);
+      assert.equal(body.mesh.vertexBuffer.numVertices,source.mesh.vertexBuffer.numVertices);
+      assert.equal(body.mesh.primitive[0].count,source.mesh.primitive[0].count);
+    }
+    const eye=new Vec3(0,10,18),viewMatrix=new Mat4().setLookAt(eye,new Vec3(),Vec3.UP).invert();
+    const camera={entity:{getPosition:()=>eye},viewMatrix,fov:60,nearClip:.1,farClip:512};
+    const view={player:{x:0,z:8},crystals:Array(20)};
+    const size={width:360,height:640};
+    const golem=(x,z,extra={})=>({x,y:0,z,sx:1,sy:1,sz:1,angle:0,golem:{gait:0,...extra}});
+    const keep=[golem(0,7),golem(-2,0,{aimed:true}),golem(2,0,{flash:true}),{hero:{}}];
+    const staged=[golem(0,0),golem(1,0)];
+    crowd.submit(staged,view,camera,size,true);
+    assert.equal(staged.length,1);
+    assert.ok(poses[0].visible);
+    const commands=[golem(0,0),...keep,golem(1,0),golem(100,0)];
+    crowd.submit(commands,view,camera,size,false);
+    assert.deepEqual(commands,keep);
+    assert.equal(poses.filter(p=>p.visible).length,1);
+    assert.equal(poses[0].instancingCount,2);
+    crowd.submit([golem(1,0,{gait:Math.PI/2})],view,camera,size,false);
+    assert.equal(poses[0].visible,false);
+    assert.equal(poses[4].instancingCount,1);
+    const first=[],next=[];
+    poses[0].mesh.getPositions(first);poses[4].mesh.getPositions(next);
+    assert.notDeepEqual(first,next);
+    crowd.submit([],view,camera,size,false);
+    assert.ok(poses.every(p=>!p.visible));
+    crowd.dispose();
+    assert.ok(!app.root.findByName('Distant golems'));
   });
 });
 

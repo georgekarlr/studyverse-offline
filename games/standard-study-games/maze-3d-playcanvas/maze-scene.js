@@ -4,7 +4,9 @@ import {createWorldView} from './world-view.js';
 import {blend,reducedMotion} from './visual-motion.js';
 
 export function createMazeScene(canvas,onAvailability){
-  const view=createWorldView(canvas,onAvailability);
+  const view=createWorldView(canvas,onAvailability,{
+    slab:160,'study-detail':80,'wall-cap':96,'floor-inlay':24,'portal-column':16
+  });
   let pose=null,clock=0,pulsing=false,arrow=false,lastReduced;
   function draw({world,position,cell,tileView,hazard,dt=0,instant=false}){
     const reduced=instant||reducedMotion();clock+=reduced?0:dt;
@@ -56,6 +58,9 @@ export function createMazeScene(canvas,onAvailability){
     return view.end();
   }
   draw.warm=()=>view.warm([
+    ['study-detail',TILES.stone,3],['study-detail',TILES.wall,3],['wall-cap',TILES.cap,3],
+    ['floor-inlay',TILES.start,3],
+    ...['#235d58','#734597','#40366c','#243f49'].map(color=>['slab',[color,'#152d37'],3,4]),
     ['hazard',TILES.hazard,0],['floor-inlay',TILES.inlay,3],
     ['portal-panel',TILES.panel,1],['portal-panel',TILES.rune,1],
     ...GATE_PARTS.flatMap(part=>[[part[6],TILES.gate,3],[part[6],TILES.target,3]])

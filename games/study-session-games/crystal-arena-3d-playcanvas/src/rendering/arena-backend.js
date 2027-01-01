@@ -1,16 +1,17 @@
+import {HAZARD_RULES} from '../gameplay/arena-hazards.js';
 import {loadActors} from '../native-actors.js';
 import {loadPairs} from './asset-stream.js';
 import {SoundManager,AnimComponentSystem,RenderHandler} from 'playcanvas';
 import {reportGraphicsDiagnostic} from 'studyverse/sdk';
-import {prepareGameplay} from '../surface.js';
 import {openStage} from '../platform-display.js';
+import {createCrowd} from './crowd.js';
 import {createPoseWork} from './pose-work.js';
 import {createCrystalPresentation} from './crystal-visuals.js';
 import {createAssetPresentation} from './asset-scene.js';
 import {createTempleScene,stageEffects} from './temple.js';
 
 export async function createArenaBackend({canvas,layout,assets,signal,camera,quality,availability,labels}){
-  let closed=false,failed=false,temple,poses,crystals,actors;
+  let closed=false,failed=false,temple,poses,crystals,actors,crowd;
   function status(ok,message,recovering=false){
     if(!ok)labels.hide();
     if(!ok&&!recovering)failed=true;
@@ -23,7 +24,7 @@ export async function createArenaBackend({canvas,layout,assets,signal,camera,qua
   function dispose(){
     if(closed)return;
     closed=true;signal.removeEventListener('abort',dispose);
-    labels.clear();crystals?.clear();poses?.dispose();temple?.dispose();stage.dispose();
+    labels.clear();crystals?.clear();poses?.dispose();crowd?.dispose();temple?.dispose();stage.dispose();
   }
   try{
     if(signal.aborted)throw Error('Cancelled');
@@ -37,7 +38,7 @@ export async function createArenaBackend({canvas,layout,assets,signal,camera,qua
   async function prepare(view){
     draw(view,true);
     if(failed||closed)return;
-    await prepareGameplay(stage.app,signal,()=>draw(view));
+    await stage.warm(signal,()=>draw(view));
   }
   function draw(view,warm=false){
     if(closed||failed)return;
@@ -51,7 +52,10 @@ export async function createArenaBackend({canvas,layout,assets,signal,camera,qua
       const frame=camera.frame(view,size.width,size.height);
       const visuals=crystals.frame(view,frame.reduced);
       const commands=presentation.frame(view,frame.reduced,visuals,low);
-      if(warm)stageEffects(commands,assets.meshes,frame.reduced);
+      if(warm)stageEffects(commands,assets.meshes,frame.reduced,HAZARD_RULES.maxOrbs);
+      stage.render(frame.eye,frame.target);
+      if(size.lowPower&&view.crystals.length>=8&&!crowd)crowd=createCrowd(stage.app,actors,view.crystals.length);
+      crowd?.submit(commands,view,stage.camera,size,warm);
       poses.prepare(commands);
       temple.submit(commands,size.contacts,frame,size.height,config.lod,low);
       if(warm&&!low){
@@ -60,7 +64,6 @@ export async function createArenaBackend({canvas,layout,assets,signal,camera,qua
         const count=Math.min(8,view.crystals.length);
         actors.prepareRoster({golem:count,golemLow:count});
       }
-      stage.render(frame.eye,frame.target);
       if(warm)return;
       labels.update(view,visuals,stage.camera,size.cssWidth,size.cssHeight);
       quality.record(size,stage.kind,performance.now()-now,view.presentation);

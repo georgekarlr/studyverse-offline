@@ -11,7 +11,7 @@ import {buildGuestCleanupHostScript,buildGuestModuleLoaderScript} from '../../sr
 type Module = (path:string)=>any;
 function canvasStub(){
   return Object.assign(new EventTarget(),{
-    id:'scene',style:{},clientWidth:640,clientHeight:360,width:640,height:360,
+    id:'scene',style:{visibility:''},clientWidth:640,clientHeight:360,width:640,height:360,
     getBoundingClientRect:()=>({width:640,height:360,left:0,top:0}),remove(){},
   });
 }
@@ -27,11 +27,16 @@ class Artwork {
 
 async function openScene(game:string,mod:Module,canvas:ReturnType<typeof canvasStub>,signal:AbortSignal,mobile:boolean){
   const fail=(error:unknown)=>{throw error;};
+  const availability:boolean[]=[];
+  function status(ok:boolean,message:string,recovering:boolean){
+    assert.ok(ok||recovering,message);
+    availability.push(ok);
+  }
   if (game==='breakwater-rush') {
     const routeFor=mod('course').routeFor;
     const makeRunner=mod('simulation').runner;
     let runner=makeRunner(routeFor(0,null,()=>0));
-    const scene=await mod('scene').createScene(canvas,signal,fail,()=>{});
+    const scene=await mod('scene').createScene(canvas,signal,status,()=>{});
     const decks=()=>scene.app.root.findComponents('render').filter((c:RenderComponent)=>c.entity.name==='Course');
     const verifyRoute=()=>{
       const active:RenderComponent[]=decks();
@@ -49,7 +54,7 @@ async function openScene(game:string,mod:Module,canvas:ReturnType<typeof canvasS
       await scene.prepare(runner);
       assert.equal(verifyRoute(),wood);
     }
-    return {app:scene.app,draw:()=>scene.draw(runner,1/60),dispose:scene.dispose};
+    return {app:scene.app,availability,draw:()=>scene.draw(runner,1/60),dispose:scene.dispose};
   }
   if (game==='crystal-boss-arena') {
     const encounter=mod('session/encounter-state').createEncounter();
@@ -86,7 +91,7 @@ async function openScene(game:string,mod:Module,canvas:ReturnType<typeof canvasS
     const state=mod('arena-state').createArenaState(question);
     const assets=await mod('rendering/asset-loader').loadArenaAssets(signal);
     const scene=await mod('rendering/arena-backend').createArenaBackend({
-      canvas,assets,layout:state.layout,signal,availability(ok:boolean,message:string){assert.ok(ok,message);},
+      canvas,assets,layout:state.layout,signal,availability:status,
       camera:mod('rendering/camera').createArenaCamera(),quality:mod('rendering/graphics-quality').createGraphicsQuality(),
       labels:{clear(){},update(){},hide(){}},
     });
@@ -97,7 +102,7 @@ async function openScene(game:string,mod:Module,canvas:ReturnType<typeof canvasS
     assert.equal(golems.filter(c=>c.entity.name==='golemLow').length,count);
     assert.equal(golems.filter(c=>c.entity.name==='golem').length,mobile?0:count);
     assert.equal(golems.filter(c=>c.layers.length).length,count);
-    return {app:scene.app,clock:scene.clock,draw(){state.step(1/60);scene.draw(state.view());},
+    return {app:scene.app,availability,clock:scene.clock,draw(){state.step(1/60);scene.draw(state.view());},
       dispose(){scene.dispose();assets.dispose();}};
   }
   if (game==='boss-arena') {
@@ -135,7 +140,7 @@ async function openScene(game:string,mod:Module,canvas:ReturnType<typeof canvasS
       t+=1/60;render(1/60);
     },dispose(){scene.dispose();assets.dispose();}};
   }
-  const stage=await mod('platform-display').openStage(canvas,signal,()=>{},{zUp:true});
+  const stage=await mod('platform-display').openStage(canvas,signal,status,{zUp:true});
   const assets=await mod('study-assets').loadStudyAssets(stage.app,signal,()=>{});
   assert.equal(assets.high,undefined);
   if(!mobile){
@@ -145,7 +150,8 @@ async function openScene(game:string,mod:Module,canvas:ReturnType<typeof canvasS
   const batches=mod('playcanvas-batches').createBatches(stage.app,assets);
   let first=true;
   const matrix=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
-  return {app:stage.app,clock:stage.clock,draw(){
+  await stage.warm(signal,()=>stage.render(matrix,'#ababab'));
+  return {app:stage.app,availability,clock:stage.clock,draw(){
     const view=stage.prepare({pixels:500000});
     batches.begin(matrix,{lod:mobile?Infinity:0,texture:!mobile},view);
     batches.model(0,0,0,1,1,1,['#a3433c','#010a21','#baa041'],0,Object.keys(assets.base)[0]);
@@ -167,11 +173,11 @@ export async function checkScene(root:string,folder:string,compiled:CompiledMult
   const bootstrap=buildGuestCleanupHostScript(true)+assetSource+';__installInlineAssets(files);'+
     buildGuestModuleLoaderScript(compiled.moduleFactories)+';return {load,cache,runRegisteredSdkCleanups};';
   let resize:undefined|(()=>void);
-  const observer=folder.includes('/crystal-boss-arena-')?class {
+  const observer=class {
     constructor(notify:()=>void){resize=notify;}
     observe(){}
     disconnect(){resize=undefined;}
-  }:undefined;
+  };
   const guest=new Function('window','document','navigator','Image','files','ResizeObserver',bootstrap)(
     win,doc,mobile?{hardwareConcurrency:4,deviceMemory:4}:{hardwareConcurrency:4},Artwork,files,observer);
   const pc=guest.load('__builtin:playcanvas');
@@ -271,7 +277,7 @@ export async function checkScene(root:string,folder:string,compiled:CompiledMult
       clock.stop();
       app.tick(175);
       assert.deepEqual([updates,frames],[ticks+3,expected+3]);
-      if(game==='crystal-boss-arena'){
+      if(game!=='boss-arena'){
         // Phone chrome and rotation can resize the view with no draw due.
         // Preserve the existing pixels until the very next presentation.
         assert.ok(resize);
@@ -288,14 +294,28 @@ export async function checkScene(root:string,folder:string,compiled:CompiledMult
         doc.hidden=true;doc.dispatchEvent(new Event('visibilitychange'));
         doc.hidden=false;doc.dispatchEvent(new Event('visibilitychange'));
         app.tick(225);
-        assert.equal(frames,expected+5,'returning to a paused duel must redraw');
+        assert.equal(frames,expected+5,'returning to a paused game must redraw');
         const beforePreset=canvas.width;
         suspend(false,{scale:'50',shadows:'low'});
         app.tick(245);
         assert.ok(canvas.width<beforePreset);
-        assert.equal(frames,expected+6,'resolution changes must repaint a stopped duel');
-        assert.equal(lights[0].castShadows,false);
-        assert.equal(updates,ticks+3,'redraws must not step the duel');
+        assert.equal(frames,expected+6,'resolution changes must repaint a stopped game');
+        if(game==='crystal-boss-arena')assert.equal(lights[0].castShadows,false);
+        if(scene.availability){
+          for(let i=0;i<2;i++){
+            app.graphicsDevice.fire('devicelost');
+            assert.equal(canvas.style.visibility,'hidden');
+            app.renderNextFrame=false;
+            app.graphicsDevice.fire('devicerestored');
+            assert.equal(app.renderNextFrame,true);
+            assert.deepEqual(scene.availability,i?[false,true,false]:[false]);
+            app.tick(265+i*20);
+            assert.notEqual(canvas.style.visibility,'hidden');
+          }
+          assert.deepEqual(scene.availability,[false,true,false,true]);
+          assert.equal(frames,expected+8);
+        }
+        assert.equal(updates,ticks+3,'redraws must not step the game');
       }
     } finally {
       if (!scene.clock) clock.dispose();

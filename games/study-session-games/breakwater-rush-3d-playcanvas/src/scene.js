@@ -1,4 +1,4 @@
-import { initScene, createSurface, prepareGameplay } from './surface.js';
+import { initScene, createSurface, launchProfile } from './surface.js';
 import { createEffectBatch } from './effect-batch.js';
 import { drawAttack } from './attack.js';
 import { animateExtra } from './expansion.js';
@@ -16,9 +16,7 @@ import {
   OFFSCREENUPDATE_STATE,
 } from 'playcanvas';
 import {
-  getPerformanceProfile,
   registerGameplayMotion,
-  attachContextLossHandler,
   reportGraphicsDiagnostic,
 } from 'studyverse/sdk';
 import { barrel, gate, raft, swing } from './challenges.js';
@@ -126,10 +124,10 @@ function steer(root) {
     root.setEulerAngles(0, (yaw * 180) / Math.PI, bank);
   };
 }
-export async function createScene(canvas, signal, onLost, invalidate) {
-  const low = getPerformanceProfile().tier === 'low';
+export async function createScene(canvas, signal, availability, invalidate) {
+  const { compact, lowPower: low } = launchProfile();
   const device = await createGraphicsDevice(canvas, {
-    deviceTypes: low ? [DEVICETYPE_WEBGL2] : [DEVICETYPE_WEBGPU, DEVICETYPE_WEBGL2],
+    deviceTypes: compact ? [DEVICETYPE_WEBGL2] : [DEVICETYPE_WEBGPU, DEVICETYPE_WEBGL2],
     antialias: false,
     stencil: false,
     alpha: false,
@@ -140,7 +138,6 @@ export async function createScene(canvas, signal, onLost, invalidate) {
   }
   let app,
     surface,
-    recovery,
     shared,
     drops,
     trail,
@@ -154,13 +151,9 @@ export async function createScene(canvas, signal, onLost, invalidate) {
     closed = false;
   let camX = 0,
     layout = null;
-  const lost = () => {
-    if (!closed) onLost();
-  };
   function dispose() {
     if (closed) return;
     closed = true;
-    recovery?.dispose();
     surface?.dispose();
     for (const section of sections.values()) section.dispose();
     sections.clear();
@@ -186,7 +179,6 @@ export async function createScene(canvas, signal, onLost, invalidate) {
     app.scene.fog.start = 12;
     app.scene.fog.end = 174;
     app.scene.fog.color.set(0.69, 0.825, 0.89);
-    recovery = attachContextLossHandler(app, { onLost: lost });
     const camera = new Entity('Chase', app);
     camera.addComponent('camera', {
       clearColor: new Color(0.48, 0.825, 0.978),
@@ -199,6 +191,9 @@ export async function createScene(canvas, signal, onLost, invalidate) {
     surface = createSurface(app, camera.camera, {
       maxDpr: 1.75,
       pixels: 2304000,
+      compact,
+      lowPower: low,
+      availability,
       invalidate,
       shadows(level) {
         contacts = level !== 'off';
@@ -413,7 +408,7 @@ export async function createScene(canvas, signal, onLost, invalidate) {
       // The engine drives compilation and updates. Gameplay subscribes to
       // this same clock only after loading, with explicit draws while active.
       if (!started) { app.start(); started = true; }
-      await prepareGameplay(app, signal, () => draw(p, 0));
+      await surface.prepare(signal, () => draw(p, 0));
     }
     return {
       app,

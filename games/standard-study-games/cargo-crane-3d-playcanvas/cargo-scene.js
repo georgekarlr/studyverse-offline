@@ -1,9 +1,12 @@
+import {BACK_EDGE,SIDE_EDGE,CARGO_PAD,START_PAD} from './scenery-data.js';
 import {createWorldView} from './world-view.js';
 import {blend, reducedMotion} from './visual-motion.js';
 import {drawYardSurface, drawYardEdges, BAY_COLORS} from './yard-surface.js';
 
 export function createCargoScene(canvas,onAvailability){
-  const view=createWorldView(canvas,onAvailability);
+  const view=createWorldView(canvas,onAvailability,{
+    slab:48,barrier:24,'bay-marker':24,container:16
+  });
   const barrier=['#9aaab0','#56696f','#798c96'];
   const forkParts=[
     ['fork-chassis',['#59616a','#232e38','#414a51'],2,0,.9,.64,.19],
@@ -58,7 +61,9 @@ export function createCargoScene(canvas,onAvailability){
   draw.warm=()=>view.warm([
     ...forkParts.map(([name,colors,layer])=>[name,colors,layer]),
     ...containerColors.map(colors=>['container',colors,1]),
-    ...BAY_COLORS.map(color=>['slab',[color],3,1]),
+    ...[...BACK_EDGE,...SIDE_EDGE].map(part=>[part[5],part[4],part[6]]),
+    ...[...CARGO_PAD,...START_PAD].map(part=>['slab',[part[1]],3,1]),
+    ...[...BAY_COLORS,'#333f46','#d2b36a','#8da0a1'].map(color=>['slab',[color],3,1]),
     ['barrier',barrier,3]
   ]);
   draw.resetMotion=()=>{camera=null;lifts.clear();};draw.clock=view.clock;draw.prepare=view.prepare;draw.ready=view.ready;draw.dispose=()=>{lifts.clear();view.dispose();};return draw;

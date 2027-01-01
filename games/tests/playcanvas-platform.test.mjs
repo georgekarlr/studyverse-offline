@@ -107,17 +107,27 @@ test('capped ticks update gameplay and suspended time never advances the simulat
   assert.equal(app.hasEvent('framerender'),false);
 });
 
-test('one viewport applies mobile limits in place across rotation and profile changes',()=>{
-  let observers=0,binds=0,subscriptions=0,passes=0,resize,limits,aa,profile,updates=0;
+test('medium phones share the compact display budget without losing model detail',()=>{
+  let tier='low',coarse=false;
+  const launch=adapter('surface.js','launchProfile',{
+    getPerformanceProfile:()=>({tier}),window:{matchMedia:()=>({matches:coarse})}
+  });
+  assert.deepEqual(launch(),{lowPower:true,compact:true});
+  tier='medium';
+  assert.deepEqual(launch(),{lowPower:false,compact:false});
+  coarse=true;
+  assert.deepEqual(launch(),{lowPower:false,compact:true});
+  tier='high';
+  assert.deepEqual(launch(),{lowPower:false,compact:false});
+});
+
+test('mobile limits stay fixed across rotation while desktop can adjust its budget',()=>{
+  let observers=0,binds=0,subscriptions=0,passes=0,resize,limits,aa,updates=0;
   const canvas={clientWidth:800,clientHeight:600,style:{}};
   const app={graphicsDevice:{canvas,maxSamples:4}};
   const open=adapter('surface.js','createSurface',{
     CameraFrame:class{constructor(){passes++;}destroy(){passes--;}},
-    onPerformanceProfileChange(listener){
-      profile=listener;
-      listener({tier:'medium'});
-      return ()=>{profile=null;};
-    },
+    attachContextLossHandler(){return {dispose(){}};},
     registerGraphicsEffects(options){
       subscriptions++;
       if(options.antiAliasing)aa=options.antiAliasing;
@@ -138,7 +148,8 @@ test('one viewport applies mobile limits in place across rotation and profile ch
       }};
     }
   });
-  const surface=open(app,{}, {maxDpr:1.6,pixels:1200000});
+  const surface=open(app,{}, {maxDpr:1.6,pixels:1200000,compact:false,lowPower:false});
+  assert.equal(limits.resizeOnDraw,true);
   assert.equal(surface.size.width,1264);
   assert.equal(surface.size.cssWidth,800);
   assert.equal(limits.scale,undefined);
@@ -149,24 +160,89 @@ test('one viewport applies mobile limits in place across rotation and profile ch
   assert.equal(passes,1);assert.equal(subscriptions,2);
   aa('off');
   assert.equal(passes,0);assert.equal(subscriptions,1);
-  profile({tier:'low'});
-  assert.equal(surface.size.width,800);
-  assert.equal(limits.maxDpr,1);
-  assert.equal(limits.maxPixels,960*540);
-  resize(3840,2160);
-  assert.equal(surface.size.width,960);
-  assert.equal(surface.size.cssWidth,3840);
   surface.configure(2000000);
-  assert.equal(limits.maxPixels,960*540);
-  profile({tier:'high'});
   assert.equal(limits.maxPixels,2000000);
   assert.equal(limits.maxDpr,1.6);
+  assert.equal(updates,1);
   resize(640,480);
   assert.equal(surface.size.width,1024);
   aa('high');
   surface.dispose();surface.dispose();
-  assert.equal(profile,null);
   assert.deepEqual([observers,subscriptions,passes,binds],[0,0,0,1]);
+  const mobile=open(app,{}, {maxDpr:1.6,pixels:1200000,compact:true,lowPower:true});
+  assert.equal(mobile.size.width,640);
+  assert.equal(limits.maxDpr,1);
+  assert.equal(limits.maxPixels,960*540);
+  resize(3840,2160);
+  assert.equal(mobile.size.width,960);
+  assert.equal(mobile.size.cssWidth,3840);
+  mobile.configure(2000000);
+  assert.equal(updates,1);
+  assert.equal(limits.maxPixels,960*540);
+  mobile.dispose();
+  assert.deepEqual([observers,subscriptions,passes,binds],[0,0,0,2]);
+});
+
+test('a second interruption cancels the stale frame and hidden pages wait for a redraw',async()=>{
+  const document={hidden:false},changes=[],canvas={style:{visibility:'visible'}};
+  const app=Object.assign(new EventHandler(),{graphicsDevice:{canvas}});
+  let handler;
+  const watch=adapter('surface.js','watchPresentation',{
+    document,async prewarmShaders(){},
+    attachContextLossHandler(_,h){handler=h;return {dispose(){handler=null;}};}
+  });
+  const surface=watch(app,(ok,message,recovering)=>changes.push([ok,recovering]));
+  await surface.prepare(new AbortController().signal,()=>{});
+  handler.onLost();
+  assert.equal(canvas.style.visibility,'hidden');
+  handler.onResumeLoop();
+  handler.onLost();
+  app.fire('postrender');
+  assert.deepEqual(changes,[[false,true]]);
+  document.hidden=true;
+  handler.onResumeLoop();
+  app.fire('postrender');
+  assert.equal(canvas.style.visibility,'hidden');
+  document.hidden=false;
+  handler.onResume();
+  assert.equal(app.renderNextFrame,true);
+  app.fire('postrender');
+  assert.deepEqual(changes,[[false,true],[true,false]]);
+  assert.equal(canvas.style.visibility,'visible');
+  handler.onLost();
+  handler.onResumeLoop();
+  surface.dispose();
+  assert.equal(canvas.style.visibility,'visible');
+  assert.equal(app.hasEvent('postrender'),false);
+  assert.equal(handler,null);
+});
+
+test('startup interrupted during staging waits for the real opening frame or cancellation',async()=>{
+  for(const cancel of [false,true]){
+    const controller=new AbortController(),events=[];
+    const device={canvas:{style:{}},contextLost:false};
+    const app=Object.assign(new EventHandler(),{graphicsDevice:device});
+    let handler;
+    const watch=adapter('surface.js','watchPresentation',{
+      document:{hidden:false},
+      async prewarmShaders(){device.contextLost=true;handler.onLost();},
+      attachContextLossHandler(_,h){handler=h;return {dispose(){}};}
+    });
+    const surface=watch(app,()=>assert.fail('startup must remain paused'));
+    const ready=surface.prepare(controller.signal,()=>events.push('opening')).then(()=>events.push('settled'));
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(events,[]);
+    if(cancel)controller.abort();
+    else{
+      device.contextLost=false;
+      handler.onResumeLoop();
+      assert.deepEqual(events,['opening']);
+      app.fire('postrender');
+    }
+    await ready;
+    assert.deepEqual(events,cancel?['settled']:['opening','settled']);
+    surface.dispose();
+  }
 });
 
 test('cancel loading when a verified asset length changes',async()=>{

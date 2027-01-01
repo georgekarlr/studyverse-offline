@@ -52,7 +52,7 @@ export function renderSession(ctx) {
     busy = false,
     failed = false,
     dirty = false,
-    recoveries = 0;
+    restoring = '';
   let seconds = 0,
     pausedHost = false,
     warning = '',
@@ -87,6 +87,7 @@ export function renderSession(ctx) {
   function blocked() {
     return (
       !host ||
+      !!restoring ||
       pausedHost ||
       document.hidden ||
       bridge.busy() ||
@@ -380,7 +381,7 @@ export function renderSession(ctx) {
     top.inert = !!locked;
     for (const b of card.querySelectorAll('.needs')) b.disabled = !ready;
     message.textContent =
-      warning ||
+      restoring || warning ||
       (bridge.busy()
         ? 'Waiting for StudyVerse…'
         : !ready && !failed && screen === 'pause'
@@ -399,7 +400,7 @@ export function renderSession(ctx) {
     dirty = true;
     queueMicrotask(() => {
       dirty = false;
-      if (!closed && scene && ready && !live()) {
+      if (!closed && scene && ready && !restoring && !live()) {
         try {
           scene.draw(p, 0, -1, reduced);
         } catch {
@@ -411,6 +412,7 @@ export function renderSession(ctx) {
   function unavailable() {
     if (closed) return;
     ready = false;
+    restoring = '';
     busy = false;
     failed = true;
     sound.dispose();
@@ -420,10 +422,10 @@ export function renderSession(ctx) {
     else if (screen === 'loading' || screen === 'pause') render();
     sync();
   }
-  function lost() {
+  function availability(ok, message) {
     if (closed) return;
-    unavailable();
-    if (recoveries++ < 1) prepare();
+    restoring = ok ? '' : message;
+    sync();
   }
   async function prepare() {
     if (busy || ready || closed) return;
@@ -439,7 +441,7 @@ export function renderSession(ctx) {
     const token = sceneLife.signal;
     try {
       if (!scene) {
-        const created = await createScene(sceneRoot.firstChild, token, lost, invalidate);
+        const created = await createScene(sceneRoot.firstChild, token, availability, invalidate);
         if (token.aborted) return;
         scene = created;
         scene.app.on('postrender', timings.submitted);

@@ -1,5 +1,5 @@
 import {DEVICETYPE_WEBGL2,AppOptions,CameraComponentSystem,RenderComponentSystem,CameraFrame} from 'playcanvas';
-import {prewarmShaders,registerPlayCanvasApp,observeViewport,registerGraphicsEffects,onPerformanceProfileChange} from 'studyverse/sdk';
+import {prewarmShaders,registerPlayCanvasApp,observeViewport,registerGraphicsEffects,attachContextLossHandler,getPerformanceProfile} from 'studyverse/sdk';
 
 // Every scene supplies just the extra systems and resources it uses.
 // The game submits explicit frames, including the first frame before play.
@@ -48,14 +48,90 @@ export async function prepareGameplay(app,signal,opening){
   if(!signal.aborted&&app.graphicsDevice&&app.renderNextFrame)await present(app,signal);
 }
 
-// CSS determines layout. The platform applies dynamic resolution once, within
-// the scene's detail and pixel limits. Never resize the backing store by hand.
-export function createSurface(app,camera,{maxDpr,pixels,shadows,invalidate}){
-  const device=app.graphicsDevice, canvas=device.canvas;
+// Pick the device and the 3D ceiling once. The SDK still adjusts resolution
+// within that budget. A slow frame must not reload actors or change shadows.
+export function launchProfile(){
+  const {tier}=getPerformanceProfile(),lowPower=tier==='low';
+  // A medium phone shares the display budget but keeps its full models.
+  const compact=lowPower||(tier==='medium'&&!!window.matchMedia?.('(pointer: coarse)').matches);
+  return {lowPower,compact};
+}
+
+// PlayCanvas restores the resources on the existing device. Keep the scene
+// and the gameplay clock stopped until that scene actually reaches postrender.
+function watchPresentation(app,availability){
+  const device=app.graphicsDevice,canvas=device.canvas;
+  let closed=false,prepared=false,interrupted=false,notified=false,frame,waiting,opening;
+  const visibility=canvas.style.visibility;
+  function lost(){
+    if(closed)return;
+    frame?.off();frame=null;
+    canvas.style.visibility='hidden';
+    interrupted=true;
+    if(prepared&&!notified){
+      notified=true;
+      availability(false,'Restoring graphics…',true);
+    }
+  }
+  function resume(){
+    if(closed||!prepared||document.hidden||device.contextLost||frame)return;
+    if(interrupted){
+      // A loss during precompilation can leave a staged scene. Submit the
+      // real opening view before allowing a frame to become visible.
+      if(opening){const draw=opening;opening=null;draw();}
+      frame=app.once('postrender',()=>{
+        frame=null;
+        if(closed||device.contextLost||document.hidden)return;
+        interrupted=false;
+        canvas.style.visibility=visibility;
+        waiting?.();
+        if(notified){notified=false;availability(true,'Scene ready.',false);}
+      });
+    }
+    // Also repaint a paused question or guide after returning to this tab.
+    app.renderNextFrame=true;
+  }
+  const handler=attachContextLossHandler(app,{onLost:lost,onResumeLoop:resume,onResume:resume});
+  async function prepare(signal,draw){
+    frame?.off();frame=null;
+    prepared=false;
+    await prepareGameplay(app,signal,()=>{
+      if(device.contextLost){opening=draw;lost();}
+      else draw();
+    });
+    if(closed||signal.aborted)return;
+    prepared=true;
+    if(interrupted)await new Promise(resolve=>{
+      waiting=()=>{
+        signal.removeEventListener('abort',waiting);
+        waiting=null;
+        resolve();
+      };
+      signal.addEventListener('abort',waiting,{once:true});
+      resume();
+    });
+  }
+  function resize(){
+    // Explicit resolution changes can happen outside the running loop.
+    if(prepared&&!interrupted&&!closed&&!document.hidden&&!device.contextLost)app.renderNextFrame=true;
+  }
+  function dispose(){
+    closed=true;frame?.off();handler.dispose();
+    canvas.style.visibility=visibility;
+    opening=null;waiting?.();
+  }
+  return {prepare,resize,dispose};
+}
+
+export function createSurface(app,camera,{maxDpr,pixels,compact,lowPower,availability,shadows,invalidate}){
+  const device=app.graphicsDevice,canvas=device.canvas;
   canvas.style.width='100%';
   canvas.style.height='100%';
-  let viewport,pass,releasePass,unregister,offProfile,shadowLevel,closed=false;
-  const size={width:0,height:0,cssWidth:0,cssHeight:0,revision:0,lowPower:false};
+  let viewport,pass,releasePass,unregister,closed=false;
+  const presentation=watchPresentation(app,availability);
+  const size={width:0,height:0,cssWidth:0,cssHeight:0,revision:0,lowPower};
+  const limits={maxDimension:4096,resizeOnDraw:true,
+    maxDpr:compact?Math.min(1,maxDpr):maxDpr,maxPixels:compact?960*540:pixels};
   function changed(){
     size.revision++;
     invalidate?.();
@@ -66,22 +142,7 @@ export function createSurface(app,camera,{maxDpr,pixels,shadows,invalidate}){
     size.width=metrics.backingWidth;
     size.height=metrics.backingHeight;
     changed();
-  }
-  // A single managed observer handles rotation, DPR and dynamic resolution.
-  // Only the 3D buffer is capped. Labels and controls stay at CSS resolution.
-  function limits(){
-    return {maxDimension:4096,
-      maxDpr:size.lowPower?Math.min(1,maxDpr):maxDpr,
-      maxPixels:size.lowPower?Math.min(960*540,pixels):pixels};
-  }
-  function profile({tier}){
-    const low=tier==='low';
-    if(viewport&&low===size.lowPower)return;
-    size.lowPower=low;
-    if(viewport)viewport.setLimits(limits());
-    else viewport=observeViewport(app,measure,limits());
-    shadows?.(shadowLevel,low);
-    changed();
+    presentation.resize();
   }
   // Keep the direct back buffer path until the player requests multisampling.
   function release(){
@@ -102,21 +163,21 @@ export function createSurface(app,camera,{maxDpr,pixels,shadows,invalidate}){
   function dispose(){
     if(closed)return;
     closed=true;
-    offProfile?.();
+    presentation.dispose();
     unregister?.();
     release();
     viewport?.dispose();
   }
   try{
-    offProfile=onPerformanceProfileChange(profile);
-    unregister=registerGraphicsEffects({antiAliasing,shadows:shadows?level=>{
-      shadowLevel=level;
-      shadows(level,size.lowPower);
+    viewport=observeViewport(app,measure,limits);
+    unregister=registerGraphicsEffects({antiAliasing,shadows(level){
+      shadows(level);
       changed();
-    }:undefined});
-    return {size,configure(nextPixels=pixels){
-      if(!closed&&pixels!==nextPixels){
-        pixels=nextPixels;viewport.setLimits(limits());
+    }});
+    return {size,prepare:presentation.prepare,configure(nextPixels=pixels){
+      if(!closed&&!compact&&limits.maxPixels!==nextPixels){
+        limits.maxPixels=nextPixels;
+        viewport.setLimits(limits);
       }
       return size;
     },dispose};

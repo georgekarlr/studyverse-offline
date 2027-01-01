@@ -17,6 +17,8 @@ All eight games prepare the opening scene before the gameplay clock starts. Keep
 
 Start with **Automatic**. StudyVerse targets 30 FPS on devices identified as low power. All eight games limit the 3D image to one rendering pixel per CSS pixel and a maximum of 518,400 pixels in the low profile. Study text and controls stay at screen resolution. If the game still stutters, use **Performance** or **Battery Saver** and turn off anti-aliasing. Set 3D resolution in the StudyVerse graphics menu. You can override the frame limit under **Advanced**. Import each updated game as a complete folder so its models, textures and scripts match.
 
+On a phone, the last frame stays on screen during a resize until the next draw. If graphics are interrupted, wait for the scene to reappear. The game pauses until PlayCanvas draws a restored frame. Breakwater Rush keeps the current course through repeated interruptions. If an interruption happens in a guide or question, close it when you are ready to play.
+
 The four arena games load native GLB characters. Keep all model variants together when importing so PlayCanvas can share their animation clips. Existing imported games keep their own code. Import each updated folder as a new project to use these changes.
 
 ## Run the checks
@@ -29,7 +31,7 @@ npm --prefix games ci --ignore-scripts
 npm run test:games
 ```
 
-The [catalog check](../tests/games/catalog.test.ts) builds the platform PlayCanvas package and compiles the native starter and every game. It loads each scene with its packaged assets on the PlayCanvas null graphics device, submits frames and checks host pause, resume and cleanup. This device does not draw pixels.
+The [catalog check](../tests/games/catalog.test.ts) builds the platform PlayCanvas package and compiles the native starter and every game. It loads each scene with its packaged assets on the PlayCanvas null graphics device, submits frames and checks host pause, resume and cleanup. It also checks repeated graphics interruptions and resizing during paused play. This device does not draw pixels.
 
 The catalog suite checks gameplay, portable copies and packaged assets. Passing these checks still leaves device testing in Live Test. Use `npm --prefix games test` to run the catalog suite alone.
 
