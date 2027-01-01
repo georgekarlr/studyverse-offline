@@ -29,7 +29,8 @@ await sync('graphics-quality.js',driving);
 await sync('playcanvas-materials.js',driving);
 await sync('playcanvas-batches.js',driving);
 await sync('game-keyboard.js',[...stages,boss,duel,rush]);
-await sync('surface.js',[...stages,duel,rush]);
+// Both boss games defer viewport changes and use a fixed launch budget.
+await sync('surface.js',[...stages,rush]);
 await sync('platform-display.js',stages);
 await sync('asset-stream.js',[...driving,boss,...[...crystals,duel].map(dir=>dir+'/rendering')]);
 await sync('rendering/graphics-report.js',crystals);

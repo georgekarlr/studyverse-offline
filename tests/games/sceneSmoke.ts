@@ -55,11 +55,28 @@ async function openScene(game:string,mod:Module,canvas:ReturnType<typeof canvasS
     const encounter=mod('session/encounter-state').createEncounter();
     const duel=mod('gameplay/duel').createDuel(encounter,()=>{});
     const assets=await mod('rendering/asset-loader').loadArenaAssets(signal);
+    const availability:boolean[]=[];
     const scene=await mod('rendering/playcanvas-scene').createPlayCanvasScene({
-      assets,canvas:{append(){}},layout:duel.layout,signal,onAvailability(){},onFailure:fail,
+      assets,canvas:{append(){}},layout:duel.layout,signal,
+      onAvailability(ok:boolean){availability.push(ok);},onFailure:fail,
     });
     await scene.prepare(duel.view());
-    return {app:scene.app,draw:()=>scene.draw(duel.view()),dispose:scene.dispose};
+    const {app}=scene;
+    const projectiles=app.root.findComponents('render').filter((c:RenderComponent)=>c.entity.name==='fireball');
+    assert.equal(projectiles.length,mod('gameplay/fireballs').PROJECTILE_LIMIT);
+    // Overlapping losses must not let an old callback resume the fight.
+    // No gameplay loop is running, as when the guide or a question is open.
+    for(let i=0;i<2;i++){
+      app.graphicsDevice.fire('devicelost');
+      app.renderNextFrame=false;
+      app.graphicsDevice.fire('devicerestored');
+      assert.equal(app.renderNextFrame,true);
+    }
+    assert.deepEqual(availability,[false,false]);
+    app.tick(0);
+    assert.deepEqual(availability,[false,false,true]);
+    assert.equal(duel.view().elapsed,0);
+    return {app,draw:()=>scene.draw(duel.view()),dispose:scene.dispose};
   }
   if (game==='crystal-arena') {
     const options=[{id:'x',text:'one'},{id:'y',text:'two'}];
@@ -149,8 +166,14 @@ export async function checkScene(root:string,folder:string,compiled:CompiledMult
   const doc=Object.assign(new EventTarget(),{hidden:false,getElementById:()=>({textContent:''}),createElement:()=>canvas});
   const bootstrap=buildGuestCleanupHostScript(true)+assetSource+';__installInlineAssets(files);'+
     buildGuestModuleLoaderScript(compiled.moduleFactories)+';return {load,cache,runRegisteredSdkCleanups};';
-  const guest=new Function('window','document','navigator','Image','files',bootstrap)(
-    win,doc,mobile?{hardwareConcurrency:4,deviceMemory:4}:{hardwareConcurrency:4},Artwork,files);
+  let resize:undefined|(()=>void);
+  const observer=folder.includes('/crystal-boss-arena-')?class {
+    constructor(notify:()=>void){resize=notify;}
+    observe(){}
+    disconnect(){resize=undefined;}
+  }:undefined;
+  const guest=new Function('window','document','navigator','Image','files','ResizeObserver',bootstrap)(
+    win,doc,mobile?{hardwareConcurrency:4,deviceMemory:4}:{hardwareConcurrency:4},Artwork,files,observer);
   const pc=guest.load('__builtin:playcanvas');
   const device=new NullGraphicsDevice(canvas);
   Object.defineProperty(device,'deviceType',{value:'webgl2'});
@@ -248,11 +271,38 @@ export async function checkScene(root:string,folder:string,compiled:CompiledMult
       clock.stop();
       app.tick(175);
       assert.deepEqual([updates,frames],[ticks+3,expected+3]);
+      if(game==='crystal-boss-arena'){
+        // Phone chrome and rotation can resize the view with no draw due.
+        // Preserve the existing pixels until the very next presentation.
+        assert.ok(resize);
+        const width=canvas.width;
+        canvas.clientWidth=460;resize();
+        canvas.clientWidth=350;resize();
+        app.tick(190);
+        assert.equal(canvas.width,width);
+        assert.equal(frames,expected+3);
+        app.renderNextFrame=true;
+        app.tick(208);
+        assert.ok(canvas.width<width);
+        assert.equal(frames,expected+4);
+        doc.hidden=true;doc.dispatchEvent(new Event('visibilitychange'));
+        doc.hidden=false;doc.dispatchEvent(new Event('visibilitychange'));
+        app.tick(225);
+        assert.equal(frames,expected+5,'returning to a paused duel must redraw');
+        const beforePreset=canvas.width;
+        suspend(false,{scale:'50',shadows:'low'});
+        app.tick(245);
+        assert.ok(canvas.width<beforePreset);
+        assert.equal(frames,expected+6,'resolution changes must repaint a stopped duel');
+        assert.equal(lights[0].castShadows,false);
+        assert.equal(updates,ticks+3,'redraws must not step the duel');
+      }
     } finally {
       if (!scene.clock) clock.dispose();
       scene.dispose();
     }
     assert.ok(!app.graphicsDevice);
+    assert.equal(resize,undefined);
   } finally {
     controller.abort();
     guest.runRegisteredSdkCleanups();

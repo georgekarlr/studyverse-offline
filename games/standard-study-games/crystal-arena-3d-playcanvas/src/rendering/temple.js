@@ -42,7 +42,7 @@ function place(app,name,mesh,material,casts,receives){
 // Build the ordinary combat pools before allowing input. Use the same
 // submission path as gameplay so shader variants, instance layouts and
 // materials match. No simulated attacks or changes to the study state.
-export function stageEffects(commands,meshes,reduced){
+export function stageEffects(commands,meshes,reduced,projectiles=2){
   const white=[1,1,1];
   function add(mesh,count=1,clip='base',glow=0){
     if(!meshes[mesh])return;
@@ -53,8 +53,9 @@ export function stageEffects(commands,meshes,reduced){
   add('target',meshes.sessionHolder?2:1);add('pulse');add('pulseImpact');add('protection');
   add('waveWarning');add('waveBoundary');add('wave'+quiet);add('towerWarning');
   add('hazardImpact');add('respawnEffect'+quiet,2);
-  // A five-shot volley, a tower projectile, and three aim markers per shot.
-  add('fireball'+quiet,meshes.aim?6:2);
+  // Tower shots can overlap an entire volley. Reserve the duel's pool
+  // before the first frame so later volleys need no new GPU buffers.
+  add('fireball'+quiet,projectiles);
   add('aim',15);
   if(!reduced||quiet){add('dashEffect'+quiet);add('blinkEffect'+quiet,2);}
   if(!reduced){add('dashTrail');add('transfer');add('sessionCollectible',1,'float');}

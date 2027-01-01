@@ -156,12 +156,11 @@ export function renderSession(ctx){
       });
       if(disposed)return;
       stage='init';
-      renderer=await createPlayCanvasScene({assets,canvas,layout:duel.layout,signal,onFailure:unavailable,onAvailability(ok,message){
+      renderer=await createPlayCanvasScene({assets,canvas,layout:duel.layout,signal,onFailure:unavailable,onAvailability(ok,message,delayed){
         if(disposed)return;
-        blocked=!ok;ui.loading.hidden=ok;ui.loading.textContent=message;
+        blocked=!ok;
+        ui.recovery(message,delayed?exit:null);
         if(ok&&ready){
-          draw();
-          if(blocked)return;
           if(!started&&!menu)receive(ctx.getState());
           // The last simulation step may have opened a question or ended
           // combat just before presentation was interrupted.

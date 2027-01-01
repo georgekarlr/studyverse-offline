@@ -1,5 +1,5 @@
 import {DEVICETYPE_WEBGL2,AppOptions,CameraComponentSystem,RenderComponentSystem,CameraFrame} from 'playcanvas';
-import {prewarmShaders,registerPlayCanvasApp,observeViewport,registerGraphicsEffects,onPerformanceProfileChange} from 'studyverse/sdk';
+import {prewarmShaders,registerPlayCanvasApp,observeViewport,registerGraphicsEffects} from 'studyverse/sdk';
 
 // Every scene supplies just the extra systems and resources it uses.
 // The game submits explicit frames, including the first frame before play.
@@ -48,41 +48,13 @@ export async function prepareGameplay(app,signal,opening){
   if(!signal.aborted&&app.graphicsDevice&&app.renderNextFrame)await present(app,signal);
 }
 
-// CSS determines layout. The platform applies dynamic resolution once, within
-// the scene's detail and pixel limits. Never resize the backing store by hand.
-export function createSurface(app,camera,{maxDpr,pixels,shadows,invalidate}){
-  const device=app.graphicsDevice, canvas=device.canvas;
+// Keep the same pixel ceiling throughout the duel. The SDK still adapts
+// resolution to load, and applies observed resizes on a frame that will draw.
+export function createSurface(app,camera,{maxDpr,maxPixels,onResize,shadows}){
+  const device=app.graphicsDevice,canvas=device.canvas;
   canvas.style.width='100%';
   canvas.style.height='100%';
-  let viewport,pass,releasePass,unregister,offProfile,shadowLevel,closed=false;
-  const size={width:0,height:0,cssWidth:0,cssHeight:0,revision:0,lowPower:false};
-  function changed(){
-    size.revision++;
-    invalidate?.();
-  }
-  function measure(metrics){
-    size.cssWidth=metrics.width;
-    size.cssHeight=metrics.height;
-    size.width=metrics.backingWidth;
-    size.height=metrics.backingHeight;
-    changed();
-  }
-  // A single managed observer handles rotation, DPR and dynamic resolution.
-  // Only the 3D buffer is capped. Labels and controls stay at CSS resolution.
-  function limits(){
-    return {maxDimension:4096,
-      maxDpr:size.lowPower?Math.min(1,maxDpr):maxDpr,
-      maxPixels:size.lowPower?Math.min(960*540,pixels):pixels};
-  }
-  function profile({tier}){
-    const low=tier==='low';
-    if(viewport&&low===size.lowPower)return;
-    size.lowPower=low;
-    if(viewport)viewport.setLimits(limits());
-    else viewport=observeViewport(app,measure,limits());
-    shadows?.(shadowLevel,low);
-    changed();
-  }
+  let viewport,pass,releasePass,unregister;
   // Keep the direct back buffer path until the player requests multisampling.
   function release(){
     releasePass?.();
@@ -97,28 +69,15 @@ export function createSurface(app,camera,{maxDpr,pixels,shadows,invalidate}){
       // StudyVerse selects supported sample counts and updates the pass.
       releasePass=registerGraphicsEffects({cameraFrame:pass});
     }
-    changed();
   }
   function dispose(){
-    if(closed)return;
-    closed=true;
-    offProfile?.();
     unregister?.();
     release();
     viewport?.dispose();
   }
   try{
-    offProfile=onPerformanceProfileChange(profile);
-    unregister=registerGraphicsEffects({antiAliasing,shadows:shadows?level=>{
-      shadowLevel=level;
-      shadows(level,size.lowPower);
-      changed();
-    }:undefined});
-    return {size,configure(nextPixels=pixels){
-      if(!closed&&pixels!==nextPixels){
-        pixels=nextPixels;viewport.setLimits(limits());
-      }
-      return size;
-    },dispose};
+    viewport=observeViewport(app,onResize,{maxDpr,maxPixels,maxDimension:4096,resizeOnDraw:true});
+    unregister=registerGraphicsEffects({antiAliasing,shadows});
+    return {dispose};
   }catch(error){dispose();throw error;}
 }

@@ -52,6 +52,15 @@ export function createHud(){
   overlay.append(panel);
   const loading=el('div','cb-loading','Preparing the arena…');loading.setAttribute('role','status');
   root.append(canvas,hud,overlay,loading);
+  function recovery(message,exit){
+    root.classList.toggle('cb-restoring',!!message);
+    loading.hidden=!message;loading.textContent=message;
+    if(exit){
+      const leave=button('Exit session');
+      leave.addEventListener('click',exit);
+      loading.append(leave);
+    }
+  }
   function update(view,stats,host,cooldowns){
     hero.set(stats.health);boss.set(stats.guardian);
     text(progress,'Question '+Math.min(host.index+1,host.total)+' / '+host.total+'  ·  '+(view.rage?'Phase II':'Phase I'));
@@ -101,5 +110,5 @@ export function createHud(){
     }
     panel.insertBefore(list,panel.lastElementChild);
   }
-  return {guide,root,canvas,hud,menu,joystick,thumb,actions,finisher,overlay,panel,loading,update,notice};
+  return {guide,recovery,root,canvas,hud,menu,joystick,thumb,actions,finisher,overlay,panel,loading,update,notice};
 }
