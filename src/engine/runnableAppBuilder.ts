@@ -21,7 +21,7 @@ import type { PackageBundleId } from './runtime/localPackageBundles';
 import { buildSandboxCspPolicy, type SandboxCspOptions } from './runtime/sandboxPolicy';
 import { buildGuestAssetRuntimeScript } from './runtime/assets/guestAssetRuntime';
 import type { AssetDescriptorEntry } from './runtime/assets/scopedAssetBroker';
-import { buildGuestCleanupHostScript, fitsUtf8Budget, PLAYCANVAS_HEADER } from './runtime/universal/sandboxBootstrap';
+import { buildGuestCleanupHostScript, buildGuestModuleLoaderScript, fitsUtf8Budget, PLAYCANVAS_HEADER } from './runtime/universal/sandboxBootstrap';
 import {STANDARD_STANDALONE_CSS,STANDARD_STANDALONE_SETUP} from './runtime/standardStandalonePresentation';
 import { RunnableAppManifestSchema } from './schemas';
 
@@ -252,24 +252,9 @@ ${configBlock}
     if (__banner) __banner.classList.remove('visible');
     __container.innerHTML = '';
     try {
-      var __modules = {
-        ${moduleFactories.join(',\n        ')}
-      };
-      var __cache = {};
-
-      function __requireFrom(_fromPath, request) {
-        if (__cache[request]) return __cache[request].exports;
-        var mod = { exports: {} };
-        __cache[request] = mod;
-        var factory = __modules[request];
-        if (!factory) throw new Error('Runtime module not found: ' + request);
-        factory(mod, mod.exports, function(nextReq) { return __requireFrom(request, nextReq); });
-        return mod.exports;
-      }
-
+      ${buildGuestModuleLoaderScript(moduleFactories)}
       ${beforeEntry}
-      var __entryPath = ${JSON.stringify(entryModuleId)};
-      var __entryExports = __requireFrom(__entryPath, __entryPath);
+      var __entryExports = load(${JSON.stringify(entryModuleId)});
       ${mountCode}
     } catch (err) {
       __reportError(err);

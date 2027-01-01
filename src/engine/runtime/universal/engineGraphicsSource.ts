@@ -239,14 +239,16 @@ export function engineGraphicsSource(motion:boolean) {
           lastTick=binding.tickMs;
           return;
         }
-        const dt=now-previous;
-        if (dt<2) return;
-        previous=now;
         // Compare the native start times of drawn frames. This includes
         // capped ticks and excludes variation in the work before frameend.
         // Uncapped, quiet apps need no frameupdate listener.
         const elapsed=tickTime!==null && previousTick!==null ? tickTime-previousTick : engine.stats?.frameTime;
+        // Distinct draws can finish very close together, even within one
+        // timer quantum. Keep their actual spacing in the FPS history.
+        const dt=now-previous;
+        if (dt<0 || (dt===0 && !(elapsed>0))) return;
         const interval=elapsed>0 ? elapsed : dt;
+        previous=now;
         previousTick=tickTime;
         if (binding.collect) {
           // Defer allocation until an interval is actually consumed. Reuse

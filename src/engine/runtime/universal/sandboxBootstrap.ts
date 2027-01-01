@@ -81,8 +81,8 @@ export function safeJsonForInlineScript(value: unknown): string {
     .replace(/\u2029/g, '\\u2029');
 }
 
-export function validateInlineProjectSafety(factories: string, cssTags: readonly string[]): void {
-  if (/<\/script/i.test(factories) || cssTags.some((tag) => /<\/style/i.test(tag.slice(0, -8)))) {
+export function validateInlineProjectSafety(factories: readonly string[], cssTags: readonly string[]): void {
+  if (factories.some(factory => /<\/script/i.test(factory)) || cssTags.some((tag) => /<\/style/i.test(tag.slice(0, -8)))) {
     throw new Error('Invalid inline sandbox project content.');
   }
 }
@@ -111,8 +111,7 @@ export function buildGuestModuleLoaderScript(
   moduleFactories: readonly string[],
   unavailableErrorMessage = 'Game module unavailable.'
 ): string {
-  const allFactories = moduleFactories.filter(Boolean);
-  return `const modules = {${allFactories.join(',\n')}}, cache = Object.create(null);
+  return `const modules = {${moduleFactories.join(',\n')}}, cache = Object.create(null);
   function load(id) {
     if (Object.hasOwn(cache, id)) return cache[id].exports;
     if (!Object.hasOwn(modules, id)) throw Error(${JSON.stringify(unavailableErrorMessage)});

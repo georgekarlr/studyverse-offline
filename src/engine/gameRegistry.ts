@@ -5,21 +5,11 @@ import type {
   StudyQueueItem,
   StudySetWithItems,
 } from '../types/study';
-import { generateModuleStarterCode } from './frameworkCompiler';
 import { isIntegrationTypeEnabled } from './gameIntegrationTypes';
-import { generateModuleStarterFiles } from './multiFileBundler';
 import { isItemValid } from './validator';
 import { ACTIVE_STUDY_ITEM_TYPES, isActiveStudyItemType } from '../types/study';
 
 export const ALL_ITEM_TYPES: StudyItemType[] = [...ACTIVE_STUDY_ITEM_TYPES];
-
-export const DEFAULT_IDE_MODULE_TEMPLATE = generateModuleStarterCode('vanilla', [
-  'multiple_choice',
-]);
-
-export const DEFAULT_IDE_MODULE_FILES = generateModuleStarterFiles('vanilla', [
-  'multiple_choice',
-]);
 
 export const BUILTIN_GAME_MODULES: Array<
   Omit<GameModuleRecord, 'created_at' | 'updated_at'>

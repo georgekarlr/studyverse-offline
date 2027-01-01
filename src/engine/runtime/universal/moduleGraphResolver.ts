@@ -1,5 +1,5 @@
 import { parse, type ImportDeclaration } from 'acorn';
-import {applyEdits, resolveLiveBindings, type SourceEdit} from './liveBindings';
+import {applyEdits, commonJsReference, resolveLiveBindings, type SourceEdit} from './liveBindings';
 import {collectAssetUsage} from './assetImports';
 import type { GameModuleFile } from '../../../types/study';
 import type { PackageBundleId } from '../localPackageBundles';
@@ -15,7 +15,7 @@ export interface ModuleImportRecord {
   specifier: string;
   /** Original export names for a statically bounded package import. */
   namedImports?: readonly string[];
-  kind: 'static' | 'side_effect' | 'reexport' | 'dynamic_literal' | 'require';
+  kind: 'static' | 'side_effect' | 'reexport' | 'dynamic_literal';
   resolvedPath: string | null;
   packageName: string | null;
   requiredBundleIds?: readonly PackageBundleId[];
@@ -802,36 +802,6 @@ export function transformUniversalModuleSource(
       }
     }
 
-    // Track require('...') calls
-    if (source.startsWith('require', i) && !/[A-Za-z0-9_$.]/.test(source[i - 1] ?? '')) {
-      const reqMatch = source.slice(i).match(/^require\(\s*(['"])([^'"]+)\1\s*\)/);
-      if (reqMatch) {
-        const spec = reqMatch[2];
-        const line = getLineAt(source, i);
-        const res = resolveImportTarget(filePath, spec, {
-          ...opts,
-          allowBundledPackages: false,
-        });
-        if (!res.resolvedPath) {
-          diagnostics.push({
-            filePath,
-            severity: 'error',
-            line,
-            message: res.errorMessage ?? `Cannot find module "${spec}" (line ${line}).`,
-          });
-        }
-        imports.push({
-          specifier: spec,
-          kind: 'require',
-          resolvedPath: res.resolvedPath,
-          packageName: res.packageName,
-          requiredBundleIds: res.requiredBundleIds,
-          line,
-          errorMessage: res.errorMessage,
-        });
-      }
-    }
-
     out += ch;
     atStatementStart = false;
     i++;
@@ -853,6 +823,11 @@ export function transformUniversalModuleSource(
 
   let bindings: ReturnType<typeof resolveLiveBindings>;
   try {
+    const commonJs = commonJsReference(source);
+    if (commonJs !== undefined) {
+      diagnostics.push({filePath, line:getLineAt(source,commonJs), severity:'error',
+        message:'CommonJS is unsupported. Use ES module imports and exports, with named imports for PlayCanvas and studyverse/sdk.'});
+    }
     bindings=resolveLiveBindings(out,liveBindings);
   } catch (error) {
     diagnostics.push({filePath,severity:'error',message:error instanceof SyntaxError

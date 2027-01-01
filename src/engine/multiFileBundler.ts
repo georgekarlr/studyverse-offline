@@ -20,6 +20,8 @@ import { UNIVERSAL_SDK_BUILTIN_ID } from './runtime/universal/universalSdkContra
 import {
   METADATA_ONLY_HEADER,
   buildGuestCleanupHostScript,
+  buildGuestModuleLoaderScript,
+  validateInlineProjectSafety,
   buildGuestPolicyAndDiagnosticsScript,
   safeJsonForInlineScript,
 } from './runtime/universal/sandboxBootstrap';
@@ -413,12 +415,7 @@ export function compileMultiFileRuntime(opts: {
     }
 
     const code = compiledScript(resolvedGraph, file.path, opaqueModuleIds);
-    const entryAutoExport =
-      file.path === project.entryFile
-        ? `\nif (!exports.default && !exports.renderGame && typeof renderGame === 'function') exports.renderGame = renderGame;`
-        : '';
-
-    const body='\nvar require = __require;\n'+code+entryAutoExport+'\n';
+    const body='\n'+code+'\n';
     // Only user module bodies, never the trusted runtime or bundled libraries.
     const optimized=(opts.codeOptimizer?.javascript(body)??body).replace(/<\/script>/gi,'<\\/script>');
     moduleFactories.push(`${keyLiteral}: function(module, exports, __require) {${optimized}}`);
@@ -434,20 +431,16 @@ export function compileMultiFileRuntime(opts: {
   }
   if (engineFactory && !bridge) moduleFactories.push(engineFactory);
 
+  // A delimiter separates every factory, so an inline closing tag cannot
+  // cross factory boundaries. Check the parts before the loader joins them.
+  validateInlineProjectSafety(moduleFactories, cssTags);
+
   const beforeEntry=html?`\n__container.style.display='contents';\n__container.innerHTML=${JSON.stringify(html.body).replace(/</g,'\\u003c')};\nvar __moduleItem=Object.assign({},__item,{id:typeof __item.id==='string'&&__item.id?__item.id:'offline-study-item'});\nwindow.GameSDK={module:Object.freeze({getItem:async function(){return __moduleItem;},submitAnswer:async function(proposal){if(__submitted)throw new Error('Answer already submitted.');var decode=(${LOCAL_HTML_PROPOSAL_DECODER});ctx.submit(decode(__moduleItem,proposal));return {ok:true};},exitToStandard:async function(){if(window.parent!==window)window.parent.postMessage({type:'STUDYVERSE_EXIT',token:__token},'*');else window.location.reload();}})};\n`:'';
   const mountCode =
-    html ? html.scripts.slice(1).map(p=>`__requireFrom(${JSON.stringify(entryModuleId)},${JSON.stringify(idMap.get(p)??p)});`).join('\n')
+    html ? html.scripts.slice(1).map(p=>`load(${JSON.stringify(idMap.get(p)??p)});`).join('\n')
       : `
-      var fn = (__entryExports && typeof __entryExports.default === 'function')
-        ? __entryExports.default
-        : (__entryExports && typeof __entryExports.renderGame === 'function')
-        ? __entryExports.renderGame
-        : (typeof __entryExports === 'function' ? __entryExports : null);
-      if (typeof fn !== 'function') {
-        throw new Error('Export a function named renderGame(ctx) (or default export) from ' + ${JSON.stringify(
-          entryModuleId
-        )});
-      }
+      var fn = typeof __entryExports.default === 'function' ? __entryExports.default : __entryExports.renderGame;
+      if (typeof fn !== 'function') throw new Error('Export renderGame(ctx) or a default function from the game entry.');
       var __gameCleanup = fn(ctx);
       if (typeof __cleanupFn !== 'undefined' && typeof __gameCleanup === 'function') __cleanupFn = __gameCleanup;
       `;
@@ -591,45 +584,9 @@ ${cssTags.join('\n')}
   };
 
   try {
-    var __modules = {
-      ${moduleFactories.join(',\n      ')}
-    };
-    var __cache = {};
-
-    function __resolveRuntime(fromPath, request) {
-      if (request.indexOf('__builtin:') === 0 || __modules[request]) return request;
-      var baseParts = fromPath.split('/');
-      baseParts.pop();
-      var reqParts = request.replace(/\\\\/g, '/').split('/');
-      var combined = (request.indexOf('./') === 0 || request.indexOf('../') === 0) ? baseParts : [];
-      for (var i = 0; i < reqParts.length; i++) {
-        var seg = reqParts[i];
-        if (!seg || seg === '.') continue;
-        if (seg === '..') combined.pop();
-        else combined.push(seg);
-      }
-      var base = combined.join('/');
-      var tries = [base, base + '.js', base + '.json', base + '.css', base + '/index.js'];
-      for (var k = 0; k < tries.length; k++) {
-        if (__modules[tries[k]]) return tries[k];
-      }
-      throw new Error('Cannot find module "' + request + '" imported from "' + fromPath + '"');
-    }
-
-    function __requireFrom(fromPath, request) {
-      var id = __resolveRuntime(fromPath, request);
-      if (__cache[id]) return __cache[id].exports;
-      var mod = { exports: {} };
-      __cache[id] = mod;
-      var factory = __modules[id];
-      if (!factory) throw new Error('Module not found: ' + id);
-      factory(mod, mod.exports, function(nextReq) { return __requireFrom(id, nextReq); });
-      return mod.exports;
-    }
-
+    ${buildGuestModuleLoaderScript(moduleFactories)}
     ${beforeEntry}
-    var __entryPath = ${JSON.stringify(entryModuleId)};
-    var __entryExports = __requireFrom(__entryPath, __entryPath);
+    var __entryExports = load(${JSON.stringify(entryModuleId)});
     ${mountCode}
   } catch (err) {
     __reportError(err);

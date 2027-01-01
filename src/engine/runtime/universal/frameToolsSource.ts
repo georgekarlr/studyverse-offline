@@ -9,7 +9,7 @@ export const FRAME_TOOLS_SOURCE = String.raw`
     let head=0,count=0,sum=0,last=0;
     let snapshot=null,sorted=null,dirty=false;
     return {
-      get fps(){return count ? Math.round(10000*count/sum)/10 : 0;},
+      get fps(){return sum>0 ? Math.round(10000*count/sum)/10 : 0;},
       get latest(){return snapshot;},
       get average(){return count ? sum/count : 16.67;},
       get last(){return last;},

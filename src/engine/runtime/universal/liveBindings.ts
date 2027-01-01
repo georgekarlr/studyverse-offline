@@ -9,6 +9,19 @@ type Scope = {
 type Reference = { id: Identifier; scope: Scope; shorthand: boolean };
 export type SourceEdit = { start: number; end: number; text: string };
 
+// Inspect author code before import lowering adds its own private loader
+// references. Local bindings and property names such as ctx.module are fine.
+const commonJsNames = new Set(['require', 'module', 'exports']);
+export function commonJsReference(source: string): number | undefined {
+  if (!/\b(?:require|module|exports)\b|\\u/.test(source)) return;
+  const program = parse(source, {ecmaVersion:'latest', sourceType:'module', allowReturnOutsideFunction:true});
+  let first: number | undefined;
+  forEachReference(program, (id, declaration) => {
+    if (!declaration) first ??= id.start;
+  }, commonJsNames);
+  return first;
+}
+
 // Only the compiler parses module bodies. Keep the original text, including
 // strings, comments and template quasis, and rewrite just live references.
 // Resolve after collecting declarations so hoisting and block shadowing also
@@ -34,7 +47,7 @@ export function resolveLiveBindings(code: string, bindings: ReadonlyMap<string, 
 export function forEachReference(
   program: AnyNode,
   callback: (id: Identifier, declaration: Identifier | undefined, shorthand: boolean) => void,
-  names?: ReadonlyMap<string, string>
+  names?: Pick<ReadonlySet<string>, 'has'>
 ) {
   const references: Reference[] = [];
   function declare(scope: Scope, id: Identifier) {

@@ -13,7 +13,6 @@ import {
   buildGuestPolicyAndDiagnosticsScript,
   composeSandboxHtmlDocument,
   safeJsonForInlineScript,
-  validateInlineProjectSafety,
 } from './universal/sandboxBootstrap';
 import { buildAdvisoryRuntimePolicy, type AdvisoryRuntimePolicy } from './universal/resourceBudget';
 
@@ -31,8 +30,6 @@ export function prepareSessionSandboxDocument(source:SessionSourceOptions,token:
   if(!isSessionEntryPath(source.framework,project.entryFile)||project.files.some(f=>!isSessionSourcePath(source.framework,f.path)))throw Error('Invalid source files for the selected session runtime.');
   if(validateProjectFiles(source.framework,project.files,project.entryFile,true,source.analysis).some(d=>d.severity==='error'))throw Error('Fix session project diagnostics before preview.');
   const compiled=compileMultiFileRuntime({...source,files:project.files,entryFile:project.entryFile,opaqueModuleIds:true});
-  const factories=compiled.moduleFactories.join(',\n');
-  validateInlineProjectSafety(factories,compiled.cssTags);
   const json=safeJsonForInlineScript;
   const playCanvas = compiled.resolvedGraph.requiredBundleIds.includes('playcanvas');
   const html = composeSandboxHtmlDocument({

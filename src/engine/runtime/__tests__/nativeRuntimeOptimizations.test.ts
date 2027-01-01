@@ -323,6 +323,63 @@ test('Only eligible large inputs pull streaming into each typed loader',()=>{
     /__cachedEncodedEntries/);
 });
 
+test('Asset metadata follows typed loaders, declared paths and explicit discovery',()=>{
+  const layout={geometryBytes:4000,uint8Indices:0,images:[
+    {source:0,srgb:true,samplers:1,mipmaps:true,width:512,height:512},
+  ]};
+  let inspections=0;
+  const mesh={path:'scène.glb',mimeType:'model/gltf-binary',byteLength:1234567,digest:'model-digest',
+    get modelGpu(){inspections++;return layout;}};
+  const png={path:'tile.png',mimeType:'image/png',width:32,height:32,byteLength:128};
+  const manifest=[mesh,png];
+  const build=(methods?:readonly string[])=>buildGuestAssetRuntimeScript({tokenExpr:'"t"',manifest,methods});
+  const run=(source:string)=>new Function('window',source+';return window.StudyVerseAssets;')({
+    addEventListener(){},removeEventListener(){},
+  });
+  const textures=build(['loadTexture','getStats']);
+  assert.doesNotMatch(textures,/scène|model-digest|1234567|geometryBytes/);
+  assert.match(textures,/"width":32/);
+  const api=run(textures);
+  assert.equal(api.getStats().manifestCount,2);
+  api.dispose();
+  const listOnly=build(['list']);
+  assert.doesNotMatch(listOnly,/new Set|new Map|__assetManifest|__normAssetPath/);
+  const listing=run(listOnly);
+  listing.list().pop();
+  assert.deepEqual(listing.list(),[mesh.path,png.path]);
+  listing.dispose();
+  for (const methods of [['list','has'],['list','has','loadTexture','acquireLease']]) {
+    const source=build(methods);
+    assert.doesNotMatch(source,/model-digest|1234567|geometryBytes|model\/gltf-binary/);
+    if (!methods.includes('loadTexture')) assert.doesNotMatch(source,/image\/png|byteLength|new Map/);
+    const names=run(source);
+    assert.deepEqual(names.list(),[mesh.path,png.path]);
+    assert.equal(names.has(mesh.path.normalize('NFD')),true);
+    assert.equal(names.has('../tile.png'),false);
+    if (methods.includes('acquireLease')) assert.equal(names.acquireLease(mesh.path).release(),true);
+    names.dispose();
+  }
+  const media=build(['getMediaType']);
+  assert.doesNotMatch(media,/model-digest|1234567|geometryBytes/);
+  const formats=run(media);
+  assert.equal(formats.getMediaType(mesh.path),mesh.mimeType);
+  formats.dispose();
+  assert.match(build(['loadProgressive']),/1234567/);
+  assert.doesNotMatch(build(['createStreamedLod']),/model-digest|1234567|geometryBytes/);
+  assert.equal(inspections,0);
+  assert.match(build(['loadModel']),/geometryBytes/);
+  const world=resolveModuleGraph({entryFile:'main.js',files:[{path:'main.js',
+    content:"import {createWorldStreamer} from 'studyverse/sdk'; export const stream=()=>createWorldStreamer;"}]});
+  for (const methods of [['getMetadata'],['listManifest'],world.assetMethods,undefined]) {
+    const all=run(build(methods));
+    const meta=all.getMetadata(mesh.path);
+    assert.deepEqual(meta.modelGpu,layout);
+    assert.ok(Object.isFrozen(meta.modelGpu.images[0]));
+    assert.equal(all.listManifest()[0].digest,mesh.digest);
+    all.dispose();
+  }
+});
+
 test('Path ownership validates leases and blocks release without a byte broker or descriptors',()=>{
   const path='models/mesh.glb';
   const manifest=[{path,mimeType:'model/gltf-binary',byteLength:5_000_000}];
@@ -412,6 +469,8 @@ test('Only reachable asset helpers select streaming, LOD, progressive and GPU wo
   assert.equal(compile("import {createWorldStreamer} from 'studyverse/sdk';"),unused);
   const metadata:any={};
   const discovery=compile('StudyVerseAssets.list();StudyVerseAssets.getMetadata(path);');
+  const paths=compile('StudyVerseAssets.list();');
+  assert.doesNotMatch(paths,/application\/json|byteLength/);
   assert.doesNotMatch(unused,/__assetManifest|data\.json/);
   new Function('window',discovery+'\n__installInlineAssets([{path:"data.json",mediaType:"application/json",dataBase64:"e30="}]);')(metadata);
   assert.deepEqual(metadata.StudyVerseAssets.list(),['data.json']);
@@ -445,7 +504,7 @@ test('Only reachable asset helpers select streaming, LOD, progressive and GPU wo
     'if(typeof globalThis["StudyVerseAssets"]==="object") StudyVerseAssets.getStats()',
     'if(typeof window!=="undefined") StudyVerseAssets.getStats()', 'const a=StudyVerseAssets; const b=`${a.list()}`',
     'function info(){return a.getStats()} const a=StudyVerseAssets;'])
-    assert.equal(compile(use),use.includes('.list()') ? discovery : unused,use);
+    assert.equal(compile(use),use.includes('.list()') ? paths : unused,use);
   for (const use of ['const a=StudyVerseAssets;doSomething(a)', 'window.StudyVerseAssets[method]();',
     'typeof (StudyVerseAssets)[method]', 'const a=StudyVerseAssets; if (fn(a)) a.list()',
     'StudyVerseAssets ?? fallback', 'const a=StudyVerseAssets; fn.if(a)',

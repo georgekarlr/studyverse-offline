@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { compileMultiFileRuntime } from '../../multiFileBundler';
+import { buildMultiFileSandboxSrcDoc, compileMultiFileRuntime, validateProjectFiles } from '../../multiFileBundler';
+import { buildRunnableAppHtml } from '../../runnableAppBuilder';
 import { offlinePackages } from '../../../pwa/offlineGamePackages';
 import { resolveModuleGraph } from '../universal/moduleGraphResolver';
 import { buildGuestModuleLoaderScript } from '../universal/sandboxBootstrap';
@@ -36,6 +37,56 @@ test('P05: only PlayCanvas and the built-in study bridge are registered', () => 
   assert.deepEqual(offlinePackages.map(pkg => pkg.id), ['playcanvas','basis','ammo']);
   assert.equal(isSupportedBundleId('playcanvas'), true);
   assert.equal(resolvePackageSpecifier('playcanvas/unknown', {}).ok, false);
+});
+
+test('CommonJS fails validation before preview or export, including relative and indirect calls',()=>{
+  for (const use of ["require('./v.js')","require /* gap */ (name)",'const get=require',
+    'module.exports={}', 'exports.renderGame=()=>{}', 'const s=`${require(name)}`', 'requ\\u0069re(name)']) {
+    const content='// project\n'+use+';';
+    const files=[{path:'main.js',content},{path:'v.js',content:'export const value=1;'}];
+    const project={framework:'vanilla' as const,entryFile:'main.js',files,sourceCode:content};
+    const diagnostics=validateProjectFiles('vanilla',files,project.entryFile);
+    assert.ok(diagnostics.some(d=>d.severity==='error' && d.line===2 && /CommonJS/.test(d.message)),use);
+    assert.throws(()=>buildMultiFileSandboxSrcDoc({...project,token:'t',publicItemPayload:{}}),/CommonJS/);
+    assert.throws(()=>buildRunnableAppHtml({...project,name:'Test',supportedType:'multiple_choice'}),/CommonJS/);
+  }
+  const content=`
+    // require("ignored")
+    const labels={require:"module.exports",exports:/require/};
+    export function renderGame(ctx){const local=require=>require(ctx.module);return local(()=>labels.require);}
+  `;
+  assert.deepEqual(validateProjectFiles('vanilla',[{path:'main.js',content}],'main.js'),[]);
+});
+
+test('Preview and export run linked ES imports with the same private loader',async()=>{
+  const content=`import {value} from './v.js';
+    export function renderGame(ctx){ctx.container.innerHTML=value;}
+    export const again=()=>import('./v.js');`;
+  const files=[{path:'src/main.js',content},{path:'src/v.js',content:'export const value="Ready";'}];
+  const project={framework:'vanilla' as const,entryFile:files[0].path,files,sourceCode:content};
+  for (const html of [buildMultiFileSandboxSrcDoc({...project,publicItemPayload:{},token:'t'}),
+    buildRunnableAppHtml({...project,name:'Test',supportedType:'multiple_choice'})]) {
+    assert.doesNotMatch(html,/__resolveRuntime|__requireFrom|var require\s*=/);
+    const root={innerHTML:''};
+    const win={addEventListener(){},parent:{postMessage(){}}};
+    const doc={getElementById:(id:string)=>id==='game-root' ? root : null};
+    for (const [,script] of html.matchAll(/<script>([\s\S]*?)<\/script>/g))
+      new Function('window','document',script)(win,doc);
+    assert.equal(root.innerHTML,'Ready');
+  }
+  const compiled=compileMultiFileRuntime({...project,opaqueModuleIds:true});
+  const load=new Function(buildGuestModuleLoaderScript(compiled.moduleFactories)+';return load;')();
+  const entry=load(compiled.entryModuleId);
+  assert.equal((await entry.again()).value,'Ready');
+  assert.equal(await entry.again(),await entry.again());
+});
+
+test('Compilation checks inline closing tags even in a secondary module before assembly',()=>{
+  const files=[{path:'main.js',content:"import './v.js';"},{path:'v.js',content:'export const value="</ScRiPt >";'}];
+  const project={framework:'vanilla' as const,entryFile:'main.js',files,sourceCode:files[0].content};
+  assert.throws(()=>compileMultiFileRuntime(project),/Invalid inline/);
+  for (const build of [buildSessionSandboxDocument,buildAdventureSandboxDocument,buildIndependentSandboxDocument])
+    assert.throws(()=>build(project,'t'),/Invalid inline/);
 });
 
 function compileSdkImports(content: string, extra: {path:string;content:string}[] = []) {

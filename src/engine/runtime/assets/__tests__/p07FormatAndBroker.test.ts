@@ -1526,7 +1526,7 @@ test('Metadata and procedural LOD skip inline delivery, while dynamic readers ke
 
 test('Inline delivery delays decoding until a consumer reads that asset and keeps one private copy',async t=>{
   const manifest=['one','two','unused'].map(path=>({path,mimeType:'text/plain',byteLength:4}));
-  const methods=['readBytes','readRange','readArrayBuffer','readText','getObjectUrl'];
+  const methods=['readBytes','readRange','readArrayBuffer','readText','getObjectUrl','getMetadata'];
   const script=buildGuestAssetRuntimeScript({tokenExpr:'"test"',manifest,methods});
   const {install,api}=new Function('window',script+';return {install:__installInlineAssets,api:window.StudyVerseAssets};')({
     addEventListener(){},removeEventListener(){}

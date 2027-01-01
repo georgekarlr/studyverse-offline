@@ -1644,6 +1644,42 @@ test('Native ticks distinguish a display limit from dropped draws and variable s
   }
 });
 
+test('Auto counts consecutive native draws even when submissions finish less than 2 ms apart',t=>{
+  for (const hz of [60,90,120]) {
+    const {device,applyGraphics,runCleanups,sdk,create,stepRaf,mockWindow}=nativeAppTest();
+    t.after(runCleanups);
+    mockWindow.devicePixelRatio=1;
+    Object.assign(device.canvas,{width:800,height:600,clientWidth:800,clientHeight:600,style:{width:'100%',height:'100%'}});
+    const app=create({scene:'procedural'});
+    sdk.observeViewport(app,()=>{});
+    applyGraphics('auto',{fps:String(hz)},false,false,true);
+    app.start();
+    const loop=sdk.createLoop(()=>{});
+    loop.start(app);
+    loop.getStats();
+    const period=1000/hz;
+    // Include equal completion timestamps on the 90 Hz clock.
+    const [early,late]=hz===90 ? [0,period] : [1,Math.floor(period)];
+    let draws=0,work=0,time=1;
+    // Vary submission time after PlayCanvas measures the CPU render cost.
+    const submit=device.frameEnd.bind(device);
+    device.frameEnd=()=>{submit();stepRaf(work);};
+    app.on('postrender',()=>{draws++;});
+    for (let i=0;i<hz*12;i++) {
+      stepRaf(period-work);
+      work=i<hz*3 || i%2===0 ? early : late;
+      app.tick(time+=period);
+    }
+    const stats=loop.getStats({percentiles:true});
+    assert.equal(draws,hz*12);
+    assert.equal(stats.fps,hz);
+    assert.equal(stats.droppedFrames,0);
+    assert.ok(stats.frameIntervalP50Ms<2);
+    assert.ok(stats.worstFrameIntervalMs>period+4);
+    assert.equal(device.canvas.width,800);
+  }
+});
+
 test('Resolution and Game Mode recover after pressure clears below the requested FPS',t=>{
   for (const [cause,hz] of [
     ['memory',60],['slow',60],['gpu',60],['probe',60],['memory',108],['probe',108],

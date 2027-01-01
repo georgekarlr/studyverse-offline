@@ -28,8 +28,8 @@ const nonReadingMethods=new Set([
 
 const wasmMethods=new Set(['createPhysicsWorker','createPhysicsPool','runWasm','compileWasm','instantiateWasm']);
 
-// Keep the complete manifest for discovery. Only typed consumers have a
-// provable byte subset. Dynamic references and raw readers can use any file.
+// Typed consumers have a provable byte subset. Dynamic references and raw
+// readers can use any file.
 function byteSelector(methods:readonly string[]|undefined,basis:boolean,typedOnly=false) {
   let model=false,sound=false,texture=false,wasm=false;
   if (!methods) return ()=>true;
@@ -64,6 +64,86 @@ export interface GuestAssetRuntimeOptions {
   readonly manifest?: readonly AssetDescriptorEntry[];
 }
 
+// Select guest data independently of the host manifest and the byte broker.
+// Opaque access and world streaming request complete descriptors.
+function buildAssetIndex(options:GuestAssetRuntimeOptions, uses:(name:string)=>boolean) {
+  const {manifest=[],methods}=options;
+  const readable=byteSelector(methods,!!options.basis);
+  const transport=manifest.some(readable);
+  const full=uses('getMetadata') || uses('listManifest');
+  const media=uses('getMediaType');
+  const progressive=uses('loadProgressive');
+  const membership=uses('has') || uses('acquireLease') || uses('createStreamedLod');
+  const paths=uses('list') || membership;
+  const metadataNeeded=transport || progressive || full || media;
+  const basis=!!options.basis && manifest.some(isKtx2Asset);
+  const binarySource=byteSelector(methods,basis,true);
+  // Preserve declaration order for discovery. Mixed games use a single map
+  // with bare keys for files only visible to list, has, leases or LOD.
+  const loadModels=uses('loadModel');
+  const entries:(AssetDescriptorEntry | {path:string;mediaType:string} | string)[]=[];
+  const models:AssetDescriptorEntry[]=[];
+  if (metadataNeeded) for (const asset of manifest) {
+    const {path}=asset;
+    if (!full && !progressive && !readable(asset)) {
+      if (media) entries.push({path,mediaType:asset.mediaType || asset.mimeType});
+      else if (paths) entries.push(path);
+      continue;
+    }
+    const entry={
+      path,mimeType:asset.mimeType,byteLength:asset.byteLength,
+      ...(full && asset.digest ? {digest:asset.digest} : {}),
+      ...(asset.mediaType ? {mediaType:asset.mediaType} : {}),
+      ...(full || binarySource(asset) ? assetLayout(asset) : {}),
+    };
+    entries.push(entry);
+    if (loadModels && isGlbAsset(entry)) models.push(entry);
+  }
+  const dds = uses('loadTexture') && manifest.some(isDdsAsset);
+  const names=!metadataNeeded && paths ? safeJsonForInlineScript(manifest.map(entry=>entry.path)) : '';
+  const metadata=metadataNeeded ? String.raw`
+  const __assetManifest = new Map();
+  for (const __entry of ${safeJsonForInlineScript(entries)}) {
+    ${paths && !full && !media && !progressive ? "if (typeof __entry==='string') {__assetManifest.set(__entry,null);continue;}" : ''}
+    ${full || models.length ? `if (__entry.modelGpu) {
+      for (const image of __entry.modelGpu.images) Object.freeze(image);
+      Object.freeze(__entry.modelGpu.images);
+      Object.freeze(__entry.modelGpu);
+    }` : ''}
+    ${full || dds ? 'if (__entry.dds) Object.freeze(__entry.dds);' : ''}
+    ${full || basis ? 'if (__entry.ktx2) Object.freeze(__entry.ktx2);' : ''}
+    __assetManifest.set(__entry.path, __entry);
+  }
+` : membership ? `const __assetManifest=new Set(${names});` : '';
+  // A list-only consumer can construct its result on demand, without an index.
+  const discovery=!metadataNeeded && !paths
+    ? 'list:()=>[],listManifest:()=>[],has:()=>false,getMetadata:()=>null,'
+    : String.raw`
+    ${full || uses('list') ? `list: () => ${membership || metadataNeeded ? 'Array.from(__assetManifest.keys())' : names},` : ''}
+    ${full || uses('has') ? `has: path => {
+      try {
+        const clean = __normAssetPath(path);
+        return __assetManifest.has(clean);
+      } catch { return false; }
+    },` : ''}
+    ${full ? `
+    listManifest: () => Array.from(__assetManifest.values(),m => Object.assign({}, m)),
+    getMetadata: path => {
+      const clean = __normAssetPath(path);
+      const m = __assetManifest.get(clean);
+      return m ? Object.assign({}, m) : null;
+    },` : ''}
+    ${full || media ? `
+    getMediaType: path => {
+      const clean = __normAssetPath(path);
+      const m = __assetManifest.get(clean);
+      if (m) return m.mediaType || m.mimeType;
+      throw Error('Unknown local asset.');
+    },` : ''}
+`;
+  return {transport,binarySource,models,basis,dds,metadata,discovery,needsPath:metadataNeeded || membership};
+}
+
 /**
  * Generates sandboxed guest script providing `window.StudyVerseAssets` across all
  * four game categories without embedding large binary blobs into `srcdoc`.
@@ -72,41 +152,27 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   // Opaque references still have policy controls without an asset broker.
   const methods=options.methods ?? (options.manifest?.length ? undefined : ['createLod','getTextureLimit','setTextureQuality','setMemoryPressure']);
   const uses=(method:string)=>!methods || methods.includes(method);
-  const transport=needsAssetBytes(options);
+  const manifest=options.manifest ?? [];
+  const count=manifest.length;
+  const {transport,binarySource,models,basis,dds,metadata,discovery,needsPath}=buildAssetIndex(options,uses);
   const lod=uses('createLod');
   const withPhysics=uses('createPhysicsWorker') || uses('createPhysicsPool');
-  const withWasm=hasWasmAsset(options.manifest) && (withPhysics || uses('runWasm') ||
-    uses('compileWasm') || uses('instantiateWasm'));
+  const withWasm=(withPhysics || uses('runWasm') || uses('compileWasm') ||
+    uses('instantiateWasm')) && hasWasmAsset(manifest);
   const streamedLod=uses('createStreamedLod'), progressive=uses('loadProgressive');
   const jobs=streamedLod || progressive;
   const protectedPaths=ownershipMethods.some(uses);
-  const count=options.manifest?.length ?? 0;
-  // Avoid walking GPU layouts and serializing descriptors for games that
-  // need only policy controls, resident LOD or the number of declared files.
-  const metadataNeeded=transport || jobs || metadataMethods.some(uses);
-  const entries = (metadataNeeded ? options.manifest ?? [] : []).map((entry) => ({
-    path: entry.path,
-    mimeType: entry.mimeType,
-    byteLength: entry.byteLength,
-    ...(entry.digest ? { digest: entry.digest } : {}),
-    ...(entry.mediaType ? { mediaType: entry.mediaType } : {}),
-    ...assetLayout(entry),
-  }));
-  const models = entries.filter(isGlbAsset);
-  const variantModels = uses('loadModel') && models.some(entry => entry.modelGpu?.images.length !== 0);
-  const dds = uses('loadTexture') && entries.some(isDdsAsset);
-  const raster = uses('loadTexture') && entries.some(isRasterAsset);
-  const basis=!!options.basis && entries.some(isKtx2Asset);
+  const variantModels = models.some(entry => entry.modelGpu?.images.length !== 0);
+  const raster = uses('loadTexture') && manifest.some(isRasterAsset);
   const textures = dds || raster || basis;
   const bitmaps=raster || variantModels;
-  const native=(uses('loadModel') && models.length>0) || (uses('loadSound') && entries.some(isSoundAsset));
+  const native=models.length>0 || (uses('loadSound') && manifest.some(isSoundAsset));
   const registry=native || textures || lod;
   const urls=uses('getObjectUrl');
   const raw=urls || uses('readBytes') || uses('readArrayBuffer');
   const binary=native || textures || raw || withWasm;
   // Text and partial readers never assemble a complete binary source.
-  const binarySource=byteSelector(methods,basis,true);
-  const large=binary && entries.some(entry=>entry.byteLength>1024*1024 && (raw || binarySource(entry)));
+  const large=binary && manifest.some(entry=>entry.byteLength>1024*1024 && (raw || binarySource(entry)));
   const stream=transport && (dds || large || uses('streamBytes'));
   const paced=stream || (transport && uses('readRanges'));
   const ranges=paced || uses('readRange');
@@ -122,21 +188,6 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   const controls=transport || jobs || limits || uses('setMemoryPressure');
   const lanes=large || bitmaps || basis;
   const work=jobs || policy || paced || (withWasm && withPhysics);
-  const manifestJson = safeJsonForInlineScript(entries);
-  const metadata=String.raw`
-  const __assetManifest = new Map();
-  for (const __entry of ${manifestJson}) {
-    if (!__entry || typeof __entry.path!=='string') continue;
-    ${models.length ? `if (__entry.modelGpu) {
-      for (const image of __entry.modelGpu.images) Object.freeze(image);
-      Object.freeze(__entry.modelGpu.images);
-      Object.freeze(__entry.modelGpu);
-    }` : ''}
-    if (__entry.dds) Object.freeze(__entry.dds);
-    if (__entry.ktx2) Object.freeze(__entry.ktx2);
-    __assetManifest.set(__entry.path, __entry);
-  }
-`;
   const normalize=String.raw`
   function __normAssetPath(p) {
     if (typeof p !== 'string') throw Error('Asset path must be a string.');
@@ -171,33 +222,11 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       return __normAssetPath(parts.join('/'));
     },
 `;
-  const discovery=String.raw`
-    list: () => Array.from(__assetManifest.keys()),
-    listManifest: () => Array.from(__assetManifest.values()).map(m => Object.assign({}, m)),
-    has: path => {
-      try {
-        const clean = __normAssetPath(path);
-        return __assetManifest.has(clean);
-      } catch { return false; }
-    },
-    getMetadata: path => {
-      const clean = __normAssetPath(path);
-      const m = __assetManifest.get(clean);
-      return m ? Object.assign({}, m) : null;
-    },
-    getMediaType: path => {
-      const clean = __normAssetPath(path);
-      const m = __assetManifest.get(clean);
-      if (m) return m.mediaType || m.mimeType;
-      throw Error('Unknown local asset.');
-    },
-`;
   // Share scheduling, policy and lifecycle with the small, broker-free
   // runtime. A callback can use any of these without reading a single byte.
   const common=String.raw`
-  ${metadataNeeded ? metadata :
-    uses('acquireLease') ? `const __assetManifest=new Set(${safeJsonForInlineScript(options.manifest?.map(entry=>entry.path) ?? [])});` : ''}
-  ${metadataNeeded || protectedPaths || uses('release') || uses('resolvePath') ? normalize : ''}
+  ${metadata}
+  ${needsPath || protectedPaths || uses('release') || uses('resolvePath') ? normalize : ''}
   ${protectedPaths ? protectionRuntime(cache) : ''}
   let __assetDisposed=false;
   ${registry ? APP_ASSET_REGISTRY : ''}
@@ -273,7 +302,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   }
   if (!Object.hasOwn(window,'StudyVerseAssets')) {
     Object.defineProperty(window, 'StudyVerseAssets',{value:Object.freeze({
-      ${metadataNeeded ? discovery : 'list:()=>[],listManifest:()=>[],has:()=>false,getMetadata:()=>null,'}
+      ${discovery}
       ${callbacks.trim()}
       ${uses('release') || protectedPaths ? `release:path=>{
         const clean=__normAssetPath(path);
@@ -855,7 +884,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     },
     getStats: () => {
       return {
-        manifestCount: __assetManifest.size,
+        manifestCount: ${count},
         ${policy ? 'optimizedTextures:__optimizedTextures, avoidedTextureBytes:__avoidedTextureBytes,' : ''}
         ${limits ? 'textureLimit:__textureLimit(),' : ''}
         streamedBytes:__streamedBytes,rangeReads:__rangeReads,

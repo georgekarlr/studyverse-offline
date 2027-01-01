@@ -15,7 +15,6 @@ import {
   buildGuestPolicyAndDiagnosticsScript,
   composeSandboxHtmlDocument,
   safeJsonForInlineScript,
-  validateInlineProjectSafety,
 } from './universal/sandboxBootstrap';
 import { buildAdvisoryRuntimePolicy, type AdvisoryRuntimePolicy } from './universal/resourceBudget';
 import { buildGuestAssetRuntimeScript, hasWasmAsset } from './assets/guestAssetRuntime';
@@ -60,7 +59,6 @@ export function buildIndependentSandboxDocument(
     entryFile: project.entryFile,
     opaqueModuleIds: true,
   });
-  validateInlineProjectSafety(compiled.moduleFactories.join(',\n'), compiled.cssTags);
 
   const json = safeJsonForInlineScript;
   const playCanvas = compiled.resolvedGraph.requiredBundleIds.includes('playcanvas');
