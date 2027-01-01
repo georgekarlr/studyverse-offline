@@ -1,3 +1,4 @@
+import { RunnableLaunch } from './runnableLaunch';
 import type {OpenedRunnablePackage} from '../../marketplace/runnablePackage';
 import type {InlineSessionAssets} from './sessionAssetPreparation';
 import {prepareSessionSandboxDocument,type SessionSourceOptions} from './sessionSandboxDocument';
@@ -27,8 +28,8 @@ export function mountSessionSandbox(host:HTMLElement,options:SessionSandboxOptio
 
 /** Imported outer HTML is never executed. Reuse the host controller and
  * exact frame/source/token gates with only the bounded untrusted guest. */
-export function mountImportedSessionSandbox(host:HTMLElement,raw:string,options:Omit<PreparedSessionSandboxOptions,'srcdoc'|'token'>):MountedSessionSandbox{
-  const parsed=parseSessionRunnableApp(raw);
+export function mountImportedSessionSandbox(host:HTMLElement,raw:string,options:Omit<PreparedSessionSandboxOptions,'srcdoc'|'token'>, launch = new RunnableLaunch()):MountedSessionSandbox{
+  const parsed = launch.read(raw, parseSessionRunnableApp);
   const declared=parsed.manifest.supported_types;
   if(options.session.supportedTypes.length!==declared.length||declared.some(t=>!options.session.supportedTypes.includes(t)))throw Error('Imported session game supported types do not match the saved manifest.');
   const token=crypto.randomUUID();

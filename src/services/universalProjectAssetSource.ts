@@ -144,7 +144,9 @@ function draftRangeReader(byPath: ReadonlyMap<string,{descriptor:AssetDescriptor
     const whole=sha256.create(), hashes:Uint8Array[]=[];
     for(let i=0;i<bytes.length;i+=pageSize){
       if(i && i%(4*pageSize)===0) await new Promise<void>(resolve=>setTimeout(resolve,0));
-      const page=bytes.slice(i,i+pageSize);
+      // Both updates run synchronously. Snapshot shared memory before hashing.
+      const view = bytes.subarray(i, i + pageSize);
+      const page = bytes.buffer instanceof ArrayBuffer ? view : new Uint8Array(view);
       whole.update(page);
       hashes.push(sha256(page));
     }
@@ -166,14 +168,25 @@ function draftRangeReader(byPath: ReadonlyMap<string,{descriptor:AssetDescriptor
     }
     const hashes=await task;
     if(signal?.aborted)throw Error('Draft read aborted.');
-    const result=new Uint8Array(length);
-    for(let at=offset;at<offset+length;){
-      const n=Math.floor(at/pageSize), start=n*pageSize;
-      const page=entry.bytes.slice(start,start+pageSize);
-      if(sha256(page).some((b,i)=>b!==hashes[n][i]))throw Error('Draft changed during playback.');
-      const count=Math.min(offset+length-at,page.length-(at-start));
-      result.set(page.subarray(at-start,at-start+count),at-offset);
-      at+=count;
+    const bytes = entry.bytes;
+    if (bytes.length !== entry.descriptor.byteLength) throw Error('Draft changed during playback.');
+    function verifiedPage(start: number) {
+      // Always own the buffer, even when the source is a subview or Buffer.
+      const page = new Uint8Array(bytes.subarray(start, start + pageSize));
+      const expected = hashes[start / pageSize];
+      if (sha256(page).some((b, i) => b !== expected[i])) throw Error('Draft changed during playback.');
+      return page;
+    }
+    if (offset % pageSize === 0 && length === Math.min(pageSize, bytes.length - offset)) {
+      return verifiedPage(offset);
+    }
+    const result = new Uint8Array(length);
+    for (let at = offset; at < offset + length;) {
+      const start = at - at % pageSize;
+      const page = verifiedPage(start);
+      const count = Math.min(offset + length - at, page.length - (at - start));
+      result.set(page.subarray(at - start, at - start + count), at - offset);
+      at += count;
     }
     return result;
   };

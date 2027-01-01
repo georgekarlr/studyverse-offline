@@ -1,3 +1,4 @@
+import { RunnableLaunch } from './runnableLaunch';
 import {isReservedMarketplaceModuleId} from '../../marketplace/moduleIdentity';
 import type {FullLibraryBackup,StoredGameModuleRecord,GameFrameworkId,GameModuleFile} from '../../types/study';
 import {normalizeFilePath,validateProjectFiles} from '../multiFileBundler';
@@ -20,12 +21,13 @@ export function assertSessionSourceFiles(framework:GameFrameworkId,files:GameMod
   if(diagnostic)throw Error('Fix session project diagnostics before saving or restoring: '+diagnostic.message);
 }
 /** Compiled records use the immutable artifact manifest as their metadata authority. */
-export function assertSessionRunnableRecord(module:StoredGameModuleRecord):ParsedSessionRunnable{
+export function assertSessionRunnableRecord(module:StoredGameModuleRecord, launch = new RunnableLaunch()):ParsedSessionRunnable{
   if(module.game_type!=='study_session'||module.id==='standard'||module.is_builtin||!module.is_compiled_app||
     typeof module.compiled_html!=='string'||module.portable_package!==undefined||module.source_code!==''||
     module.files!==undefined||module.entry_file!==undefined)throw Error('Invalid compiled session record; editable source and portable packages are not allowed.');
   parseSessionRequirements(module.session_requirements);
-  const parsed=parseSessionRunnableApp(module.compiled_html),manifest=parsed.manifest;
+  const parsed = launch.read(module.compiled_html, parseSessionRunnableApp);
+  const manifest = parsed.manifest;
   const types=validateSessionSupportedTypes(module.supported_types);
   if(module.name!==manifest.name||module.bundle_name!==manifest.bundle_name||module.description!==manifest.description||
     module.framework!==manifest.framework||JSON.stringify(types)!==JSON.stringify(manifest.supported_types)||

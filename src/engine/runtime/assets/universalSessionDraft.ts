@@ -4,7 +4,7 @@ import {
   canonicalizeAssetPath,
   UNIVERSAL_ASSET_MAX_FILE_BYTES,
   validateAssetReferenceGraph,
-  validateUniversalAssetBatchAsync,
+  validateDraftModel,
   validateUniversalAssetBytes,
   validateUniversalAssetAsync,
   type UniversalAssetCategory,
@@ -58,6 +58,7 @@ export async function prepareUniversalProjectAssets(
   sourcePaths: readonly string[],
   options: {
     strictSessionGlb?: boolean;
+    existing?: readonly UniversalDraftAsset[];
     maxFiles?: number;
     maxFileBytes?: number;
     maxTotalBytes?: number;
@@ -74,48 +75,43 @@ export async function prepareUniversalProjectAssets(
   }
   const sourceLower = new Set(sourcePaths.map((p) => canonicalizeAssetPath(p).toLowerCase()));
   const seenLower = new Set<string>();
-  const validatedList: ValidatedUniversalAsset[] = [];
+  const previous = new Map(options.existing?.map(asset => [asset.descriptor.path, asset]));
   let totalBytes = 0;
-
-  for (const input of inputs) {
-    const path = canonicalizeAssetPath(input.path);
+  const pending = inputs.map(({ path: rawPath, bytes }) => {
+    const path = canonicalizeAssetPath(rawPath);
     const lower = path.toLowerCase();
-    if (sourceLower.has(lower)) {
-      throw new Error(`Asset "${path}" conflicts with a source file path.`);
-    }
-    if (seenLower.has(lower)) {
-      throw new Error(`Duplicate project asset path "${path}".`);
-    }
+    if (sourceLower.has(lower)) throw new Error(`Asset "${path}" conflicts with a source file path.`);
+    if (seenLower.has(lower)) throw new Error(`Duplicate project asset path "${path}".`);
     seenLower.add(lower);
-    const validated = validateUniversalAssetBytes(path, input.bytes, {
-      maxFileBytes,
-    });
-    totalBytes += validated.byteLength;
+    if (!(bytes instanceof Uint8Array) || !bytes.length) throw new Error(`Asset "${path}" is empty or unreadable.`);
+    totalBytes += bytes.byteLength;
     if (totalBytes > maxTotalBytes) {
-      throw new Error(`Project editor asset working set exceeds ${(maxTotalBytes / (1024 * 1024)).toFixed(0)} MiB budget.`);
+      throw new Error(`Project editor asset working set exceeds ${maxTotalBytes / (1024 * 1024)} MiB budget.`);
     }
-    validatedList.push(validated);
-  }
+    return { path, bytes };
+  });
 
+  // Serialize large decoders. Use the resulting references, sanitized bytes
+  // and layouts directly for both the graph check and the draft descriptors.
+  const validatedList: ValidatedUniversalAsset[] = [];
+  const hashes: string[] = [];
+  const validation = { maxFileBytes, strictSessionGlb: options.strictSessionGlb };
+  for (const { path, bytes } of pending) {
+    const prior = previous.get(path);
+    const unchanged = prior?.bytes === bytes ? prior.descriptor : undefined;
+    if (/\.glb$/i.test(path)) {
+      const { asset, sha256 } = await validateDraftModel(path, bytes, validation, unchanged?.sha256);
+      validatedList.push(asset);
+      hashes.push(sha256);
+    } else {
+      const asset = unchanged
+        ? validateUniversalAssetBytes(path, bytes, validation)
+        : await validateUniversalAssetAsync(path, bytes, validation);
+      validatedList.push(asset);
+      hashes.push(unchanged && asset.bytes === bytes ? unchanged.sha256 : await sha256Hex(asset.bytes));
+    }
+  }
   validateAssetReferenceGraph(validatedList);
-
-  const hashes = new Array<string>(validatedList.length);
-  for (let i = 0; i < validatedList.length; i += 1) {
-    hashes[i] = await sha256Hex(validatedList[i].bytes);
-  }
-
-  const checked = await validateUniversalAssetBatchAsync(
-    validatedList.map((asset, i) => ({
-      path: asset.path,
-      bytes: asset.bytes,
-      sha256: hashes[i],
-    })),
-    {
-      strictSessionGlb: options.strictSessionGlb,
-      maxFileBytes,
-      concurrency: 2,
-    },
-  );
 
   const out: UniversalDraftAsset[] = validatedList.map((asset, i) =>
     Object.freeze({
@@ -125,7 +121,7 @@ export async function prepareUniversalProjectAssets(
         category: asset.category,
         byteLength: asset.byteLength,
         sha256: hashes[i],
-        ...assetLayout(checked[i]),
+        ...assetLayout(asset),
         ...(asset.sanitized ? { sanitized: true } : {}),
         referencedPaths: asset.referencedPaths,
       }),

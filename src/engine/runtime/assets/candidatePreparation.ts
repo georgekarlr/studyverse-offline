@@ -1,5 +1,4 @@
 import { prepareModelImport } from './dracoImport';
-import { assetLayout } from './assetLayout';
 import { convertTextureToPng, textureSourcePattern } from './textureImport';
 import {
   canonicalizeAssetPath,
@@ -7,10 +6,6 @@ import {
   getUniversalAssetFormatCapability,
   UNIVERSAL_ASSET_ACCEPT_ATTRIBUTE,
   UNIVERSAL_ASSET_MAX_FILE_BYTES,
-  validateAssetReferenceGraph,
-  validateUniversalAssetBatchAsync,
-  validateUniversalAssetBytes,
-  type ValidatedUniversalAsset,
 } from './assetFormatRegistry';
 import {
   convertAuthoringModelToGlb,
@@ -28,6 +23,7 @@ import {
 } from './modelConversionAdapters';
 import {
   UNIVERSAL_PROJECT_DRAFT_BUDGET,
+  prepareUniversalProjectAssets,
   type UniversalDraftAsset,
   type UniversalProjectAssetInput,
 } from './universalSessionDraft';
@@ -101,15 +97,6 @@ export interface AnalyzedImportBatch {
   readonly directAssets: readonly UniversalDraftAsset[];
   readonly modelReviews: readonly PendingModelConversionCandidate[];
   readonly companionFiles: readonly ModelCompanionFile[];
-}
-
-async function computeSha256HexZeroCopy(bytes: Uint8Array): Promise<string> {
-  const source: BufferSource =
-    bytes.buffer instanceof ArrayBuffer
-      ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-      : Uint8Array.from(bytes);
-  const digest = await crypto.subtle.digest('SHA-256', source);
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 export function preflightAssetFileList(
@@ -304,57 +291,9 @@ export async function inspectBatchForUniversalAndModels(params: {
     }
   }
 
-  let nextDirectAssets = existing;
-  if (partitioned.directUniversalInputs.length > 0) {
-    const inputs = [...incomingUniversalMap.values()];
-    const existingByPath = new Map(existing.map((a) => [a.descriptor.path, a]));
-    const incomingPaths = new Set(partitioned.directUniversalInputs.map((i) => i.path));
-
-    const validatedSyncList: ValidatedUniversalAsset[] = [];
-    const itemsToValidateAsync: Array<{ path: string; bytes: Uint8Array; sha256: string }> = [];
-    const shaByPath = new Map<string, string>();
-
-    for (const input of inputs) {
-      const prior = existingByPath.get(input.path);
-      if (prior && !incomingPaths.has(input.path) && prior.bytes === input.bytes) {
-        const validated = validateUniversalAssetBytes(input.path, input.bytes);
-        validatedSyncList.push(validated);
-        shaByPath.set(input.path, prior.descriptor.sha256);
-        // Existing drafts may predate the current embedded-image policy.
-        if (validated.mimeType === 'model/gltf-binary') itemsToValidateAsync.push({path:validated.path, bytes:validated.bytes, sha256:prior.descriptor.sha256});
-        continue;
-      }
-      const validated = validateUniversalAssetBytes(input.path, input.bytes);
-      const sha256 = await computeSha256HexZeroCopy(validated.bytes);
-      validatedSyncList.push(validated);
-      shaByPath.set(input.path, sha256);
-      itemsToValidateAsync.push({ path: validated.path, bytes: validated.bytes, sha256 });
-    }
-
-    validateAssetReferenceGraph(validatedSyncList);
-    const checked = await validateUniversalAssetBatchAsync(itemsToValidateAsync, {strictSessionGlb, concurrency: 2});
-    const layouts = new Map(checked.map(asset => [asset.path, asset]));
-
-    nextDirectAssets = Object.freeze(
-      validatedSyncList
-        .map((asset) =>
-          Object.freeze({
-            descriptor: Object.freeze({
-              path: asset.path,
-              mimeType: asset.mimeType,
-              category: asset.category,
-              byteLength: asset.byteLength,
-              sha256: shaByPath.get(asset.path)!,
-              ...assetLayout(layouts.get(asset.path) ?? asset),
-              ...(asset.sanitized ? { sanitized: true } : {}),
-              referencedPaths: asset.referencedPaths,
-            }),
-            bytes: asset.bytes,
-          })
-        )
-        .sort((a, b) => a.descriptor.path.localeCompare(b.descriptor.path))
-    );
-  }
+  const nextDirectAssets = partitioned.directUniversalInputs.length
+    ? await prepareUniversalProjectAssets([...incomingUniversalMap.values()], sourcePaths, { existing, strictSessionGlb })
+    : existing;
 
   const pendingReviews: PendingModelConversionCandidate[] = [];
   for (let i = 0; i < partitioned.authoringModelItems.length; i += 1) {
@@ -492,64 +431,10 @@ export async function convertAndMergeAuthoringModels(params: {
 
   onStageChange?.('checking_resources');
 
-  const existingByPath = new Map(existing.map((a) => [a.descriptor.path, a]));
-  const convertedSet = new Set(convertedPaths);
-  const validatedList: ValidatedUniversalAsset[] = [];
-  const asyncQueue: Array<{ path: string; bytes: Uint8Array; sha256: string }> = [];
-  const shaByPath = new Map<string, string>();
-  let totalBytes = 0;
-
-  if (byPath.size > UNIVERSAL_PROJECT_DRAFT_BUDGET.maxFiles) {
-    throw new Error(
-      `Project cannot hold more than ${UNIVERSAL_PROJECT_DRAFT_BUDGET.maxFiles} binary assets.`
-    );
-  }
-
-  for (const input of byPath.values()) {
-    const validated = validateUniversalAssetBytes(input.path, input.bytes, {
-      maxFileBytes: UNIVERSAL_PROJECT_DRAFT_BUDGET.maxFileBytes,
-    });
-    totalBytes += validated.byteLength;
-    if (totalBytes > UNIVERSAL_PROJECT_DRAFT_BUDGET.maxTotalBytes) {
-      throw new Error('Project editor asset working set exceeds budget.');
-    }
-    const prior = existingByPath.get(validated.path);
-    const sha256 =
-      prior && !convertedSet.has(validated.path) && prior.bytes === validated.bytes
-        ? prior.descriptor.sha256
-        : await computeSha256HexZeroCopy(validated.bytes);
-    validatedList.push(validated);
-    shaByPath.set(validated.path, sha256);
-    if (convertedSet.has(validated.path) || validated.mimeType === 'model/gltf-binary') {
-      asyncQueue.push({ path: validated.path, bytes: validated.bytes, sha256 });
-    }
-  }
-
-  validateAssetReferenceGraph(validatedList);
-  const checked = await validateUniversalAssetBatchAsync(asyncQueue, {strictSessionGlb, concurrency: 2});
-  const layouts = new Map(checked.map(asset => [asset.path, asset]));
-
-  const out: UniversalDraftAsset[] = validatedList
-    .map((asset) =>
-      Object.freeze({
-        descriptor: Object.freeze({
-          path: asset.path,
-          mimeType: asset.mimeType,
-          category: asset.category,
-          byteLength: asset.byteLength,
-          sha256: shaByPath.get(asset.path)!,
-          ...assetLayout(layouts.get(asset.path) ?? asset),
-          ...(asset.sanitized ? { sanitized: true } : {}),
-          referencedPaths: asset.referencedPaths,
-        }),
-        bytes: asset.bytes,
-      })
-    )
-    .sort((a, b) => a.descriptor.path.localeCompare(b.descriptor.path));
-
+  const assets = await prepareUniversalProjectAssets([...byPath.values()], sourcePaths, { existing, strictSessionGlb });
   onStageChange?.('ready');
   return {
-    assets: Object.freeze(out),
+    assets,
     convertedPaths,
   };
 }

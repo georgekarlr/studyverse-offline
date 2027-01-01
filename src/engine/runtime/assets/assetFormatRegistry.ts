@@ -1,6 +1,6 @@
 import { assetLayout, type AssetLayout } from './assetLayout';
 import { jpegDimensions } from './jpegDimensions.js';
-import { decodeSessionGlb, decodeSessionGlbAsync } from '../sessionGlbDecode.js';
+import { decodeSessionGlb, decodeSessionGlbAsync, prepareDraftGlb } from '../sessionGlbDecode.js';
 import { inspectStaticPng, decodeStaticPng } from '../staticPngDecode.js';
 
 export type UniversalAssetCategory =
@@ -916,6 +916,20 @@ function inspectAsset(
     referencedPaths: Object.freeze(referencedPaths),
     ...(sanitized ? { sanitized: true } : {}),
   });
+}
+
+// Draft GLBs are self-contained. The complete validation checks every URI
+// and supplies the GPU layout, so no preliminary JSON discovery is needed.
+export async function validateDraftModel(
+  rawPath: string,
+  bytes: Uint8Array,
+  options: AssetValidationOptions,
+  expectedDigest?: string
+) {
+  const { path, spec } = checkAssetInput(rawPath, bytes, options);
+  if (spec.extension !== 'glb') throw Error('Expected a GLB model.');
+  const { summary, sha256 } = await prepareDraftGlb(bytes, expectedDigest);
+  return { asset: inspectAsset(path, spec, bytes, options, summary), sha256, summary };
 }
 
 export async function validateUniversalAssetAsync(

@@ -122,6 +122,7 @@ import { getUniversalAssetFormatSpec, validateAssetReferenceGraph, validateUnive
 import {
   collectReferencedAssetDigests,
   commitUniversalAssetManifest,
+  createAssetManifestReader,
   getStorageQuotaReport,
   migrateLegacyVanillaRevisions,
   readUniversalAssetManifest,
@@ -669,35 +670,35 @@ export class StudyRepository {
     return manifest;
   }
 
-  async readUniversalProjectAssetBytes(
+  private readonly readAssetIndex = createAssetManifestReader();
+  private alternateContentStore?: ContentObjectBackend;
+
+  private currentAssetIndex(moduleId: string) {
+    const db = this.sqlite.raw;
+    if (isProtectedMarketplaceModuleId(db, moduleId)) return null;
+    const index = this.readAssetIndex(db, moduleId);
+    const legacy = getAssetReference(db, moduleId);
+    return index && (!legacy || legacy === index.revision) ? index : null;
+  }
+
+  private async assetReadBackend(kind: ContentObjectBackend['backendKind']): Promise<ContentObjectBackend> {
+    const store = await this.getContentObjectBackend();
+    if (this.contentBackendOverride || store.backendKind === kind) return store;
+    // OPFS availability may have changed since save. Reuse the recorded
+    // backend so successive requests share its verification metadata.
+    if (this.alternateContentStore?.backendKind === kind) return this.alternateContentStore;
+    if (kind === 'indexeddb') this.alternateContentStore = new IndexedDbChunkContentBackend();
+    else if (kind === 'opfs') this.alternateContentStore = new OpfsContentObjectBackend();
+    else throw new Error('Persistent asset backend is unavailable.');
+    return this.alternateContentStore;
+  }
+
+  readUniversalProjectAssetBytes(
     moduleId: string,
     assetPath: string,
     expected?: { revision: string; digest: string }
   ): Promise<Uint8Array | null> {
-    const manifest = this.getUniversalAssetManifest(moduleId);
-    if (!manifest) return null;
-    const normalizedPath = assetPath.trim().replace(/^\/+/, '');
-    const entry = manifest.entries.find((item) => item.path === normalizedPath);
-    if (!entry) return null;
-    if (expected && (manifest.revision !== expected.revision || entry.digest !== expected.digest)) {
-      throw new LocalLibraryConflictError();
-    }
-    let contentStore = await this.getContentObjectBackend();
-    // A browser may gain or lose OPFS access after the manifest was committed.
-    // Read from the recorded backend, never silently substitute a different store.
-    if (!this.contentBackendOverride && contentStore.backendKind !== manifest.storageBackend) {
-      if (manifest.storageBackend === 'indexeddb') contentStore = new IndexedDbChunkContentBackend();
-      else if (manifest.storageBackend === 'opfs') contentStore = new OpfsContentObjectBackend();
-      else throw new Error('Persistent asset backend is unavailable.');
-    }
-    const bytes = await contentStore.getBytes(entry.digest);
-    if (bytes && bytes.byteLength !== entry.byteLength) throw new Error('Stored asset byte length mismatch.');
-    const current=this.getUniversalAssetManifest(moduleId);
-    if(!current||current.revision!==manifest.revision||current.storageBackend!==manifest.storageBackend
-      ||!current.entries.some(e=>e.path===entry.path&&e.digest===entry.digest&&e.byteLength===entry.byteLength)) {
-      throw new LocalLibraryConflictError();
-    }
-    return bytes;
+    return this.readProjectAsset(moduleId, assetPath, expected);
   }
 
   async readUniversalProjectAssetRange(
@@ -706,40 +707,39 @@ export class StudyRepository {
     range: { offset: number; length: number },
     expected?: { revision: string; digest: string }
   ): Promise<Uint8Array | null> {
-    const manifest = this.getUniversalAssetManifest(moduleId);
+    if (!range) throw new Error('Invalid asset range request.');
+    return this.readProjectAsset(moduleId, assetPath, expected, range);
+  }
+
+  private async readProjectAsset(
+    moduleId: string,
+    assetPath: string,
+    expected?: { revision: string; digest: string },
+    range?: { offset: number; length: number }
+  ): Promise<Uint8Array | null> {
+    const manifest = this.currentAssetIndex(moduleId);
     if (!manifest) return null;
-    const normalizedPath = assetPath.trim().replace(/^\/+/, '');
-    const entry = manifest.entries.find((item) => item.path === normalizedPath);
+    const entry = manifest.byPath.get(assetPath.trim().replace(/^\/+/, ''));
     if (!entry) return null;
     if (expected && (manifest.revision !== expected.revision || entry.digest !== expected.digest)) {
       throw new LocalLibraryConflictError();
     }
-    if (!Number.isSafeInteger(range.offset) || range.offset < 0 || !Number.isSafeInteger(range.length) || range.length <= 0) {
+    const { offset, length } = range ?? { offset: 0, length: entry.byteLength };
+    if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(length) || length <= 0) {
       throw new Error('Invalid asset range request.');
     }
-    if (range.offset > entry.byteLength - range.length) {
-      throw new Error('Requested asset range exceeds asset bounds.');
+    if (offset > entry.byteLength - length) throw new Error('Requested asset range exceeds asset bounds.');
+
+    const store = await this.assetReadBackend(manifest.storageBackend);
+    let bytes: Uint8Array | null;
+    if (range) {
+      if (!store.getByteRange) throw new Error('Verified asset range unsupported; use full asset delivery.');
+      bytes = await store.getByteRange(entry.digest, offset, length);
+    } else {
+      bytes = await store.getBytes(entry.digest);
     }
-    let contentStore = await this.getContentObjectBackend();
-    if (!this.contentBackendOverride && contentStore.backendKind !== manifest.storageBackend) {
-      if (manifest.storageBackend === 'indexeddb') contentStore = new IndexedDbChunkContentBackend();
-      else if (manifest.storageBackend === 'opfs') contentStore = new OpfsContentObjectBackend();
-      else throw new Error('Persistent asset backend is unavailable.');
-    }
-    if (typeof contentStore.getByteRange !== 'function' ||
-        typeof contentStore.supportsVerifiedRanges !== 'function' ||
-        !(await contentStore.supportsVerifiedRanges(entry.digest))) {
-      throw new Error('Verified asset range unsupported; use full asset delivery.');
-    }
-    const bytes = await contentStore.getByteRange(entry.digest, range.offset, range.length);
-    if (bytes && bytes.byteLength !== range.length) {
-      throw new Error('Stored asset range byte length mismatch.');
-    }
-    const current=this.getUniversalAssetManifest(moduleId);
-    if(!current||current.revision!==manifest.revision||current.storageBackend!==manifest.storageBackend
-      ||!current.entries.some(e=>e.path===entry.path&&e.digest===entry.digest&&e.byteLength===entry.byteLength)) {
-      throw new LocalLibraryConflictError();
-    }
+    if (bytes && bytes.byteLength !== length) throw new Error('Stored asset byte length mismatch.');
+    if (this.currentAssetIndex(moduleId)?.raw !== manifest.raw) throw new LocalLibraryConflictError();
     return bytes;
   }
 

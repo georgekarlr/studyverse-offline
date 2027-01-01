@@ -1,3 +1,4 @@
+import { RunnableLaunch } from './runnableLaunch';
 import type {OpenedRunnablePackage} from '../../marketplace/runnablePackage';
 import { parseIndependentRunnableApp } from './independentRunnableImport';
 import { instantiateIndependentGuest } from './independentRunnableContract';
@@ -45,9 +46,9 @@ export function mountIndependentSandbox(
 export function mountImportedIndependentSandbox(
   host: HTMLElement,
   raw: string,
-  options: Omit<PreparedIndependentSandboxOptions, 'srcdoc' | 'token'>
+  options: Omit<PreparedIndependentSandboxOptions, 'srcdoc' | 'token'>, launch = new RunnableLaunch()
 ): MountedIndependentSandbox {
-  const parsed = parseIndependentRunnableApp(raw);
+  const parsed = launch.read(raw, parseIndependentRunnableApp);
   const m = parsed.manifest;
   validateIndependentSupportedTypes(m.supported_types);
   if (options.independent.stateVersion !== m.state_version) {

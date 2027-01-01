@@ -75,7 +75,23 @@ export function stageSessionGlb(bytes, options) {
   return { summary, verifyImages: () => validateOwnedGlb(raw, 'legacy', options, summary) };
 }
 
-async function validateOwnedGlb(raw, profile, options, inspected) {
+// Hash the same private bytes that go through the worker. Draft preparation
+// can use this digest directly instead of hashing the caller's buffer first.
+async function digestSnapshot(raw, expected) {
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', raw);
+  const actual = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+  if (expected !== undefined && actual !== expected) fail('Asset digest does not match candidate bytes.');
+  return actual;
+}
+
+export async function prepareDraftGlb(bytes, expected) {
+  const raw = snapshotGlb(bytes, 'universal');
+  const sha256 = await digestSnapshot(raw, expected);
+  const summary = await validateOwnedGlb(raw, 'universal', {}, undefined, sha256);
+  return { summary, sha256 };
+}
+
+async function validateOwnedGlb(raw, profile, options, inspected, snapshotDigest) {
   const decodeImageFn = options.decodeImage;
   const customDecoder = typeof decodeImageFn === 'function';
   const hasDecoder = customDecoder ||
@@ -84,10 +100,8 @@ async function validateOwnedGlb(raw, profile, options, inspected) {
     ? options.sha256.toLowerCase()
     : null;
   let cacheKey = null;
-  if (suppliedDigest && !customDecoder && globalThis.crypto?.subtle) {
-    const digest = await globalThis.crypto.subtle.digest('SHA-256', raw);
-    const actualDigest = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
-    if (actualDigest !== suppliedDigest) fail('Asset digest does not match candidate bytes.');
+  if (snapshotDigest || (suppliedDigest && !customDecoder && globalThis.crypto?.subtle)) {
+    const actualDigest = snapshotDigest ?? await digestSnapshot(raw, suppliedDigest);
     cacheKey = `${GLB_VALIDATOR_VERSION}:${profile}:raster-required:${hasDecoder ? 'bitmap' : 'none'}:${actualDigest}`;
     if (validationCache.has(cacheKey)) return validationCache.get(cacheKey);
   }

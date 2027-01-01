@@ -1,3 +1,4 @@
+import { RunnableLaunch } from '../../engine/runtime/runnableLaunch';
 import { usePlayerDiagnostics } from '../games/usePlayerDiagnostics';
 import {useGamePerformance} from '../games/GamePerformance';
 import { ResumeHeading } from '../ui/WorkspaceUi';
@@ -232,10 +233,11 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
         });
         if (!handle.isCurrent()) return;
 
+        const runnable = new RunnableLaunch();
         const eligibility = independentGameLaunchEligibility(
           latest,
           currentSummary,
-          props.repo.listLegacyAssetBearingModuleIds(),Boolean(managed?.preparedPackage)
+          props.repo.listLegacyAssetBearingModuleIds(),Boolean(managed?.preparedPackage), runnable
         );
         if (!eligibility.ok && launch.config.allowSave) {
           throw new Error(eligibility.reason ?? 'Independent game cannot be launched right now.');
@@ -399,7 +401,7 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
         const { source: preparedSource, ...trustedOptions } = mountOptions;
         managed?.assertCurrent();
         const instance = managed?.preparedPackage?mountPackagedIndependentSandbox(host.current,managed.preparedPackage,trustedOptions):latest.is_compiled_app
-          ? mountImportedIndependentSandbox(host.current, latest.compiled_html!, trustedOptions)
+          ? mountImportedIndependentSandbox(host.current, latest.compiled_html!, trustedOptions, runnable)
           : mountIndependentSandbox(host.current, { ...trustedOptions, source: preparedSource });
         handle.onCleanup(async () => {
           if (mounted.current === instance) mounted.current = null;

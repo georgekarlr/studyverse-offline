@@ -28,8 +28,8 @@ export interface ContentObjectBackend {
     maxBytes?: number
   ): Promise<PutContentResult>;
   getBytes(digest: string): Promise<Uint8Array | null>;
+  /** Verify the requested bytes in the same read. Reject unverifiable ranges. */
   getByteRange?(digest: string, offset: number, length: number): Promise<Uint8Array | null>;
-  supportsVerifiedRanges?(digest: string): Promise<boolean>;
   getStream(digest: string): Promise<ReadableStream<Uint8Array> | null>;
   delete(digest: string): Promise<boolean>;
   listDigests(): Promise<string[]>;
@@ -211,10 +211,6 @@ export class MemoryContentObjectBackend implements ContentObjectBackend {
       throw new Error(`Stored asset ${digest} failed integrity verification (${actual}).`);
     }
     return Uint8Array.from(bytes);
-  }
-
-  async supportsVerifiedRanges(digest: string): Promise<boolean> {
-    return this.has(digest);
   }
 
   async getByteRange(digest: string, offset: number, length: number): Promise<Uint8Array | null> {
@@ -513,17 +509,6 @@ export class IndexedDbChunkContentBackend implements ContentObjectBackend {
     }finally{db.close();}
   }
 
-  async supportsVerifiedRanges(digest: string): Promise<boolean> {
-    assertValidContentDigest(digest);
-    const db = await this.open();
-    try {
-      const rec = await this.readManifest(db, digest);
-      return Boolean(rec && rec.chunkHashes && rec.chunkHashes.length === rec.chunkCount);
-    } finally {
-      db.close();
-    }
-  }
-
   async getByteRange(digest: string, offset: number, length: number): Promise<Uint8Array | null> {
     assertValidContentDigest(digest);
     const normalized = normalizeVerifiedRangeRequest(offset, length);
@@ -543,7 +528,7 @@ export class IndexedDbChunkContentBackend implements ContentObjectBackend {
       let written = 0;
       for (let i = startChunk; i <= endChunk; i++) {
         const chunk = await this.readChunk(db, rec, i);
-        if (rec.chunkHashes && computeChunkSha256Hex(chunk) !== rec.chunkHashes[i]) {
+        if (computeChunkSha256Hex(chunk) !== rec.chunkHashes[i]) {
           throw new Error('Chunked asset failed integrity verification.');
         }
         const chunkStartOffset = i * rec.chunkSize;
@@ -715,37 +700,45 @@ function opfsHexFromDigest(digest: string): string {
   return digest.slice(CONTENT_DIGEST_PREFIX.length);
 }
 
+// Packed SHA-256 values plus an allowance per digest for the key and map entry.
+// Small models share this budget without evicting one another after eight files.
+const RANGE_INDEX_BUDGET = 1024 * 1024;
+const RANGE_ENTRY_OVERHEAD = 512;
+interface RangeIndex {
+  byteLength: number;
+  cost: number;
+  hashes: Promise<Uint8Array>;
+}
+
 export class OpfsContentObjectBackend implements ContentObjectBackend {
   readonly backendKind = 'opfs' as const;
-  // Digest-keyed metadata only: no retained File handles or full asset buffers.
-  private readonly rangeTables = new Map<string, Promise<{ byteLength: number; hashes: string[] }>>();
-  private async verifiedRangeTable(digest: string, file: File): Promise<{ byteLength: number; hashes: string[] }> {
-    const cached = this.rangeTables.get(digest);
-    if (cached) {
+  private readonly rangeTables = new Map<string, RangeIndex>();
+  private rangeIndexBytes = 0;
+
+  private forgetRangeIndex(digest: string, index = this.rangeTables.get(digest)): void {
+    if (index && this.rangeTables.get(digest) === index) {
       this.rangeTables.delete(digest);
-      this.rangeTables.set(digest, cached);
-      return cached;
+      this.rangeIndexBytes -= index.cost;
     }
-    const task = (async () => {
-      const full = sha256.create(), hashes: string[] = [];
-      for (let offset = 0; offset < file.size; offset += DEFAULT_CHUNK_BYTES) {
-        const end = Math.min(file.size, offset + DEFAULT_CHUNK_BYTES);
-        const chunk = new Uint8Array(await file.slice(offset, end).arrayBuffer());
-        if (chunk.byteLength !== end - offset) throw new Error('Stored asset failed integrity verification.');
-        full.update(chunk); hashes.push(computeChunkSha256Hex(chunk));
-      }
-      const actual = CONTENT_DIGEST_PREFIX + Array.from(full.digest(), b => b.toString(16).padStart(2, '0')).join('');
-      if (actual !== digest) throw new Error('Stored asset failed integrity verification.');
-      return { byteLength: file.size, hashes };
-    })();
-    this.rangeTables.set(digest, task);
-    while (this.rangeTables.size > 8) {
-      const oldest = this.rangeTables.keys().next().value;
-      if (oldest === undefined) break;
-      this.rangeTables.delete(oldest);
+  }
+
+  // Copy the first request during the compulsory whole-file verification.
+  // Only authenticated chunk fingerprints survive after the promise resolves.
+  private async indexFile(digest: string, file: File, offset: number, result: Uint8Array): Promise<Uint8Array> {
+    const full = sha256.create();
+    const hashes = new Uint8Array(Math.ceil(file.size / DEFAULT_CHUNK_BYTES) * sha256.outputLen);
+    for (let start = 0; start < file.size; start += DEFAULT_CHUNK_BYTES) {
+      const stop = Math.min(file.size, start + DEFAULT_CHUNK_BYTES);
+      const chunk = new Uint8Array(await file.slice(start, stop).arrayBuffer());
+      if (chunk.byteLength !== stop - start) throw new Error('Stored asset failed integrity verification.');
+      full.update(chunk);
+      hashes.set(sha256(chunk), start / DEFAULT_CHUNK_BYTES * sha256.outputLen);
+      const from = Math.max(start, offset), to = Math.min(stop, offset + result.length);
+      if (from < to) result.set(chunk.subarray(from - start, to - start), from - offset);
     }
-    try { return await task; }
-    catch (error) { if (this.rangeTables.get(digest) === task) this.rangeTables.delete(digest); throw error; }
+    const actual = CONTENT_DIGEST_PREFIX + Array.from(full.digest(), b => b.toString(16).padStart(2, '0')).join('');
+    if (actual !== digest) throw new Error('Stored asset failed integrity verification.');
+    return hashes;
   }
 
   constructor(
@@ -946,25 +939,43 @@ export class OpfsContentObjectBackend implements ContentObjectBackend {
     return bytes;
   }
 
-  async supportsVerifiedRanges(digest: string): Promise<boolean> {
-    return (await this.stat(digest)) !== null;
-  }
-
   async getByteRange(digest: string, offset: number, length: number): Promise<Uint8Array | null> {
     const normalized = normalizeVerifiedRangeRequest(offset, length);
     const file = await this.getFile(digest);
     if (!file) return null;
     assertRangeWithinLength(file.size, normalized.offset, normalized.length);
-    const table = await this.verifiedRangeTable(digest, file);
-    if (file.size !== table.byteLength) throw new Error('Stored asset failed integrity verification.');
-    const end = normalized.offset + normalized.length;
     const out = new Uint8Array(normalized.length);
+    const index = this.rangeTables.get(digest);
+    if (!index) {
+      const cost = RANGE_ENTRY_OVERHEAD + Math.ceil(file.size / DEFAULT_CHUNK_BYTES) * sha256.outputLen;
+      const pending = { byteLength: file.size, cost, hashes: this.indexFile(digest, file, offset, out) };
+      this.rangeTables.set(digest, pending);
+      this.rangeIndexBytes += cost;
+      while (this.rangeIndexBytes > RANGE_INDEX_BUDGET) {
+        const oldest = this.rangeTables.keys().next().value;
+        if (oldest === undefined) break;
+        this.forgetRangeIndex(oldest);
+      }
+      try {
+        await pending.hashes;
+        return out;
+      } catch (error) {
+        this.forgetRangeIndex(digest, pending);
+        throw error;
+      }
+    }
+
+    this.rangeTables.delete(digest);
+    this.rangeTables.set(digest, index);
+    if (file.size !== index.byteLength) throw new Error('Stored asset failed integrity verification.');
+    const hashes = await index.hashes;
+    const end = normalized.offset + normalized.length;
     let written = 0;
     for (let i = Math.floor(normalized.offset / DEFAULT_CHUNK_BYTES); i <= Math.floor((end - 1) / DEFAULT_CHUNK_BYTES); i++) {
       const start = i * DEFAULT_CHUNK_BYTES, stop = Math.min(file.size, start + DEFAULT_CHUNK_BYTES);
       const chunk = new Uint8Array(await file.slice(start, stop).arrayBuffer());
-      if (chunk.byteLength !== stop - start || computeChunkSha256Hex(chunk) !== table.hashes[i]) {
-        this.rangeTables.delete(digest);
+      if (chunk.byteLength !== stop - start || sha256(chunk).some((b, j) => b !== hashes[i * sha256.outputLen + j])) {
+        this.forgetRangeIndex(digest, index);
         throw new Error('Stored asset failed integrity verification.');
       }
       const part = chunk.subarray(Math.max(0, normalized.offset - start), Math.min(chunk.byteLength, end - start));
@@ -984,7 +995,7 @@ export class OpfsContentObjectBackend implements ContentObjectBackend {
 
   async delete(digest: string): Promise<boolean> {
     const hex = opfsHexFromDigest(digest);
-    this.rangeTables.delete(digest);
+    this.forgetRangeIndex(digest);
     try {
       const bucket = await this.getBucketDir(hex, false);
       await bucket.removeEntry(hex);

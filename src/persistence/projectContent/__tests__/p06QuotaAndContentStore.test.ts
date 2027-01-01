@@ -9,6 +9,7 @@ import {
 } from '../quotaManager';
 import {
   computeContentDigest,
+  DEFAULT_CHUNK_BYTES,
   IndexedDbChunkContentBackend,
   MemoryContentObjectBackend,
   OpfsContentObjectBackend,
@@ -61,6 +62,7 @@ function createMockOpfsRoot() {
 
   const rootData: MockDirEntry = { kind: 'directory', name: '', children: new Map() };
 
+  const reads = { opens: 0, bytes: 0 };
   function makeFileHandle(entry: MockFileEntry): FileSystemFileHandle {
     return {
       kind: 'file',
@@ -69,11 +71,16 @@ function createMockOpfsRoot() {
       queryPermission: async () => 'granted',
       requestPermission: async () => 'granted',
       getFile: async () => {
+        reads.opens++;
         const snapshot = Uint8Array.from(entry.bytes);
         return {
           size: snapshot.byteLength,
           lastModified: entry.lastModified,
           arrayBuffer: async () => snapshot.buffer,
+          slice(start: number, end: number) {
+            reads.bytes += end - start;
+            return new Blob([snapshot.subarray(start, end)]);
+          },
           stream: () =>
             new ReadableStream<Uint8Array>({
               start(ctrl) {
@@ -162,7 +169,7 @@ function createMockOpfsRoot() {
     return handle as FileSystemDirectoryHandle;
   }
 
-  return { rootData, rootHandle: makeDirHandle(rootData) };
+  return { rootData, rootHandle: makeDirHandle(rootData), reads };
 }
 
 function createMockIndexedDbFactory() {
@@ -359,6 +366,78 @@ test('P06: content-addressed store deduplicates, streams, rejects hash mismatche
     collected.push(...value);
   }
   assert.deepEqual(Uint8Array.from(collected), streamPayload);
+});
+
+test('OPFS range verification serves the first request during indexing and keeps small tables under budget', async () => {
+  const { rootHandle, reads } = createMockOpfsRoot();
+  const store = new OpfsContentObjectBackend(async () => rootHandle);
+  const chunk = DEFAULT_CHUNK_BYTES;
+  const bytes = new Uint8Array(chunk * 2 + 7);
+  bytes.set([1, 2, 3, 4], chunk - 2);
+  const { digest } = await store.putBytes(bytes);
+  reads.bytes = 0;
+  const [first, concurrent] = await Promise.all([
+    store.getByteRange(digest, chunk - 2, 4),
+    store.getByteRange(digest, 0, 1),
+  ]);
+  assert.deepEqual(first, new Uint8Array([1, 2, 3, 4]));
+  assert.deepEqual(concurrent, new Uint8Array([0]));
+  assert.equal(reads.bytes, bytes.length + chunk, 'only one whole-file verification');
+  for (let i = 1; i <= 8; i++) {
+    const other = await store.putBytes(new Uint8Array([i]));
+    await store.getByteRange(other.digest, 0, 1);
+  }
+  reads.bytes = 0;
+  assert.deepEqual(await store.getByteRange(digest, chunk * 2, 7), new Uint8Array(7));
+  assert.equal(reads.bytes, 7, 'the first table is still available after eight other assets');
+  const hex = digest.slice(7);
+  const root = await rootHandle.getDirectoryHandle('studyverse-cas-v1');
+  const objects = await root.getDirectoryHandle('objects');
+  const bucket = await objects.getDirectoryHandle(hex.slice(0, 2));
+  const handle = await bucket.getFileHandle(hex);
+  const writer = await handle.createWritable();
+  bytes[0]++;
+  await writer.write(bytes);
+  await writer.close();
+  await assert.rejects(store.getByteRange(digest, 0, 1), /integrity/);
+  await assert.rejects(store.getByteRange(digest, chunk, 1), /integrity/, 'bad index was discarded');
+});
+
+test('Project asset reads open once and recheck the exact saved manifest across asynchronous I/O', async t => {
+  const sqlite = await OfflineSqliteDatabase.open({ backend: new MemoryPersistenceBackend() });
+  const { rootHandle, reads } = createMockOpfsRoot();
+  const store = new OpfsContentObjectBackend(async () => rootHandle);
+  const repo = new StudyRepository(sqlite, store);
+  const source = 'export function mountAdventure(){return{dispose(){}}}';
+  const path = 'mesh.bin';
+  const saved = await repo.saveEditableProjectWithUniversalAssets({
+    name: 'Range test', description: '', game_type: 'study_adventure', framework: 'vanilla',
+    supported_types: ['flashcard'], installed: false, source_code: source,
+    entry_file: 'main.js', files: [{ path: 'main.js', content: source }], state_version: 1,
+  }, { expected: null, inputs: [{ path, bytes: new Uint8Array([1, 2, 3, 4]) }] });
+  const id = saved.module.id;
+  const manifest = saved.manifest!;
+  const expected = { revision: manifest.revision, digest: manifest.entries[0].digest };
+  const read = () => repo.readUniversalProjectAssetRange(id, path, { offset: 1, length: 2 }, expected);
+  const parse = t.mock.method(JSON, 'parse');
+  reads.opens = 0;
+  assert.deepEqual(await read(), new Uint8Array([2, 3]));
+  assert.deepEqual(await read(), new Uint8Array([2, 3]));
+  assert.equal(reads.opens, 2);
+  assert.deepEqual(await repo.readUniversalProjectAssetBytes(id, path, expected), new Uint8Array([1, 2, 3, 4]));
+  assert.equal(parse.mock.calls.filter(call => call.result?.moduleId === id && call.result?.entries).length, 1);
+  await assert.rejects(repo.readUniversalProjectAssetRange(id, path, { offset: 3, length: 2 }), /bounds/);
+  await assert.rejects(repo.readUniversalProjectAssetBytes(id, path, { ...expected, revision: 'old' }), LocalLibraryConflictError);
+
+  const original = store.getByteRange.bind(store);
+  t.mock.method(store, 'getByteRange', async (digest: string, offset: number, length: number) => {
+    const data = await original(digest, offset, length);
+    const changed = { ...manifest, entries: [{ ...manifest.entries[0], digest: 'sha256:' + '0'.repeat(64) }] };
+    sqlite.raw.run('UPDATE project_asset_manifests SET manifest_json = ? WHERE module_id = ?', [JSON.stringify(changed), id]);
+    return data;
+  });
+  await assert.rejects(read(), LocalLibraryConflictError, 'same revision with a changed digest must fail after I/O');
+  await assert.rejects(read(), LocalLibraryConflictError, 'the next read must reject the stale digest before I/O');
 });
 
 test('P06: OPFS and IndexedDB backends support streaming, chunked storage, and stale temp-file purge', async () => {

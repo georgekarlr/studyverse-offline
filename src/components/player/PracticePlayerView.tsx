@@ -51,6 +51,7 @@ import { ItemPlayer } from './ItemPlayer';
 import { SessionGamePracticeView } from './SessionGamePracticeView';
 import { SessionResultsView } from './SessionResultsView';
 import { isIntegrationTypeEnabled } from '../../engine/gameIntegrationTypes';
+import { RunnableLaunch } from '../../engine/runtime/runnableLaunch';
 import { sessionGameEligibility } from '../../engine/runtime/sessionEligibility';
 import {
   deleteRecoveryCheckpoint,
@@ -145,6 +146,7 @@ export function SessionPracticeLaunchView(
       : props.config.queue;
     // Managed projection has no HTML until the child launch boundary resolves it.
     // Full existing eligibility runs there on the actual validated runtime.
+    const runnable = new RunnableLaunch();
     const result = sessionGameEligibility(
       selected,
       queueForEligibility,
@@ -154,10 +156,12 @@ export function SessionPracticeLaunchView(
         checkMode: props.config.checkMode,
         encounterMode: props.config.encounterMode ?? 'standard',
         metadataOnlySelection:managed,
+        launch: runnable,
       }
     );
     return {
       selected,
+      runnable,
       error: result.ok
         ? null
         : props.sessionEnabled
@@ -173,6 +177,7 @@ export function SessionPracticeLaunchView(
         sessionId={props.sessionId}
         config={props.config}
         module={launch.selected}
+        runnable={launch.runnable}
         repo={props.repo}
         initialCheckpoint={props.initialSessionCheckpoint}
         onActiveStudyRoute={props.onActiveStudyRoute}

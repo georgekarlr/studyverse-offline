@@ -1,3 +1,4 @@
+import { RunnableLaunch } from './runnableLaunch';
 import {fitsRunnableAppBudget, MAX_RUNNABLE_APP_BYTES} from '../runnableAppBuilder';
 import {isStandaloneGuestDocument} from './universal/sandboxBootstrap';
 import {isAdventureFrameworkSupported} from './adventureFrameworkPolicy';
@@ -30,11 +31,13 @@ export function parseAdventureRunnableApp(raw:string){
   const guest=config.guestDocument;
   if (!isStandaloneGuestDocument(guest))throw Error('Invalid isolated Adventure guest document.');
   instantiateAdventureGuest(guest,'adventure-validation');
-  return {manifest:metadata,guestDocument:guest};
+  Object.freeze(metadata.supported_types);
+  return Object.freeze({manifest:Object.freeze(metadata),guestDocument:guest});
 }
-export function assertAdventureRunnableRecord(mod:StoredGameModuleRecord){
+export function assertAdventureRunnableRecord(mod:StoredGameModuleRecord, launch = new RunnableLaunch()){
   if(mod.game_type!=='study_adventure'||mod.id==='standard'||mod.is_builtin||!mod.is_compiled_app||typeof mod.compiled_html!=='string'||mod.source_code!==''||mod.files!==undefined||mod.entry_file!==undefined||mod.portable_package!==undefined)throw Error('Invalid compiled Adventure record.');
-  const parsed=parseAdventureRunnableApp(mod.compiled_html),m=parsed.manifest;
+  const parsed = launch.read(mod.compiled_html, parseAdventureRunnableApp);
+  const m = parsed.manifest;
   if(mod.name!==m.name||mod.bundle_name!==m.bundle_name||mod.description!==m.description||mod.framework!==m.framework||normalizeSaveStateVersion(mod.state_version??1)!==m.state_version||JSON.stringify(validateAdventureSupportedTypes(mod.supported_types))!==JSON.stringify(m.supported_types))throw Error('Saved Adventure metadata does not match the runnable manifest.');
   return parsed;
 }

@@ -1,3 +1,4 @@
+import { RunnableLaunch } from './runnableLaunch';
 import { fitsRunnableAppBudget, MAX_RUNNABLE_APP_BYTES } from '../runnableAppBuilder';
 import {isStandaloneGuestDocument} from './universal/sandboxBootstrap';
 import { isIndependentFrameworkSupported } from './independentFrameworkPolicy';
@@ -103,10 +104,11 @@ export function parseIndependentRunnableApp(raw: string) {
     throw Error('Invalid isolated Independent guest document.');
   }
   instantiateIndependentGuest(guest, 'independent-validation');
-  return { manifest: metadata, guestDocument: guest };
+  Object.freeze(metadata.supported_types);
+  return Object.freeze({ manifest: Object.freeze(metadata), guestDocument: guest });
 }
 
-export function assertIndependentRunnableRecord(mod: StoredGameModuleRecord) {
+export function assertIndependentRunnableRecord(mod: StoredGameModuleRecord, launch = new RunnableLaunch()) {
   if (
     mod.game_type !== 'independent' ||
     mod.id === 'standard' ||
@@ -120,7 +122,7 @@ export function assertIndependentRunnableRecord(mod: StoredGameModuleRecord) {
   ) {
     throw Error('Invalid compiled Independent game record.');
   }
-  const parsed = parseIndependentRunnableApp(mod.compiled_html);
+  const parsed = launch.read(mod.compiled_html, parseIndependentRunnableApp);
   const m = parsed.manifest;
   if (
     mod.name !== m.name ||

@@ -78,20 +78,44 @@ function parseManifestJson(raw: string): UniversalAssetManifest {
   return parsed;
 }
 
-export function readUniversalAssetManifest(
-  db: Database,
-  moduleId: string
-): UniversalAssetManifest | null {
-  assertOrdinaryBackupAssetIdentity(db,moduleId);
-  const rows = db.exec(
-    'SELECT manifest_json FROM project_asset_manifests WHERE module_id = ?',
-    [moduleId]
-  );
-  const raw = rows[0]?.values[0]?.[0];
-  if (typeof raw !== 'string') return null;
-  const manifest=parseManifestJson(raw);
-  if(manifest.moduleId!==moduleId)throw Error('Saved asset manifest ownership mismatch.');
+function readManifestText(db: Database, moduleId: string): string | null {
+  assertOrdinaryBackupAssetIdentity(db, moduleId);
+  const raw = db.exec('SELECT manifest_json FROM project_asset_manifests WHERE module_id = ?', [moduleId])[0]?.values[0]?.[0];
+  return typeof raw === 'string' ? raw : null;
+}
+
+function parseOwnedManifest(raw: string, moduleId: string): UniversalAssetManifest {
+  const manifest = parseManifestJson(raw);
+  if (manifest.moduleId !== moduleId) throw Error('Saved asset manifest ownership mismatch.');
   return manifest;
+}
+
+export function readUniversalAssetManifest(db: Database, moduleId: string): UniversalAssetManifest | null {
+  const raw = readManifestText(db, moduleId);
+  return raw === null ? null : parseOwnedManifest(raw, moduleId);
+}
+
+// The repository keeps one private index. Check the actual row on both sides of
+// asynchronous I/O, including changes that did not advance the revision.
+export function createAssetManifestReader() {
+  let last: {
+    moduleId: string;
+    raw: string;
+    revision: string;
+    storageBackend: UniversalAssetManifest['storageBackend'];
+    byPath: ReadonlyMap<string, UniversalAssetManifestEntry>;
+  } | null = null;
+  return (db: Database, moduleId: string) => {
+    const raw = readManifestText(db, moduleId);
+    if (raw === null) {
+      last = null;
+      return null;
+    }
+    if (last?.moduleId === moduleId && last.raw === raw) return last;
+    const { revision, storageBackend, entries } = parseOwnedManifest(raw, moduleId);
+    last = { moduleId, raw, revision, storageBackend, byPath: new Map(entries.map(entry => [entry.path, entry])) };
+    return last;
+  };
 }
 
 export function listUniversalAssetManifests(db: Database): UniversalAssetManifest[] {

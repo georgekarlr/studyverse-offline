@@ -1,3 +1,9 @@
+import type { GameModuleRecord } from '../../../../types/study';
+import { RunnableLaunch } from '../../runnableLaunch';
+import { sessionGameEligibility } from '../../sessionEligibility';
+import { createSessionSampleQueue } from '../../sessionAuthoring';
+import { mountImportedSessionSandbox } from '../../sessionSandbox';
+import { inspectBatchForUniversalAndModels } from '../candidatePreparation';
 import {acceptsAssetBytes} from '../../universal/sandboxBootstrap';
 import {createRuntimeDiagnosticsStore} from '../../graphicsDiagnostics';
 import { test, type TestContext } from 'node:test';
@@ -156,6 +162,109 @@ test('Session exports validate private bytes once and recheck imported asset con
   assert.throws(()=>assertSessionRunnableExport(changed,entries),/changed/);
   assert.throws(()=>parseSessionRunnableApp(changed),/asset encoding/i);
   await assert.rejects(verifyParsedSessionRunnableAssets([{...entries[1],sha256:'0'.repeat(64)}],decoder),/integrity/);
+});
+
+test('A compiled Session launch decodes one document across both checks and fresh sandbox mounts', async t => {
+  t.mock.method(globalThis, 'fetch', async () => new Response('/* test host */var StudyVerseSessionStandalone={};'));
+  const sourceCode = "export function renderSession(){return StudyVerseAssets.readBytes('mesh.glb');}";
+  const assets = await prepareCandidateAssetBytes([{ path: 'mesh.glb', bytes: makeFakeGlb() }],
+    ['main.js'], SESSION_ASSET_LIMITS.assets);
+  const html = await buildPreparedSessionRunnableApp({
+    framework: 'vanilla', name: 'Scene', supportedTypes: ['multiple_choice'], sourceCode,
+    files: [{ path: 'main.js', content: sourceCode }], entryFile: 'main.js', assets,
+  });
+  const module: GameModuleRecord = {
+    id: 'local-session', name: 'Scene', bundle_name: null, description: '', game_type: 'study_session',
+    framework: 'vanilla', supported_types: ['multiple_choice'], installed: true, is_builtin: false,
+    is_compiled_app: true, compiled_html: html, source_code: '', created_at: '', updated_at: '',
+  };
+  const queue = createSessionSampleQueue(module.supported_types);
+  const launch = new RunnableLaunch();
+  const options = { checkMode: 'after_answering', encounterMode: 'completion', launch } as const;
+  const decode = t.mock.method(Uint8Array, 'fromBase64');
+  const eligible = (record: GameModuleRecord) => sessionGameEligibility(record, queue, 'one_at_a_time', [], options).ok;
+  assert.ok(eligible(module));
+  assert.ok(eligible(structuredClone(module)));
+  assert.equal(eligible({ ...module, name: 'Changed' }), false);
+  assert.equal(eligible({ ...module, compiled_html: html + ' ' }), false);
+  assert.equal(sessionGameEligibility(module, [], 'one_at_a_time', [], options).ok, false);
+  const parsed = launch.read(html, parseSessionRunnableApp);
+  assert.ok(Object.isFrozen(parsed) && Object.isFrozen(parsed.assets?.[0]));
+  assert.throws(() => launch.read(html, () => null), /changed/);
+
+  const globals = {
+    window: { setTimeout: () => 1, clearTimeout() {}, addEventListener() {}, removeEventListener() {} },
+    document: { createElement: () => ({
+      style: {}, setAttribute() {}, addEventListener() {}, removeEventListener() {}, remove() {},
+    }) },
+  };
+  for (const [name, value] of Object.entries(globals)) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { configurable: true, value });
+    t.after(() => {
+      if (original) Object.defineProperty(globalThis, name, original);
+      else Reflect.deleteProperty(globalThis, name);
+    });
+  }
+  const mount = () => mountImportedSessionSandbox({ append() {} } as HTMLElement, html, {
+    session: { queue, supportedTypes: module.supported_types, moduleName: module.name,
+      checkMode: options.checkMode, encounterMode: options.encounterMode },
+  }, launch);
+  const first = mount();
+  await first.dispose();
+  const second = mount();
+  assert.notEqual(second.frame.srcdoc, first.frame.srcdoc, 'each mount receives a new token');
+  await second.dispose();
+  assert.equal(decode.mock.callCount(), 1);
+  assert.ok(sessionGameEligibility(module, queue, 'one_at_a_time', [], { ...options, launch: new RunnableLaunch() }).ok);
+  assert.equal(decode.mock.callCount(), 2, 'a new launch performs independent validation');
+});
+
+test('Draft and staged GLBs share complete validation, digest and layout without a discovery parse', async t => {
+  const bytes = makeFakeGlb();
+  // Vary unused BIN padding to isolate this model from other validation tests.
+  bytes[bytes.length - 1] = 17;
+  const path = 'models/staged.glb';
+  const parse = t.mock.method(JSON, 'parse');
+  const digest = t.mock.method(crypto.subtle, 'digest');
+  const models = () => parse.mock.calls.filter(call => call.result?.asset?.version === '2.0').length;
+  const draft = await prepareUniversalProjectAssets([{ path, bytes }], [], { strictSessionGlb: true });
+  assert.equal(models(), 1);
+  assert.equal(digest.mock.callCount(), 1);
+  assert.equal(draft[0].descriptor.modelGpu?.geometryBytes, 78);
+  const staged = await inspectBatchForUniversalAndModels({
+    sourcePaths: [], existing: [], items: [{ path, file: new File([bytes as Uint8Array<ArrayBuffer>], 'model.glb') }],
+  });
+  assert.deepEqual(staged.nextDirectAssets[0].descriptor, draft[0].descriptor);
+  assert.equal(models(), 1, 'matching verified bytes reuse the completed inspection');
+  assert.equal(digest.mock.callCount(), 2, 'new input is independently authenticated');
+  bytes[bytes.length - 1] = 19;
+  await assert.rejects(prepareUniversalProjectAssets([{ path, bytes }], [], { existing: draft }), /digest/i);
+  await assert.rejects(prepareUniversalProjectAssets([{ path, bytes: bytes.subarray(1) }], []), /container header/i);
+});
+
+test('Live Test transfers an owned aligned page directly and checks partial, cross-page and changed reads', async t => {
+  const size = 1024 * 1024;
+  const bytes = new Uint8Array(size + 16).subarray(5, size + 12);
+  bytes.fill(42);
+  const path = 'data.bin';
+  const source = createUniversalDraftAssetByteSource(await prepareUniversalProjectAssets([{ path, bytes }], []));
+  const read = source.readRange!;
+  const set = t.mock.method(Uint8Array.prototype, 'set');
+  const page = await read(path, 0, size);
+  assert.equal(set.mock.calls.filter(call => call.arguments[0].length === size).length, 0);
+  assert.notEqual(page.buffer, bytes.buffer);
+  assert.equal(page.buffer.byteLength, size);
+  structuredClone(page, { transfer: [page.buffer] });
+  assert.equal(page.byteLength, 0);
+  const tail = await read(path, size, 7);
+  assert.equal(tail.buffer.byteLength, 7);
+  tail.fill(1);
+  assert.deepEqual(await read(path, size - 2, 5), new Uint8Array(5).fill(42));
+  assert.deepEqual(await read(path, 3, 3), new Uint8Array(3).fill(42));
+  bytes[1]++;
+  await assert.rejects(read(path, 0, size), /changed during playback/);
+  await assert.rejects(read(path, size - 1, 2), /changed during playback/);
 });
 
 test('Session budgets precede raster checks and staged images must match their dimensions',async t=>{

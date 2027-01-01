@@ -1,3 +1,4 @@
+import { RunnableLaunch } from '../../engine/runtime/runnableLaunch';
 import { usePlayerDiagnostics } from '../games/usePlayerDiagnostics';
 import {useGamePerformance} from '../games/GamePerformance';
 import { ResumeHeading } from '../ui/WorkspaceUi';
@@ -219,10 +220,11 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
         });
         if (!handle.isCurrent()) return;
 
+        const runnable = new RunnableLaunch();
         const eligibility = adventureGameLaunchEligibility(
           latest,
           currentSummary,
-          props.repo.listLegacyAssetBearingModuleIds(),Boolean(managed?.preparedPackage)
+          props.repo.listLegacyAssetBearingModuleIds(),Boolean(managed?.preparedPackage), runnable
         );
         if (!eligibility.ok) {
           throw new Error(eligibility.reason ?? 'Adventure game cannot be launched right now.');
@@ -389,7 +391,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
         };
         const {source:preparedSource,...trustedOptions}=mountOptions;
         managed?.assertCurrent();
-        const instance=managed?.preparedPackage?mountPackagedAdventureSandbox(host.current,managed.preparedPackage,trustedOptions):latest.is_compiled_app?mountImportedAdventureSandbox(host.current,latest.compiled_html!,trustedOptions):mountAdventureSandbox(host.current,{...trustedOptions,source:preparedSource});
+        const instance=managed?.preparedPackage?mountPackagedAdventureSandbox(host.current,managed.preparedPackage,trustedOptions):latest.is_compiled_app?mountImportedAdventureSandbox(host.current,latest.compiled_html!,trustedOptions,runnable):mountAdventureSandbox(host.current,{...trustedOptions,source:preparedSource});
         handle.onCleanup(async () => {
           if (mounted.current === instance) mounted.current = null;
           await instance.dispose();

@@ -1,3 +1,4 @@
+import type { RunnableLaunch } from './runnableLaunch';
 import type {AnswerCheckMode,GameModuleRecord,SessionEncounterOption,StudyLayoutMode,StudyQueueItem,StudyItemType} from '../../types/study';
 import {validateSessionSupportedTypes} from './sessionAuthoring';
 import {isSessionFrameworkSupported} from './sessionFrameworkPolicy';
@@ -12,14 +13,14 @@ export function sessionGameEligibility(
   queue:readonly StudyQueueItem[],
   layout:StudyLayoutMode,
   assetBearingIds:readonly string[]=[],
-  launchOptions?:{checkMode?:AnswerCheckMode;encounterMode?:SessionEncounterOption;metadataOnlySelection?:boolean}
+  launchOptions?:{checkMode?:AnswerCheckMode;encounterMode?:SessionEncounterOption;metadataOnlySelection?:boolean;launch?:RunnableLaunch}
 ):SessionEligibility{
   const hasAssets=assetBearingIds.includes(module?.id??'');
   if(!module||module.id==='standard'||module.game_type!=='study_session'||module.is_builtin||!module.installed||!isSessionFrameworkSupported(module.framework)||module.portable_package!==undefined)return {ok:false,reason:'Choose an installed, compatible session game.'};
   if(hasAssets&&(module.is_compiled_app||module.framework!=='vanilla'))return {ok:false,reason:'Choose an installed, compatible session game.'};
   try{parseSessionRequirements(module.session_requirements);}catch{return {ok:false,reason:'The session game has invalid progression requirements metadata.'};}
   if(module.is_compiled_app){
-    try{if(!(launchOptions?.metadataOnlySelection&&isManagedSelectionProjection(module)))assertSessionRunnableRecord(module);}catch{return {ok:false,reason:'The compiled session game is invalid or its metadata does not match.'};}
+    try{if(!(launchOptions?.metadataOnlySelection&&isManagedSelectionProjection(module)))assertSessionRunnableRecord(module, launchOptions?.launch);}catch{return {ok:false,reason:'The compiled session game is invalid or its metadata does not match.'};}
   }else if(module.compiled_html!==undefined||!module.source_code.trim())return {ok:false,reason:'Choose an installed, compatible session game.'};
   if(layout!=='one_at_a_time')return {ok:false,reason:'Session games require one item at a time. Paper Mode uses Study Standard.'};
   if(launchOptions){

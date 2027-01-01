@@ -1,3 +1,4 @@
+import { RunnableLaunch } from './runnableLaunch';
 import type {OpenedRunnablePackage} from '../../marketplace/runnablePackage';
 import {parseAdventureRunnableApp} from './adventureRunnableImport';
 import {instantiateAdventureGuest} from './adventureRunnableContract';
@@ -42,8 +43,9 @@ export function mountAdventureSandbox(
   });
 }
 
-export function mountImportedAdventureSandbox(host:HTMLElement,raw:string,options:Omit<PreparedAdventureSandboxOptions,'srcdoc'|'token'>):MountedAdventureSandbox{
-  const parsed=parseAdventureRunnableApp(raw),m=parsed.manifest;
+export function mountImportedAdventureSandbox(host:HTMLElement,raw:string,options:Omit<PreparedAdventureSandboxOptions,'srcdoc'|'token'>, launch = new RunnableLaunch()):MountedAdventureSandbox{
+  const parsed = launch.read(raw, parseAdventureRunnableApp);
+  const m = parsed.manifest;
   if(options.adventure.stateVersion!==m.state_version||JSON.stringify(validateAdventureSupportedTypes(options.adventure.supportedTypes))!==JSON.stringify(m.supported_types))throw Error('Imported Adventure manifest does not match launch configuration.');
   const token=crypto.randomUUID();
   return mountPreparedAdventureSandbox(host,{...options,token,srcdoc:instantiateAdventureGuest(parsed.guestDocument,token)});

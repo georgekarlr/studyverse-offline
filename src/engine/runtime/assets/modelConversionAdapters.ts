@@ -1,7 +1,7 @@
 import { parseIndexedMesh } from './meshImport';
-import { canonicalizeAssetPath, validateUniversalAssetBytes } from './assetFormatRegistry';
-import { decodeSessionGlb, decodeSessionGlbAsync } from '../sessionGlbDecode.js';
-import { inspectStaticPng } from '../staticPngDecode.js';
+import { canonicalizeAssetPath, validateDraftModel } from './assetFormatRegistry';
+import { decodeSessionGlb, prepareDraftGlb } from '../sessionGlbDecode.js';
+import { snapshotGlb } from '../sessionGlbCore.js';
 
 export type AuthoringModelFormat = 'glb' | 'obj' | 'stl' | 'ply' | 'off' | '3mf' | 'usdz' | 'fbx' | 'blend';
 export type ModelSupportClassification = 'direct' | 'conversion' | 'offline_export';
@@ -923,7 +923,6 @@ function buildCanonicalGlb2(input: {
     writeAt += ch.byteLength;
   }
 
-  decodeSessionGlb(out, 'universal');
   return out;
 }
 
@@ -1709,9 +1708,7 @@ export async function inspectAuthoringModelCandidate(
 
   switch (format) {
     case 'glb': {
-      const summary = await decodeSessionGlbAsync(bytes, {
-        profile: 'universal',
-      });
+      const { summary } = await prepareDraftGlb(bytes);
       return {
         sourcePath,
         format,
@@ -1727,6 +1724,7 @@ export async function inspectAuthoringModelCandidate(
     }
     case 'obj': {
       const converted = convertObjWithMtl(sourcePath, bytes, options);
+      decodeSessionGlb(converted.glb, 'universal');
       return {
         sourcePath,
         format,
@@ -1764,6 +1762,7 @@ export async function inspectAuthoringModelCandidate(
     }
     case '3mf': {
       const res = await inspectAndConvert3mf(bytes, options);
+      decodeSessionGlb(res.glb, 'universal');
       return {
         sourcePath,
         format,
@@ -1781,6 +1780,7 @@ export async function inspectAuthoringModelCandidate(
     }
     case 'usdz': {
       const res = await inspectAndConvertUsdz(bytes, options);
+      if (res.glb) decodeSessionGlb(res.glb, 'universal');
       return {
         sourcePath,
         format,
@@ -1799,6 +1799,7 @@ export async function inspectAuthoringModelCandidate(
     }
     case 'fbx': {
       const res = inspectAndConvertFbx(bytes, options);
+      if (res.glb) decodeSessionGlb(res.glb, 'universal');
       return {
         sourcePath,
         format,
@@ -1850,10 +1851,8 @@ export async function convertAuthoringModelToGlb(
   let inspection: ModelInspectionSummary;
 
   if (format === 'glb') {
-    const info = await decodeSessionGlbAsync(bytes, {
-      profile: 'universal',
-    });
-    glbBytes = Uint8Array.from(bytes);
+    glbBytes = snapshotGlb(bytes, 'universal');
+    const { summary: info } = await validateDraftModel(outputPath, glbBytes, options);
     inspection = {
       sourcePath,
       format,
@@ -1977,16 +1976,9 @@ export async function convertAuthoringModelToGlb(
     throw new Error('Native .blend files must be exported offline to GLB 2.0 in Blender.');
   }
 
-  // Final validation through canonical GLB async + universal registry gates.
-  await decodeSessionGlbAsync(glbBytes, {
-    profile: 'universal',
-  });
-  validateUniversalAssetBytes(outputPath, glbBytes, {
-    strictSessionGlb: options.strictSessionGlb,
-  });
-
-  // Also ensure header inspect works for embedded PNG/JPEG sanity
-  void inspectStaticPng;
+  // Validate the converted bytes once. The editor verifies their digest
+  // when merging, reusing the completed model inspection.
+  if (format !== 'glb') await validateDraftModel(outputPath, glbBytes, options);
 
   return {
     outputPath,

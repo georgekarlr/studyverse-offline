@@ -14,6 +14,7 @@ import {
 } from '../../engine/runtime/sessionSandbox';
 import type { PreparedSessionSandboxOptions } from '../../engine/runtime/preparedSessionSandbox';
 import { prepareLocalEngineSource } from '../../engine/runtime/localEngineProject';
+import type { RunnableLaunch } from '../../engine/runtime/runnableLaunch';
 import { sessionGameEligibility } from '../../engine/runtime/sessionEligibility';
 import {
   prepareSessionAssetCandidate,
@@ -82,6 +83,7 @@ interface Props {
   sessionId: string;
   config: PracticeLaunchConfig;
   module: GameModuleRecord;
+  runnable: RunnableLaunch;
   repo: StudyRepository;
   initialCheckpoint?: RecoveryCheckpoint<SessionStudyCheckpointState> | null;
   onActiveStudyRoute?: (sessionId: string) => void;
@@ -193,7 +195,8 @@ function SessionGameRound(
 
   const [launch] = useState(() => ({
     config: {...structuredClone({...p.config,queue:[]}),queue:immutableSessionQueue(p.config.queue)},
-    module: structuredClone(p.module),
+    module: { ...structuredClone({ ...p.module, compiled_html: undefined }), compiled_html: p.module.compiled_html },
+    runnable: p.runnable,
     queue: restored
       ? structuredClone(restored.controllerSnapshot.queue)
       : buildSessionQueue(p.config.queue, p.config.shuffle),
@@ -476,12 +479,13 @@ function SessionGameRound(
           launch.queue,
           config.layout,
           p.repo.listAssetBearingModuleIds(),
-          { checkMode: config.checkMode, encounterMode: config.encounterMode ?? 'standard',metadataOnlySelection:Boolean(managed?.preparedPackage) }
+          { checkMode: config.checkMode, encounterMode: config.encounterMode ?? 'standard',metadataOnlySelection:Boolean(managed?.preparedPackage), launch: launch.runnable }
         );
         if (!eligibility.ok) throw Error(eligibility.reason);
         const saved = p.repo.getSavedSessionProject(m.id);
         const expected = p.repo.getProjectAssetSaveToken(m.id);
-        if (!managed && (!saved || !expected || JSON.stringify(saved) !== JSON.stringify(m)))
+        if (!managed && (!saved || !expected || saved.compiled_html !== m.compiled_html ||
+            JSON.stringify({ ...saved, compiled_html: undefined }) !== JSON.stringify({ ...m, compiled_html: undefined })))
           throw Error('The saved session project changed. Reopen Practice Setup.');
         const validationStartMs = performance.now();
         let inlineAssets: InlineSessionAssets | undefined;
@@ -611,7 +615,7 @@ function SessionGameRound(
             : undefined;
         managed?.assertCurrent();
         const instance = managed?.preparedPackage?mountPackagedSessionSandbox(host.current,managed.preparedPackage,options):m.is_compiled_app
-          ? mountImportedSessionSandbox(host.current, m.compiled_html!, options)
+          ? mountImportedSessionSandbox(host.current, m.compiled_html!, options, launch.runnable)
           : mountSessionSandbox(host.current, {
               ...options,
               inlineAssets,

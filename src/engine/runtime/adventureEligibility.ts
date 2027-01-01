@@ -1,3 +1,4 @@
+import type { RunnableLaunch } from './runnableLaunch';
 import {isManagedSelectionProjection} from '../../marketplace/selection';
 import {assertAdventureRunnableRecord} from './adventureRunnableImport';
 import {
@@ -40,7 +41,8 @@ export function adventureGameLaunchEligibility(
   mod: GameModuleRecord | undefined,
   saveSummary: GameSaveSummary | null | undefined,
   assetBearingIds: readonly string[] = [],
-  metadataOnlySelection=false
+  metadataOnlySelection=false,
+  launch?: RunnableLaunch
 ): AdventureLaunchEligibility {
   const fallbackStateVersion = (() => {
     try {
@@ -101,7 +103,7 @@ export function adventureGameLaunchEligibility(
   }
 
   if (mod.is_compiled_app) {
-    try{if(!(metadataOnlySelection&&isManagedSelectionProjection(mod)))assertAdventureRunnableRecord(mod);}catch{
+    try{if(!(metadataOnlySelection&&isManagedSelectionProjection(mod)))assertAdventureRunnableRecord(mod, launch);}catch{
       return {
         ok: false,
         canPlayNew: false,

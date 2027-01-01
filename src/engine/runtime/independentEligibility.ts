@@ -1,3 +1,4 @@
+import type { RunnableLaunch } from './runnableLaunch';
 import {isManagedSelectionProjection} from '../../marketplace/selection';
 import type { GameModuleRecord } from '../../types/study';
 import { validateIndependentSupportedTypes } from './independentAuthoring';
@@ -26,7 +27,8 @@ export function independentGameLaunchEligibility(
   mod: GameModuleRecord | undefined,
   saveSummary: GameSaveSummary | null | undefined,
   assetBearingIds: readonly string[] = [],
-  metadataOnlySelection=false
+  metadataOnlySelection=false,
+  launch?: RunnableLaunch
 ): IndependentLaunchEligibility {
   const fallbackStateVersion = (() => {
     try {
@@ -88,7 +90,7 @@ export function independentGameLaunchEligibility(
 
   if (mod.is_compiled_app) {
     try {
-      if(!(metadataOnlySelection&&isManagedSelectionProjection(mod)))assertIndependentRunnableRecord(mod);
+      if(!(metadataOnlySelection&&isManagedSelectionProjection(mod)))assertIndependentRunnableRecord(mod, launch);
     } catch {
       return {
         ok: false,
