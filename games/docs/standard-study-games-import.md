@@ -1,11 +1,13 @@
 # Import a Standard Study 3D game
 
+> This project is awaiting SDK 11 migration. Check the [catalog status](../README.md#migration-status) before using the import instructions below.
+
 The four PlayCanvas games are separate Standard Study modules. Choose Car Parking 3D or Maze Quest 3D for Multiple Choice, Cargo Crane 3D for Matching, or Crystal Arena 3D for Multiple Select.
 
 ## GitHub
 1. In the Standard Study game IDE, choose Import from GitHub.
-2. Enter `https://github.com/georgekarlr/studyverse-games` and branch `main`.
-3. Open [Standard Study Games](../standard-study-games) and select one complete folder from the [PlayCanvas catalog](playcanvas-arenas.md).
+2. Enter `https://github.com/georgekarlr/studyverse-offline` and branch `main`.
+3. Open [`games/standard-study-games/`](../standard-study-games) and select one complete folder from the [PlayCanvas catalog](playcanvas-arenas.md).
 4. Load that folder into the IDE. Retain its source and binary resources and use the existing Save Module workflow.
 
 ## Local folder or package

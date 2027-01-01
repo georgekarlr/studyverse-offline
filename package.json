@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit",
     "verify:binary-policy": "node scripts/verify-binary-policy.mjs",
     "tauri": "tauri",
+    "test:games": "node --import tsx --test tests/games/*.test.ts && npm --prefix games test",
     "test:pwa": "node --import tsx --test tests/pwa/offline-shell.test.mjs tests/pwa/worker-install-gate.test.mjs"
   },
   "dependencies": {

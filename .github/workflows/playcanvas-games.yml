@@ -1,0 +1,26 @@
+name: PlayCanvas game checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+      - name: Install platform dependencies
+        run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Install the catalog test dependencies
+        working-directory: games
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Check the platform compiler, game sources and assets
+        run: npm run test:games

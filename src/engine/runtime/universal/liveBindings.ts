@@ -1,6 +1,6 @@
 import { parse, type AnyNode, type Identifier, type Pattern } from 'acorn';
 
-type Scope = { parent?: Scope; functionScope?: boolean; locals?: Set<string> };
+type Scope = { parent?: Scope; functionScope?: boolean; locals?: Map<string,Identifier> };
 type Reference = { id: Identifier; scope: Scope; shorthand: boolean };
 export type SourceEdit = { start: number; end: number; text: string };
 
@@ -11,13 +11,29 @@ export type SourceEdit = { start: number; end: number; text: string };
 export function resolveLiveBindings(code: string, bindings: ReadonlyMap<string, string>) {
   const edits: SourceEdit[] = [], used = new Set<string>();
   if (!bindings.size) return { edits, used };
-  const references: Reference[] = [];
   const program = parse(code, {
     ecmaVersion: 'latest', sourceType: 'script', allowReturnOutsideFunction: true,
   });
 
+  forEachReference(program, (id, declaration, shorthand) => {
+    if (declaration) return;
+    const value = bindings.get(id.name)!;
+    used.add(value);
+    edits.push({ start:id.start, end:id.end, text:shorthand ? `${id.name}: ${value}` : value });
+  }, bindings);
+  return { edits, used };
+}
+
+// Share lexical resolution with asset analysis. A declaration node identifies
+// one binding even when multiple scopes use the same local name.
+export function forEachReference(
+  program: AnyNode,
+  callback: (id: Identifier, declaration: Identifier | undefined, shorthand: boolean) => void,
+  names?: ReadonlyMap<string, string>
+) {
+  const references: Reference[] = [];
   function declare(scope: Scope, id: Identifier) {
-    if (bindings.has(id.name)) (scope.locals ??= new Set()).add(id.name);
+    if (!names || names.has(id.name)) (scope.locals ??= new Map()).set(id.name,id);
   }
 
   function pattern(node: Pattern, target: Scope, scope: Scope) {
@@ -46,7 +62,14 @@ export function resolveLiveBindings(code: string, bindings: ReadonlyMap<string, 
   function visit(node: AnyNode, scope: Scope, shorthand = false): void {
     switch (node.type) {
       case 'Identifier':
-        if (bindings.has(node.name)) references.push({ id:node, scope, shorthand });
+        if (!names || names.has(node.name)) references.push({ id:node, scope, shorthand });
+        return;
+      case 'ImportDeclaration':
+        for (const specifier of node.specifiers) declare(scope,specifier.local);
+        return;
+      case 'ExportNamedDeclaration':
+        if (node.declaration) visit(node.declaration,scope);
+        else if (!node.source) for (const specifier of node.specifiers) visit(specifier.local,scope);
         return;
       case 'Literal': case 'TemplateElement': case 'MetaProperty':
       case 'BreakStatement': case 'ContinueStatement':
@@ -111,12 +134,8 @@ export function resolveLiveBindings(code: string, bindings: ReadonlyMap<string, 
   for (const { id, scope, shorthand } of references) {
     let owner: Scope | undefined = scope;
     while (owner && !owner.locals?.has(id.name)) owner = owner.parent;
-    if (owner) continue;
-    const value = bindings.get(id.name)!;
-    used.add(value);
-    edits.push({ start:id.start, end:id.end, text:shorthand ? `${id.name}: ${value}` : value });
+    callback(id,owner?.locals?.get(id.name),shorthand);
   }
-  return { edits, used };
 }
 
 // The opaque factory differs only in the compiler-emitted module IDs.

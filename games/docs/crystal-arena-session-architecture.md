@@ -8,9 +8,10 @@ Runtime package contents should be imported as a Study Session game, not as the 
 
 ## Regression command
 
-From the repository root, use Node with ES module support:
+Run this check from the repository root with Node.js 26.
+
 ```sh
-node --experimental-default-type=module --test tests/crystal-arena-session.test.mjs
+node --test games/tests/crystal-arena-session.test.mjs
 ```
 
 The tests verify data and simulation invariants. The actual StudyVerse module compiler, mobile touch/visual presentation, real WebGL 2 startup/context restore, full session execution and device performance must be tested in the application. Mock/structural tests are not a substitute.

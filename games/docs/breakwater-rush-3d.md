@@ -1,13 +1,15 @@
 # Breakwater Rush 3D
 
+> This project is awaiting SDK 11 migration. Check the [catalog status](../README.md#migration-status) before using the import instructions below.
+
 Cross eight obstacles in a row to unlock a study question. Answer it and choose **Next run** to race a different route.
 
 ![Two drones and a locked target on Piston Pier, the second of eight obstacles](breakwater-rush-3d.png)
 
-## Install in StudyVerse Offline
+## Install after migration
 
 1. While connected, open **Games → Study Session Games**. Create a separate local project and select **Import from GitHub**.
-2. Enter [georgekarlr/studyverse-games](https://github.com/georgekarlr/studyverse-games). Choose `main`. For an existing copy, use **Pull from GitHub**, check the source and model changes together and save the module.
+2. Enter [georgekarlr/studyverse-offline](https://github.com/georgekarlr/studyverse-offline). Choose `main` and open `games/study-session-games/`. For an existing copy, use **Pull from GitHub**, check the source and model changes together and save the module.
 3. Import the entire [Breakwater Rush 3D folder](../study-session-games/breakwater-rush-3d-playcanvas), including its assets. Allow StudyVerse to prepare PlayCanvas and the local models.
 4. Run **Live Test** with two or more items to see the route change. Save and install the game. For offline use, verify that it opens after disconnecting.
 5. When configuring study, select **Breakwater Rush 3D**, **Completion** or **Mastery**, and **Check After Answering**.
@@ -71,7 +73,7 @@ If graphics are interrupted, wait for the course to reload and choose **Resume**
 
 The installable folder contains prebuilt local GLBs. The courier has seven animation clips. Stride speed follows movement speed. Turning and landing animations leave the jump window and steering response unchanged. Each section has its own mesh set. Both harbor versions use embedded color maps and baked lighting. The light version uses smaller water and sky textures, fewer shoreline details and a single water layer. The renderer loads all twenty obstacle models before play and uses the eight selected for each run. It rehearses effects before play and hides completed sections behind the camera. There are 125,970 possible sets of eight and 5,079,110,400 ordered courses. The fixed 60 Hz movement step is independent of the display rate. The StudyVerse SDK controls adaptive resolution and frame scheduling. The simulation stops on study screens.
 
-- From the repository root, run `node --test tests/breakwater-rush.test.mjs` with Node 22.7+ to check model metadata, eight-obstacle routes, drone dodges, damage, moving decks, retries and the study bridge.
-- To edit the original art, use [the offline builder](../tools/build-breakwater.py) with Python 3, NumPy and Pillow. Run `python tools/build-breakwater.py` from the repository root. Review the generated catalog and GLBs together, rerun tests and validate the import in StudyVerse.
+- From the repository root, run `node --test games/tests/breakwater-rush.test.mjs` with Node 26 to check model metadata, eight-obstacle routes, drone dodges, damage, moving decks, retries and the study bridge.
+- To edit the original art, use [the offline builder](../tools/build-breakwater.py) with Python 3, NumPy and Pillow. Run `python games/tools/build-breakwater.py` from the repository root. Review the generated catalog and GLBs together, rerun tests and validate the import in StudyVerse.
 - After a run, open **Controls** to inspect the renderer, average FPS, frame interval percentiles, worst interval and frames over 50 ms. The rolling report holds up to 8,192 frame intervals and 256 immediate jumps. Jump timing ends at the PlayCanvas post-render event for the first drawn frame after the jump. It excludes jumps buffered until a later tick and cannot measure when the pixels become visible.
 - Before release, repeat a 60-second route three times per device and backend. Include a cold launch, first jump, splash, at least 30 immediate jumps and a 15-minute sustained run. Compare the first and last three minutes. Check 20 course changes, retries and mount/dispose cycles for resource growth. Test offline launch, graphics loss, recovery, one installed result and a Live Test without history. Keep device results separate from simulation replay results.

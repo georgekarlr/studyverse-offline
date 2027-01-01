@@ -1,10 +1,12 @@
 # Crystal Arena 3D — Study Session Edition
 
+> This project is awaiting SDK 11 migration. Check the [catalog status](../README.md#migration-status) before using the import instructions below.
+
 Independent Study Session copy of the asset-first Crystal Arena. The original Standard Study game is unchanged.
 
-## Import into StudyVerse Offline
+## Import after migration
 
-Use the Study Session game IDE with the Vanilla framework. Import the complete [Crystal Arena 3D Session – PlayCanvas](../study-session-games/crystal-arena-3d-playcanvas) folder from the StudyVerse Games repository on branch `main`, or select that folder from a fresh local checkout. Keep the root game metadata, source and all offline assets together. Do not import the entire repository, Standard Study edition or repository-level documentation, tests or development tools. The game folder deliberately contains only supported runtime files. Use Live Test to verify the imported module before saving or starting a study session.
+Use the Study Session game IDE with the Vanilla framework. Import the complete [Crystal Arena 3D Session – PlayCanvas](../study-session-games/crystal-arena-3d-playcanvas) folder under `games/study-session-games/` in [StudyVerse Offline](https://github.com/georgekarlr/studyverse-offline) on `main`, or select that folder from a fresh local checkout. Keep the root game metadata, source and all offline assets together. Do not import the entire repository, Standard Study edition or repository-level documentation, tests or development tools. The game folder deliberately contains only supported runtime files. Use Live Test to verify the imported module before saving or starting a study session.
 
 ## How to play
 
@@ -32,4 +34,4 @@ Settings preserve camera mode/distance, reduced motion, UI size, reading text si
 
 The source copy was taken from the working Standard Study baseline. The session manifest uses the public StudyVerse renderSession contract. The runtime uses public question and response data only; gameplay ownership is local. The new holder, central crystal and collectible are complete indexed assets generated offline by tools/generate-crystal-arena-session-assets.mjs. Do not generate geometry during play. See repository docs/crystal-arena-session-implementation-plan.md for the design and acceptance criteria.
 
-From the repository root, run `node --experimental-default-type=module --test tests/crystal-arena-session.test.mjs`. Development files live outside the importable game folder. Actual host compiler, real WebGL and device performance require separate validation.
+From the repository root, run `node --test games/tests/crystal-arena-session.test.mjs`. Development files live outside the importable game folder. Actual host compiler, real WebGL and device performance require separate validation.

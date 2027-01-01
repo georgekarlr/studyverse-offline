@@ -1,24 +1,6 @@
 # Playing the 3D WASM editions
 
-These seven games install separately alongside the originals. Choose a WASM edition to use WebAssembly for movement, collision checks and drawing detail. The games keep their original controls, study rules and graphics menus. Performance depends on the device, camera view and chosen graphics settings.
-
-## Import and play
-
-1. Open the **Standard Study** or **Study Session** game IDE and start a new project. Keep your existing game if you want both editions.
-2. Choose **Import from GitHub**, enter `https://github.com/georgekarlr/studyverse-games` and choose `main`.
-3. Select one complete game folder from the table. Keep the source, metadata and offline assets together.
-4. Save it as a separate module. Choose its **WASM** title when configuring a compatible study session.
-5. On the final configuration step, choose your graphics settings. For a lighter workload, try 30 FPS with dynamic resolution enabled and anti-aliasing off.
-
-| Game | Study mode and item type | Complete folder |
-| --- | --- | --- |
-| Car Parking 3D WASM | Standard, multiple choice | [Parking](../standard-study-games/car-parking-3d-wasm) |
-| Cargo Crane 3D WASM | Standard, matching | [Cargo](../standard-study-games/cargo-crane-3d-wasm) |
-| Maze Quest 3D WASM | Standard, multiple choice | [Maze](../standard-study-games/maze-3d-wasm) |
-| Crystal Arena 3D WASM | Standard, multiple select | [Crystal Arena](../standard-study-games/crystal-arena-3d-wasm) |
-| Crystal Arena 3D — Session WASM | Session, seven study item types | [Session Crystal Arena](../study-session-games/crystal-arena-3d-wasm) |
-| Boss Arena 3D WASM | Session, continuous encounters with immediate checking | [Boss Arena](../study-session-games/boss-arena-3d-wasm) |
-| Crystal Boss Arena 3D WASM | Session, Completion or Mastery with Check After Answering | [Crystal Boss Arena](../study-session-games/crystal-boss-arena-3d-wasm) |
+These notes describe retired WebAssembly editions. See the [PlayCanvas catalog](playcanvas-arenas.md) for the projects in StudyVerse Offline and their SDK 11 migration status.
 
 ## Choosing a camera in Boss Arena 3D WASM
 
@@ -87,9 +69,3 @@ In Maze Quest, Car Parking and Cargo Crane, the renderer keeps base meshes on th
 | Boss Arena and Crystal Boss Arena | Player acceleration, arena limits and projectile movement and hits |
 
 To use these updates with an earlier WASM installation, import the full updated WASM folder and save the new version. Keep the original edition available if you want to compare them. For a fair comparison, use the same device, study set, camera view and graphics settings.
-
-## Rebuilding the editions
-
-Maintainers can run `node tools/wasm-3d/build.mjs` from the repository root to compile both builds for each game, rebuild the scenery libraries and distribute the shared loader and renderer. Run this after changing the source models or environment layout so the stored bounds stay in sync. Each game loads one build at a time. Each module has a fixed 64 KiB memory and no imports. Keep the build tools outside the game folders. Existing installations and marketplace releases remain separate.
-
-For rendering-only updates, run `node tools/wasm-3d/sync-rendering.mjs`. Edit shared modules in the build tools and use the Crystal Boss Arena source for shared shaders, texture encoding and GPU timing. The sync step copies those modules into each applicable game. The [Phase 8 plan](wasm-3d-phase-8.md) describes the renderer boundaries.

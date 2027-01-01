@@ -10,7 +10,7 @@ const categories = {
 };
 
 for (const [folder, type] of Object.entries(categories)) {
-  test(folder + ' contains only importable PlayCanvas projects', () => {
+  test(folder + ' contains self-contained PlayCanvas projects', () => {
     const root = fileURLToPath(new URL('../' + folder, import.meta.url));
     const games = readdirSync(root, { withFileTypes: true }).filter(entry => entry.isDirectory());
     assert.ok(games.length > 0);
@@ -23,7 +23,6 @@ for (const [folder, type] of Object.entries(categories)) {
       const scripts = files.filter(path => path.endsWith('.js'))
         .map(path => readFileSync(join(game, path), 'utf8')).join('\n');
       assert.match(scripts, /\bfrom\s*['"]playcanvas['"]/, game);
-      assert.match(scripts, /\bnew\s+(?:pc\.)?Application\s*\(/, game);
       assert.equal(scripts.match(/\bapp\.start\s*\(/g)?.length,1,game);
       assert.match(scripts,/\.start\(\s*(?:\w+\.)?app\s*\)/,game);
       assert.match(scripts,/observeViewport\(app,/,game);

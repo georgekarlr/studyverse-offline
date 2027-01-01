@@ -1,10 +1,6 @@
 # Crystal Boss Arena 3D WASM performance guide
 
-## Get the updated game
-
-In StudyVerse Offline, open Games → Study Session Games. Use GitHub Import and select the Crystal Boss Arena 3D WASM folder on the main branch of [StudyVerse Games](https://github.com/georgekarlr/studyverse-games/tree/main/study-session-games/crystal-boss-arena-3d-wasm). If you have local edits, save a copy before pulling changes. Save the complete project with all its assets.
-
-Choose Completion or Mastery with Check After Answering. Start with Automatic graphics. For a marketplace update, rebuild the playable game, confirm that version in Live Test and update the existing publication. Previously installed copies keep their packaged runtime until updated.
+These notes describe retired WebAssembly editions. See the [PlayCanvas catalog](playcanvas-arenas.md) for the projects in StudyVerse Offline and their SDK 11 migration status.
 
 ## What changes while playing
 

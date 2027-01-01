@@ -10,11 +10,11 @@ import {towerPosition} from '../standard-study-games/crystal-arena-3d-playcanvas
 import {createTemple,createAssetPresentation} from '../standard-study-games/crystal-arena-3d-playcanvas/src/rendering/asset-scene.js';
 import {createCrystalPresentation} from '../standard-study-games/crystal-arena-3d-playcanvas/src/rendering/crystal-visuals.js';
 import {interpolateView} from '../standard-study-games/crystal-arena-3d-playcanvas/src/rendering/presentation-clock.js';
-const root='standard-study-games/crystal-arena-3d-playcanvas/';
+const root=new URL('../standard-study-games/crystal-arena-3d-playcanvas/',import.meta.url);
 test('packaged PlayCanvas objects support every question size',()=>{
  const pages={};
  for(const pkg of Object.values(PACKAGES)){
-  for(const page of pkg.pages) pages[page.path]=Uint8Array.from(readFileSync(root+page.path));
+  for(const page of pkg.pages) pages[page.path]=Uint8Array.from(readFileSync(new URL(page.path,root)));
  }
  const result=verifyCrystalAssets({objects:OBJECTS,packages:PACKAGES,pages,decodeObject,samplePalette,sampleTransfer,createArenaLayout,towerPosition,createTemple,createAssetPresentation,createCrystalPresentation,interpolateView});
  assert.equal(result.logicalPackages,30);assert.equal(result.variants,66);assert.equal(result.cases,198);assert.equal(result.maxGolems,100);

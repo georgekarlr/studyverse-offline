@@ -1,159 +1,216 @@
-// The module lexer already skips comments, strings and regular expressions.
-// Only prove simple, local bindings. An escaping reference keeps the whole
-// API, but never grants worker permissions on its own.
-const globals=new Set(['window','globalThis','self','defaultView']);
-const workerMethods=new Set(['runWasm','createPhysicsWorker','createPhysicsPool']);
-const identifier=/(?:[$_\p{ID_Continue}\u200c\u200d]|\\u(?:\{[\da-fA-F]{1,6}\}|[\da-fA-F]{4}))+/uy;
+import { parse, type AnyNode, type Identifier, type MemberExpression } from 'acorn';
+import { forEachReference } from './liveBindings';
+import type { TransformedJsModule } from './moduleGraphResolver';
 
-type Skip=(source:string,index:number,regex?:boolean,expression?:(index:number)=>number)=>number;
+const globals = new Set(['window','globalThis','self','defaultView']);
+const workerMethods = new Set(['runWasm','createPhysicsWorker','createPhysicsPool']);
+const inputDevices = new Set(['Keyboard','Mouse','TouchDevice']);
+type Fn = Extract<AnyNode,{type:'FunctionDeclaration'|'FunctionExpression'|'ArrowFunctionExpression'}>;
 
-export function assetReferences(source:string,skipLiteral:Skip) {
-  const hasAssets=source.includes('StudyVerseAssets') || source.includes('\\u');
+function property(node:MemberExpression) {
+  const key=node.property;
+  if (!node.computed && key.type==='Identifier') return key.name;
+  if (key.type==='Literal' && typeof key.value==='string') return key.value;
+}
+
+// Resolve dependencies only while compiling. Nothing in this index escapes
+// into the graph cache or into a guest. Import paths come from the same
+// validated resolver as the module factories.
+export function collectAssetUsage(
+  reachable:readonly string[],
+  sources:ReadonlyMap<string,{content:string}>,
+  modules:ReadonlyMap<string,TransformedJsModule>
+) {
   const methods=new Set<string>();
-  const aliases=new Map<string,number>();
-  let opaque=false,worker=false,probe=-1,wrappedProbe=-1,condition=-1,exported=-1;
-  function next(index:number) {
-    while (index<source.length) {
-      if (/\s/.test(source[index])) index++;
-      else if (source[index]==='/' && (source[index+1]==='/' || source[index+1]==='*'))
-        index=skipLiteral(source,index);
-      else break;
+  let opaque=false, worker=false;
+  const parents=new Map<AnyNode,AnyNode>();
+  const bindings=new Map<Identifier,Identifier>();
+  const reads=new Map<Identifier,Identifier[]>();
+  const exportsByPath=new Map<string,Map<string,Identifier>>();
+  const imports=new Map<Identifier,{path:string; name:string}>();
+  const roots=new Map<AnyNode,boolean>();
+  const indirect=new Set<Fn>();
+
+  function index(node:AnyNode, parent?:AnyNode, fn?:Fn) {
+    if (parent) parents.set(node,parent);
+    if (node.type==='MemberExpression') {
+      const key=property(node);
+      // A window may come from a document or another helper. A literal
+      // asset property still identifies the service without tracing its owner.
+      if (key==='defaultView' || key==='StudyVerseAssets') roots.set(node,key==='defaultView');
     }
-    return index;
-  }
-  function nameAt(index:number) {
-    identifier.lastIndex=index;
-    const token=identifier.exec(source)?.[0];
-    if (!token?.includes('\\')) return token;
-    return token.replace(/\\u(?:\{([\da-fA-F]+)\}|([\da-fA-F]{4}))/g,(_,long,short)=>
-      String.fromCodePoint(Math.min(0x10ffff,parseInt(long ?? short,16))));
-  }
-  function member(end:number) {
-    const op=next(end), optional=source.startsWith('?.',op);
-    const i=optional ? next(op+2) : op;
-    if (source[i]==='[') {
-      const start=next(i+1), quote=source[start];
-      if (quote!=="'" && quote!=='"') return;
-      const name=nameAt(start+1);
-      if (!name || source[identifier.lastIndex]!==quote) return;
-      const close=next(identifier.lastIndex+1);
-      if (source[close]===']') return {name,end:close+1};
-    } else if (optional || source[i]==='.') {
-      const name=nameAt(optional ? i : next(i+1));
-      if (name) return {name,end:identifier.lastIndex};
+    if (node.type==='FunctionDeclaration' || node.type==='FunctionExpression') fn=node;
+    if (fn && node.type==='Identifier' && (node.name==='arguments' || node.name==='eval')) indirect.add(fn);
+    for (const child of Object.values(node)) {
+      if (Array.isArray(child)) {
+        for (const item of child) if (item?.type) index(item,node,fn);
+      } else if (child?.type) index(child,node,fn);
     }
   }
-  // Only discard a test when the reference itself cannot escape. E.g.
-  // passing it to a function or indexing a parenthesized value stays opaque.
-  function trackTest(name:string,index:number,end:number) {
-    if (name==='typeof') {
-      probe=next(end);
-      if (source[probe]==='(') wrappedProbe=next(probe+1);
-    } else if (name==='if' || name==='while') {
-      const open=next(end);
-      let prev=index-1;
-      while (prev>=0 && /\s/.test(source[prev])) prev--;
-      if (source[open]==='(' && source[prev]!=='.' && source[prev]!=='/') {
-        condition=next(open+1);
-        if (source[condition]==='!') condition=next(condition+1);
+
+  function inspect(path:string) {
+    if (exportsByPath.has(path)) return exportsByPath.get(path)!;
+    const names=new Map<string,Identifier>();
+    exportsByPath.set(path,names);
+    const module=modules.get(path);
+    if (!module) return names;
+    const source=sources.get(path)!.content;
+    let program;
+    try {
+      program=parse(source,{ecmaVersion:'latest',sourceType:'module',allowReturnOutsideFunction:true});
+    } catch {
+      // The normal validation path reports invalid syntax. A partial editor
+      // buffer cannot establish a safe subset.
+      opaque=true;
+      return names;
+    }
+    for (const stmt of program.body) {
+      if (stmt.type==='ImportDeclaration') {
+        const target=module.imports.find(i=>i.specifier===stmt.source.value)?.resolvedPath;
+        if (target) for (const spec of stmt.specifiers) {
+          if (spec.type==='ImportSpecifier' && spec.imported.type==='Identifier')
+            imports.set(spec.local,{path:target,name:spec.imported.name});
+        }
+      } else if (stmt.type==='ExportNamedDeclaration') {
+        const decl=stmt.declaration;
+        if (decl?.type==='FunctionDeclaration' && decl.id) names.set(decl.id.name,decl.id);
+        if (decl?.type==='VariableDeclaration' && decl.kind==='const')
+          for (const d of decl.declarations) if (d.id.type==='Identifier') names.set(d.id.name,d.id);
       }
     }
+    index(program);
+    forEachReference(program,(id,decl)=>{
+      if (decl) {
+        bindings.set(id,decl);
+        let uses=reads.get(decl);
+        if (!uses) reads.set(decl,uses=[]);
+        uses.push(id);
+      } else if (id.name==='StudyVerseAssets' || globals.has(id.name)) roots.set(id,globals.has(id.name));
+    });
+    return names;
   }
-  function use(end:number,index:number){
-    const access=member(end);
-    if (!access) {
-      const op=next(end);
-      if (index===probe && source[op]!=='[' && !source.startsWith('?.',op)) return;
-      if (source[op]===')' && (index===condition ||
-          (index===wrappedProbe && !['.','[','?'].includes(source[next(op+1)])))) return;
-      if ((source.startsWith('&&',op) && source[op+2]!=='=') ||
-          (source[op]==='?' && !['.','?'].includes(source[op+1]))) return;
-      opaque=true;
+
+  function constant(id:Identifier) {
+    const decl=parents.get(id);
+    if (decl?.type==='VariableDeclarator' && decl.id===id) {
+      const statement=parents.get(decl);
+      if (statement?.type==='VariableDeclaration' && statement.kind==='const') return decl.init;
+    }
+  }
+
+  function callable(ref:AnyNode):Fn|undefined {
+    if (ref.type!=='Identifier') return;
+    let id=bindings.get(ref);
+    if (!id) return;
+    const imported=imports.get(id);
+    if (imported) id=inspect(imported.path).get(imported.name);
+    if (!id) return;
+    const decl=parents.get(id);
+    if (decl?.type==='FunctionDeclaration') {
+      // A mutable or exported reference can be replaced outside the call.
+      if (reads.get(id)?.some(r=>r!==ref && parents.get(r)?.type!=='CallExpression')) return;
+      return decl;
+    }
+    const value=constant(id);
+    if (value?.type==='ArrowFunctionExpression' || value?.type==='FunctionExpression') return value;
+  }
+
+  // A small factory can return a listener with its own cleanup state. Only
+  // trust a single literal return and a receiver used for static reads.
+  function returnedMethod(member:MemberExpression):Fn|undefined {
+    const key=property(member);
+    const id=member.object.type==='Identifier' && bindings.get(member.object);
+    if (!key || !id) return;
+    const init=constant(id);
+    if (init?.type!=='CallExpression') return;
+    for (const ref of reads.get(id) ?? []) {
+      const access=parents.get(ref);
+      if (access?.type!=='MemberExpression' || access.object!==ref || !property(access)) return;
+      const use=parents.get(access);
+      if (use?.type==='AssignmentExpression' || use?.type==='UpdateExpression' || use?.type==='UnaryExpression') return;
+    }
+    const factory=callable(init.callee);
+    if (factory?.body.type!=='BlockStatement') return;
+    const statements=factory.body.body;
+    const last=statements.at(-1);
+    if (last?.type!=='ReturnStatement' || last.argument?.type!=='ObjectExpression') return;
+    if (statements.slice(0,-1).some(s=>s.type!=='FunctionDeclaration' && s.type!=='VariableDeclaration' &&
+      s.type!=='ExpressionStatement')) return;
+    const props=last.argument.properties;
+    if (props.some(p=>p.type!=='Property' || p.computed || p.kind!=='init')) return;
+    const found=props.filter(p=>p.type==='Property' && p.key.type==='Identifier' && p.key.name===key);
+    if (found.length===1 && found[0].type==='Property') return callable(found[0].value);
+  }
+
+  const seenGlobals=new Set<Identifier>(),seenAssets=new Set<Identifier>();
+  function follow(id:Identifier, global:boolean) {
+    const seen=global ? seenGlobals : seenAssets;
+    if (seen.has(id)) return;
+    seen.add(id);
+    for (const ref of reads.get(id) ?? []) use(ref,global);
+  }
+
+  // Trace values through known local parameters, including listener targets
+  // and named project imports. Unknown calls, exports and dynamic indexing
+  // retain every method, without granting permission to create workers.
+  function use(node:AnyNode, global:boolean):void {
+    const parent=parents.get(node);
+    if (parent?.type==='ChainExpression') return use(parent,global);
+    if (parent?.type==='MemberExpression' && parent.object===node) {
+      const name=property(parent);
+      if (!name) {opaque=true;return;}
+      if (global) {
+        if (globals.has(name) && !roots.has(parent)) use(parent,true);
+      } else {
+        methods.add(name);
+        const call=parents.get(parent);
+        if (workerMethods.has(name) && call?.type==='CallExpression' && call.callee===parent) worker=true;
+      }
       return;
     }
-    methods.add(access.name);
-    if (workerMethods.has(access.name)) {
-      const call=next(access.end);
-      if (source[call]==='(' || (source.startsWith('?.',call) && source[next(call+2)]==='(')) worker=true;
-    }
-  }
-  // Accept const a = StudyVerseAssets and simple destructuring. Defaults,
-  // rest, nested patterns and exports are intentionally left to the fallback.
-  function binding(end:number) {
-    const start=next(end);
-    let i=start;
-    const keys:string[]=[];
-    let alias;
-    if (source[i]==='{') {
-      i=next(i+1);
-      while (source[i]!=='}') {
-        const key=nameAt(i);
-        if (!key) return;
-        keys.push(key);
-        i=next(identifier.lastIndex);
-        if (source[i]===':') {
-          if (!nameAt(next(i+1))) return;
-          i=next(identifier.lastIndex);
+    if ((parent?.type==='UnaryExpression' && ['typeof','!'].includes(parent.operator)) ||
+        (parent?.type==='LogicalExpression' && parent.operator==='&&' && parent.left===node) ||
+        ((parent?.type==='IfStatement' || parent?.type==='ConditionalExpression' ||
+          parent?.type==='WhileStatement') && parent.test===node)) return;
+    if (parent?.type==='VariableDeclarator' && parent.init===node) {
+      const decl=parents.get(parent);
+      if (decl?.type==='VariableDeclaration' && decl.kind==='const' &&
+          parents.get(decl)?.type!=='ExportNamedDeclaration') {
+        if (parent.id.type==='Identifier') return follow(parent.id,global);
+        if (!global && parent.id.type==='ObjectPattern') {
+          for (const prop of parent.id.properties) {
+            if (prop.type==='Property' && !prop.computed && prop.key.type==='Identifier' &&
+                prop.value.type==='Identifier') methods.add(prop.key.name);
+            else opaque=true;
+          }
+          return;
         }
-        if (source[i]===',') i=next(i+1);
-        else if (source[i]!=='}') return;
       }
-      i=next(i+1);
-    } else {
-      alias=nameAt(i);
-      if (!alias || globals.has(alias) || alias==='StudyVerseAssets') return;
-      i=next(identifier.lastIndex);
     }
-    if (source[i]!=='=') return;
-    const rhs=nameAt(next(i+1));
-    if (!rhs) return;
-    i=identifier.lastIndex;
-    if (globals.has(rhs)) {
-      const path=member(i);
-      if (path?.name!=='StudyVerseAssets') return;
-      i=path.end;
-    } else if (rhs!=='StudyVerseAssets') return;
-    const after=next(i);
-    if (after<source.length && !';,}'.includes(source[after]) &&
-        (!/[\r\n]/.test(source.slice(i,after)) || '.?[('.includes(source[after]))) return;
-    if (alias) aliases.set(alias,start);
-    for (const key of keys) methods.add(key);
-    return i;
-  }
-  function read(index:number) {
-    const name=nameAt(index);
-    if (!name) return index+1;
-    const end=identifier.lastIndex;
-    if (hasAssets || name==='typeof') trackTest(name,index,end);
-    if (name==='export') exported=next(end);
-    if (hasAssets && name==='const' && index!==exported) return binding(end) ?? end;
-    if (name==='StudyVerseAssets') use(end,index);
-    else if (globals.has(name)) {
-      const access=member(end);
-      if (access?.name==='StudyVerseAssets') {
-        use(access.end,index);
-        return access.end;
+    if (parent?.type==='AssignmentPattern' && parent.right===node && parent.left.type==='Identifier') {
+      const fn=parents.get(parent);
+      if ((fn?.type==='FunctionDeclaration' || fn?.type==='ArrowFunctionExpression' ||
+           fn?.type==='FunctionExpression') && !indirect.has(fn)) return follow(parent.left,global);
+    }
+    if (parent?.type==='NewExpression' && global && parent.callee.type==='Identifier' && parent.arguments[0]===node) {
+      const id=bindings.get(parent.callee), dep=id && imports.get(id);
+      if (dep?.path==='__builtin:playcanvas' && inputDevices.has(dep.name)) return;
+    }
+    if (parent?.type==='CallExpression' && parent.callee!==node) {
+      const fn=parent.callee.type==='MemberExpression' ? returnedMethod(parent.callee) : callable(parent.callee);
+      const pos=parent.arguments.findIndex(arg=>arg===node);
+      if (fn && !indirect.has(fn) && pos>=0 && !parent.arguments.slice(0,pos).some(arg=>arg.type==='SpreadElement')) {
+        const param=fn.params[pos];
+        if (param?.type==='Identifier') return follow(param,global);
       }
-      else if (!access && (index!==probe || source[next(end)]==='[' || source.startsWith('?.',next(end)))) opaque=true;
     }
-    return end;
+    opaque=true;
   }
-  // Only modules with a local alias need a second scan. This includes uses
-  // in functions declared before the binding and in template expressions.
-  function reference(index:number) {
-    const name=nameAt(index);
-    if (!name) return index+1;
-    const end=identifier.lastIndex;
-    trackTest(name,index,end);
-    if (aliases.has(name) && aliases.get(name)!==index) use(end,index);
-    return end;
+
+  for (const path of reachable) {
+    if (modules.has(path) && /StudyVerseAssets|window|globalThis|self|defaultView|\\u/.test(sources.get(path)!.content))
+      inspect(path);
   }
-  function result(){
-    if (aliases.size) for (let i=0;i<source.length;) {
-      const skip=skipLiteral(source,i,true,reference);
-      i=skip>i ? skip : reference(i);
-    }
-    return {methods:opaque ? undefined : methods,worker};
-  }
-  return {read,result};
+  for (const [root,global] of roots) use(root,global);
+  return {methods:opaque ? undefined : methods,worker};
 }

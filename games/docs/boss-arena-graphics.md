@@ -32,7 +32,7 @@ Runtime integration requires the existing StudyVerse Guest SDK. The shared lifec
 
 ## Developer verification
 
-Run `node --test tests/boss-arena-performance.test.mjs` with Node 22 or newer. Rebuild authored assets with `node tools/generate-boss-arena-assets.mjs` and check that generated resources are unchanged. Isolated Chromium WebGL2 smoke testing covers real resource loading, renderer startup, fixed display configuration and session launch; physical mobile profiling is still required.
+Run `node --test games/tests/boss-arena-performance.test.mjs` from the repository root. The original asset generator depends on retired sources. The current project includes the prepared assets. Isolated Chromium WebGL2 smoke testing covers real resource loading, renderer startup, fixed display configuration and session launch; physical mobile profiling is still required.
 
 Phase 4 uses an authored mipmapped floor-grid tile (line width can differ slightly from the former procedural grid), opaque-only shading, and validated backface culling on closed meshes. Ambiguous/open meshes remain double-sided. Consolidated same-material pieces retain their geometry and color; minor local material-grain differences are possible.
 

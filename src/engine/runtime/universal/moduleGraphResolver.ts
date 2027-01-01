@@ -1,6 +1,6 @@
 import { parse, type ImportDeclaration } from 'acorn';
 import {applyEdits, resolveLiveBindings, type SourceEdit} from './liveBindings';
-import {assetReferences} from './assetImports';
+import {collectAssetUsage} from './assetImports';
 import type { GameModuleFile } from '../../../types/study';
 import type { PackageBundleId } from '../localPackageBundles';
 import { UNIVERSAL_SDK_BUILTIN_ID, UNIVERSAL_SDK_PACKAGE_NAME } from './universalSdkContract';
@@ -187,8 +187,7 @@ function canPrecedeRegexLiteral(source: string, slashIndex: number): boolean {
   return '([{:;,?!=~+-*%&|^<>'.includes(prev.value);
 }
 
-export function skipJsTriviaOrLiteral(source: string, i: number, allowRegexCheck = true,
-  expressionToken?:(index:number)=>number): number {
+function skipJsTriviaOrLiteral(source: string, i: number): number {
   const ch = source[i];
   if (ch === '/' && source[i + 1] === '/') {
     let j = i + 2;
@@ -200,7 +199,7 @@ export function skipJsTriviaOrLiteral(source: string, i: number, allowRegexCheck
     while (j < source.length && !(source[j] === '*' && source[j + 1] === '/')) j++;
     return Math.min(source.length, j + 2);
   }
-  if (ch === '/' && allowRegexCheck && canPrecedeRegexLiteral(source, i)) {
+  if (ch === '/' && canPrecedeRegexLiteral(source, i)) {
     let j = i + 1;
     let inClass = false;
     while (j < source.length) {
@@ -237,7 +236,7 @@ export function skipJsTriviaOrLiteral(source: string, i: number, allowRegexCheck
         while (j < source.length && depth > 0) {
           const inner = source[j];
           if (inner === "'" || inner === '"' || inner === '`' || inner === '/') {
-            const nextPos = skipJsTriviaOrLiteral(source, j, true,expressionToken);
+            const nextPos = skipJsTriviaOrLiteral(source, j);
             if (nextPos > j) {
               j = nextPos;
               continue;
@@ -245,7 +244,7 @@ export function skipJsTriviaOrLiteral(source: string, i: number, allowRegexCheck
           }
           if (inner === '{') depth++;
           else if (inner === '}') depth--;
-          j=expressionToken ? expressionToken(j) : j+1;
+          j++;
         }
         continue;
       }
@@ -268,7 +267,7 @@ function readTopLevelStatementEnd(source: string, start: number): number {
   while (i < source.length) {
     const ch = source[i];
     if (ch === "'" || ch === '"' || ch === '`' || ch === '/') {
-      const skipped = skipJsTriviaOrLiteral(source, i, true);
+      const skipped = skipJsTriviaOrLiteral(source, i);
       if (skipped > i) {
         i = skipped;
         continue;
@@ -297,7 +296,7 @@ function readBalancedParenEnd(source: string, openParenIdx: number): number {
   while (i < source.length && depth > 0) {
     const ch = source[i];
     if (ch === "'" || ch === '"' || ch === '`' || ch === '/') {
-      const skipped = skipJsTriviaOrLiteral(source, i, true);
+      const skipped = skipJsTriviaOrLiteral(source, i);
       if (skipped > i) {
         i = skipped;
         continue;
@@ -439,7 +438,7 @@ export function transformUniversalModuleSource(
 
     // Comments, strings, templates, regexes pass through untouched
     if (ch === "'" || ch === '"' || ch === '`' || ch === '/') {
-      const next = skipJsTriviaOrLiteral(source, i, true);
+      const next = skipJsTriviaOrLiteral(source, i);
       if (next > i) {
         out += source.slice(i, next);
         if (ch !== '/') atStatementStart = false;
@@ -932,22 +931,19 @@ export function createPackageDependencyLock(
   };
 }
 
-function inspectRuntimeUsage(
+function inspectWorkerUsage(
   source: string,
   filePath: string
 ) {
   const diagnostics: ModuleGraphDiagnostic[] = [];
   let usesWorkerBlob = false;
-  const assets=assetReferences(source,skipJsTriviaOrLiteral);
-  // Most modules have no asset or worker references. Avoid another scan
-  // after transforming those modules, especially large generated levels.
-  if (!['Worker','StudyVerseAssets','window','globalThis','self','defaultView','\\u'].some(s=>source.includes(s)))
-    return {usesWorkerBlob,diagnostics,...assets.result()};
+  // Worker policy is independent of whether a file needs asset helpers.
+  if (!source.includes('Worker')) return {usesWorkerBlob,diagnostics};
   let i = 0;
   while (i < source.length) {
     const ch = source[i];
     if (ch === "'" || ch === '"' || ch === '`' || ch === '/') {
-      const next = skipJsTriviaOrLiteral(source, i, true,assets.read);
+      const next = skipJsTriviaOrLiteral(source, i);
       if (next > i) {
         i = next;
         continue;
@@ -1009,9 +1005,9 @@ function inspectRuntimeUsage(
         }
       }
     }
-    i=assets.read(i);
+    i++;
   }
-  return {usesWorkerBlob,diagnostics,...assets.result()};
+  return {usesWorkerBlob,diagnostics};
 }
 
 interface GraphInput {
@@ -1116,7 +1112,7 @@ function analyzeGraph(opts: GraphInput, files: Map<string, TransformedJsModule>,
   const sdkImports=new Set<string>();
   const playCanvasImports=new Set<string>();
   const requiredBundleIdsSet = new Set<PackageBundleId>();
-  const usage=new Map<string,ReturnType<typeof inspectRuntimeUsage>>();
+  const usage=new Map<string,ReturnType<typeof inspectWorkerUsage>>();
 
   for (const file of opts.files) {
     if (!file.path.toLowerCase().endsWith('.js')) {
@@ -1130,7 +1126,7 @@ function analyzeGraph(opts: GraphInput, files: Map<string, TransformedJsModule>,
     }, undefined, ids);
     files.set(file.path, transformed);
     diagnostics.push(...transformed.diagnostics);
-    const features=inspectRuntimeUsage(file.content,file.path);
+    const features=inspectWorkerUsage(file.content,file.path);
     diagnostics.push(...features.diagnostics);
     usage.set(file.path,features);
     const deps: string[] = [];
@@ -1178,16 +1174,13 @@ function analyzeGraph(opts: GraphInput, files: Map<string, TransformedJsModule>,
 
   // Validate the whole workspace, but ship only code reachable from an
   // entry point. A spare example must not expand the package or its CSP.
-  let requiresWorkerBlob=false,usesAssetWorker=false;
-  let assetMethods=opts.isHtmlEntry ? undefined : new Set<string>();
+  const assets=collectAssetUsage(reachableFiles,fileByPath,files);
+  const usesAssetWorker=assets.worker;
+  const assetMethods=opts.isHtmlEntry ? undefined : assets.methods;
+  let requiresWorkerBlob=false;
   for (const path of reachableFiles) {
     const features=usage.get(path);
-    if (features) {
-      requiresWorkerBlob ||= features.usesWorkerBlob;
-      usesAssetWorker ||= features.worker;
-      if (!features.methods) assetMethods=undefined;
-      else if (assetMethods) for (const method of features.methods) assetMethods.add(method);
-    }
+    if (features) requiresWorkerBlob ||= features.usesWorkerBlob;
     for (const imp of files.get(path)?.imports ?? []) {
       if (imp.resolvedPath===UNIVERSAL_SDK_BUILTIN_ID) {
         for (const name of imp.namedImports ?? []) sdkImports.add(name);
