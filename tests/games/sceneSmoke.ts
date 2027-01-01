@@ -84,8 +84,9 @@ async function openScene(game:string,mod:Module,canvas:ReturnType<typeof canvasS
       dispose(){scene.dispose();assets.dispose();}};
   }
   if (game==='boss-arena') {
-    const stage=await mod('scene').openArena(canvas,fail,()=>{},signal);
-    const assets=await mod('arena-asset-store').loadArenaAssets(stage.app,signal);
+    const recovery:boolean[]=[];
+    const stage=await mod('scene').openArena(canvas,fail,(lost:boolean)=>recovery.push(lost),signal);
+    const assets=await mod('arena-asset-store').loadArenaAssets(stage,signal);
     const scene=mod('scene').createScene(stage,assets);
     const player={x:0,z:3.8,heading:Math.PI},boss={x:0,z:-1.8,heading:0};
     const skills=mod('arena-skills').createArenaSkills({player,boss});
@@ -97,7 +98,20 @@ async function openScene(game:string,mod:Module,canvas:ReturnType<typeof canvasS
       scene.render({...motion.view(),...skills.view(),player,boss,t,presentationDt:dt,
         camera:camera.view(),reducedMotion:false,victory:0},encounter.view());
     }
-    await scene.prepare(()=>render(0),false,signal);
+    await scene.prepare(()=>render(0),signal);
+    // A new loss supersedes any previous pending redraw. Resume once,
+    // after the restored device has submitted the original scene.
+    for(let i=0;i<2;i++){
+      stage.app.graphicsDevice.fire('devicelost');
+      assert.equal(stage.prepare(),null);
+      stage.app.graphicsDevice.fire('devicerestored');
+      assert.equal(stage.app.renderNextFrame,true);
+      assert.equal(stage.prepare(),null);
+    }
+    assert.deepEqual(recovery,[true,true]);
+    stage.app.tick(0);
+    assert.deepEqual(recovery,[true,true,false]);
+    assert.ok(stage.prepare());
     assert.equal(stage.app.root.findComponents('anim').length,mobile?9:18);
     assert.equal(stage.app.root.findComponents('anim').filter((a:any)=>a.entity.findComponent('render').layers.length).length,2);
     return {app:stage.app,clock:stage.clock,draw(){
@@ -174,8 +188,16 @@ export async function checkScene(root:string,folder:string,compiled:CompiledMult
       const painted=models.map(m=>m.material as StandardMaterial).filter(m=>m.diffuseVertexColor||m.emissiveVertexColor);
       assert.ok(painted.length>0);
       if(game==='boss-arena'){
-        assert.ok(renders.some(c=>c.enabled && c.entity.enabled && c.receiveShadows && !c.castShadows),
-          'The arena floor and scenery must remain visible at every detail level');
+        const floor=renders.find(c=>c.entity.name==='Arena 0')?.meshInstances[0];
+        assert.ok(floor?.visible && floor.mesh?.vertexBuffer.format.hasColor);
+        assert.ok((floor.material as StandardMaterial).useLighting);
+        assert.equal(lights.length,1);
+        assert.equal(lights[0].intensity,1.12);
+        assert.equal(lights[0].castShadows,false);
+        assert.ok(renders.every(c=>!c.castShadows && !c.receiveShadows));
+        assert.ok(models.filter(m=>m.skinInstance).every(m=>(m.material as StandardMaterial).useLighting));
+        assert.equal(renders.find(c=>c.entity.name==='Ground contacts')?.meshInstances[0].instancingCount,2);
+        assert.ok(renders.filter(c=>c.entity.name.startsWith('Effect ')).length===6);
       }
       assert.ok(painted.every(m=>m.vertexColorGamma),'Display-space vertex colors must be decoded before lighting');
       if(mobile){

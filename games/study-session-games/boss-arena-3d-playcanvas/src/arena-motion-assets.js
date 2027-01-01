@@ -18,3 +18,6 @@ export function sampleMotionTrack(track,progress,out){
  for(let k=0;k<track.stride;k++)out[k]=track.values[j+k]+(track.values[j+track.stride+k]-track.values[j+k])*a;
  return out;
 }
+
+// Authored curves are independent of the meshes used to draw the spell.
+export const effectMotion=decodeMotionLibrary({"version":1,"kind":"effects","tracks":{"echo":{"count":1,"stride":6,"values":[0,0.35,0,0.7,0.75,0,0.65,0.7,1.1,0,0,0]}},"curves":{"phase":{"count":1,"stride":3,"values":[1.75,0.45,0,1.2,1.1,0.8]},"warning":{"count":1,"stride":3,"values":[0.6,0.65,0,0.95,1,0.8]},"flare":{"count":1,"stride":3,"values":[1.88,0.42,0,1.7,1.32,0.65]},"release":{"count":1,"stride":2,"values":[1.75,3.4,1.1,3.7]},"life":{"count":1,"stride":5,"values":[1.8,0,0,0.12,0,1.15,0.8,0.75,0.21,0.9]},"victory":{"count":1,"stride":1,"values":[0.45,1.3]}}},'effects');

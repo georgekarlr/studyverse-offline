@@ -18,7 +18,7 @@ export function createContacts(app){
   mesh.setPositions(positions);mesh.setColors32(new Uint8Array(colors));
   mesh.setIndices(indices);mesh.update();
   material.useLighting=false;material.useSkybox=false;
-  material.emissive.set(.04,.055,.092);
+  material.diffuse.set(.04,.055,.092);
   material.blendType=BLEND_NORMAL;
   material.opacityVertexColor=true;material.opacityVertexColorChannel='a';
   material.depthWrite=false;material.update();

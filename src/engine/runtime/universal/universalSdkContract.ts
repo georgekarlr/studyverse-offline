@@ -88,7 +88,7 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   },
   {
     name: 'observeViewport',
-    summary: 'Use observeViewport(app, callback, options) on a CSS-sized canvas for actual PlayCanvas backing dimensions. The observer uses a fixed resolution between changes where supported and enforces pixel and dimension limits. Set autoFallback:true to keep resize notifications with native automatic resolution if CSS sizing cannot be confirmed. Use the returned setLimits({maxDpr, maxDimension, maxPixels, scale, adaptive}) to update only the supplied limits in place. The first argument must be the PlayCanvas application.',
+    summary: 'Use observeViewport(app, callback, options) on a CSS-sized canvas for actual PlayCanvas backing dimensions. The observer uses a fixed resolution between changes where supported and enforces pixel and dimension limits. Set resizeOnDraw:true to defer observed CSS and display density changes to the next draw on a fixed-resolution canvas. Set autoFallback:true to keep resize notifications with native automatic resolution if CSS sizing cannot be confirmed. Use the returned setLimits({maxDpr, maxDimension, maxPixels, scale, adaptive}) to update only the supplied limits in place. The first argument must be the PlayCanvas application.',
   },
   {
     name: 'createSettings',

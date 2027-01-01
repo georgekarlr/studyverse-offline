@@ -700,7 +700,21 @@ const services: Record<UniversalSdkExportName, ServiceSource> = {
       try {binding.apply();} finally {measuring=false;}
       return report(force);
     }
-    function changed(){measure(false);}
+    // A fixed backing store is cleared by a resize. On demand-driven
+    // scenes, retain the last image across skipped frames and coalesce
+    // browser chrome, density and orientation changes into the next draw.
+    let pendingResize=null;
+    function resizeOnDraw(){
+      if (device.contextLost || app.xr?.active || !(app.autoRender || app.renderNextFrame)) return;
+      pendingResize.off();
+      pendingResize=null;
+      measure(false);
+    }
+    function changed(){
+      if (closed) return;
+      if (fixed && opts.resizeOnDraw && last?.width && last?.height) pendingResize??=app.on('framerender',resizeOnDraw);
+      else measure(false);
+    }
     // A window can move between displays without a CSS size change.
     function watchDensity(){
       const query=fixed && window.matchMedia?.('(resolution: '+(window.devicePixelRatio || 1)+'dppx)');
@@ -719,6 +733,7 @@ const services: Record<UniversalSdkExportName, ServiceSource> = {
     function dispose(destroyed){
       if (closed) return;
       closed=true;
+      pendingResize?.off();
       observer?.disconnect();
       densityQuery?.removeEventListener('change',densityChanged);
       window.removeEventListener('resize',changed);

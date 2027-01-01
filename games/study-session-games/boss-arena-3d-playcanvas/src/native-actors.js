@@ -15,40 +15,45 @@ function tracks(resource,common){
   return result;
 }
 
-// All animation times come from the presentation clock. Seeking native layers
-// on a rendered tick also handles pause, reduced motion and skipped frames.
+// Only transition between exclusive clips with the SAME joint targets.
+// Travel adds a vertical offset. Charge, quiet actions and decorative
+// channels each drive a different subset and need independent weights.
+function channel(name){
+  if(name==='dash'||name==='blink')return 'mobility';
+  if(name==='dash_travel'||name==='blink_travel')return 'travel';
+  if(/^(dash|blink|orb|smash)_/.test(name))return 'guardianAction';
+  if(name==='appear'||name==='disperse')return 'summonAction';
+  return name;
+}
 function animator(root,clips){
   root.addComponent('anim',{activate:false,playing:false});
   const anim=root.anim,base=anim.addLayer('Body');
-  const bind=clips.get('bind');
-  if(!bind){
-    base.assignAnimation('gait',clips.get('gait'),1,false);
-    base.play('gait');
-    let last=-1;
-    return {gait(t){
-      if(t===last)return;
-      last=t;base.activeStateCurrentTime=t;anim.update(0);
-    }};
-  }
-  base.assignAnimation('bind',bind,1,false);
-  // Some actions animate only a few joints. Bind the full set once so a
-  // finished action always returns its limbs to the rest pose. A layer at
-  // zero weight retains its cached time, with no keyframes to resample.
-  const channels=new Map();
+  base.assignAnimation('bind',clips.get('bind'),1,false);
+  const channels=new Map(),states=new Map();
   for(const [name,track] of clips){
     if(name==='bind')continue;
-    const layer=anim.addLayer(name,0,null,ANIM_LAYER_ADDITIVE);
-    layer.assignAnimation(name,track,1,false);
-    channels.set(name,{layer,frame:0,time:-1});
+    const key=channel(name);
+    let slot=channels.get(key);
+    if(!slot){
+      const layer=anim.addLayer(key,0,null,ANIM_LAYER_ADDITIVE);
+      slot={layer,name,frame:0,time:-1};
+      channels.set(key,slot);
+    }
+    slot.layer.assignAnimation(name,track,1,false);
+    states.set(name,slot);
   }
   base.play('bind');
-  for(const [name,slot] of channels)slot.layer.play(name);
-  let frame=1,changed=true;
+  for(const slot of channels.values())slot.layer.play(slot.name);
+  let frame=1,changed=true,transition=true;
   function play(name,time,weight=1){
     if(!(weight>0))return;
-    const slot=channels.get(name);
+    const slot=states.get(name);
     if(!slot)throw Error('Missing character action.');
     const layer=slot.layer;
+    if(slot.name!==name){
+      layer.transition(name,0);
+      slot.name=name;slot.time=-1;transition=true;
+    }
     slot.frame=frame;
     if(layer.weight!==weight){layer.weight=weight;changed=true;}
     const t=Math.max(0,Math.min(1,time));
@@ -60,14 +65,16 @@ function animator(root,clips){
         slot.layer.weight=0;changed=true;
       }
     }
-    if(changed)anim.update(0);
-    frame++;changed=false;
+    // PlayCanvas retires the previous clip once elapsed time exceeds the
+    // transition duration. Cross zero without advancing the encounter clock.
+    if(changed)anim.update(transition?Number.EPSILON:0);
+    frame++;changed=transition=false;
   }
   return {play,apply};
 }
 
 function createActor(app,model,material){
-  const node=model.asset.resource.instantiateRenderEntity({castShadows:true,receiveShadows:true});
+  const node=model.asset.resource.instantiateRenderEntity({castShadows:false,receiveShadows:false});
   const render=node.findComponent('render'),mesh=render.meshInstances[0];
   mesh.material=material;
   // Enclose the full swing, including the guardian's raised arms. Avoid
@@ -98,7 +105,7 @@ export async function loadActors(app,signal,roster,loadPairs,low){
   material.diffuseVertexColor=true;material.vertexColorGamma=true;
   material.specular.set(0,0,0);material.update();
   const detail=roster.filter(entry=>entry[2]);
-  let closed=false,detailsRequested=false,bytes=0;
+  let closed=false,bytes=0;
   function release(asset){
     if(app.graphicsDevice){asset.unload();app.assets.remove(asset);}
   }
@@ -113,15 +120,11 @@ export async function loadActors(app,signal,roster,loadPairs,low){
       const resource=asset.resource,mesh=resource.renders[0]?.resource.meshes[0];
       const clips=tracks(resource,common);
       if(resource.renders.length!==1||!mesh?.skin||resource.data.gltf.meshes[0].name!==name||
-        (!clips.has('gait')&&!clips.has('appear'))||(!name.startsWith('golem')&&!clips.has('bind')))
+        (!clips.has('gait')&&!clips.has('appear'))||!clips.has('bind'))
         throw Error('Incomplete arena character.');
       models.set(name,{asset,radius,clips,slots:[],used:0});
       bytes+=meta.byteLength;
     }catch(e){release(asset);throw e;}
-  }
-  function upgrade(){
-    detailsRequested=true;
-    return loadPairs(detail,signal,([name,radius],abort)=>read(name,radius,models.get(name+'Low').clips,abort));
   }
   function dispose(){
     if(closed)return;
@@ -134,14 +137,9 @@ export async function loadActors(app,signal,roster,loadPairs,low){
   }
   try{
     await loadPairs(roster,signal,([name,radius,tiered],abort)=>read(tiered?name+'Low':name,radius,null,abort));
-    if(!low)await upgrade();
+    if(!low)await loadPairs(detail,signal,([name,radius],abort)=>read(name,radius,models.get(name+'Low').clips,abort));
   }catch(e){dispose();throw e;}
-  function begin(lowPower){
-    // A player can raise quality without restarting. Continue using the
-    // resident rig until the optional detail geometry has finished loading.
-    if(!lowPower&&!detailsRequested&&detail.length){
-      upgrade().catch(()=>{if(!closed&&!signal.aborted)console.warn('Detailed character models unavailable.');});
-    }
+  function begin(){
     for(const model of models.values())model.used=0;
   }
   function acquire(name,lite){
@@ -151,12 +149,10 @@ export async function loadActors(app,signal,roster,loadPairs,low){
     if(!actor.render.layers.length)actor.resume();
     return actor;
   }
-  // Boss phases need one rig per model. Crowds can request specific counts
-  // for their detail levels. The opening frame parks the unused rigs.
-  function prepareRoster(counts){
-    for(const [name,model] of models){
-      const count=counts?(counts[name]??0):1;
-      while(model.slots.length<count){
+  // Warm one of each rig. The opening frame parks the unused skins.
+  function prepareRoster(){
+    for(const model of models.values()){
+      if(!model.slots.length){
         const actor=createActor(app,model,material);
         model.slots.push(actor);
         actor.node.anim.update(0);

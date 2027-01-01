@@ -63,8 +63,11 @@ export function renderSession(ctx){
   }
   function exit(){if(latest)ctx.requestExit(latest.revision);}
   function error(text){failed=true;notice('Arena unavailable',text,[['Exit session',exit]]);}
-  function graphicsContext(lost){settingsTransition.invalidatePreparation();graphicsLost=lost;graphicsNotice.hidden=!lost;graphicsText.textContent=lost?'Graphics paused. Restoring the arena…':'';input?.release();motion.stopMovement();framePacing.reset();lastRenderCost=0;prev=0;simulation.reset();if(!lost){if(menuOpen)lastRenderedAt=lastPresentationAt=null;pendingDiscard=pendingSimulation=pendingHud=pendingGap=pendingDebt=0;wasActive=false;if(overlay.hidden)canvas.focus({preventScroll:true});}drawHud();}
-  function graphicsFailure(text){graphicsLost=true;failed=true;graphicsNotice.hidden=false;graphicsText.textContent='Graphics recovery unavailable. Your accepted study progress is retained. '+text;input?.release();motion.stopMovement();drawHud();}
+  function graphicsContext(lost){settingsTransition.invalidatePreparation();graphicsLost=lost;root.classList.toggle('ba-restoring',lost);graphicsNotice.hidden=!lost;graphicsText.textContent=lost?'Graphics paused. Restoring the arena…':'';input?.release();motion.stopMovement();framePacing.reset();lastRenderCost=0;prev=0;simulation.reset();if(!lost){if(menuOpen)lastRenderedAt=lastPresentationAt=null;pendingDiscard=pendingSimulation=pendingHud=pendingGap=pendingDebt=0;wasActive=false;if(overlay.hidden)canvas.focus({preventScroll:true});}drawHud();}
+  // A slow device may restore after the timeout. Keep the pause reversible.
+  function graphicsFailure(text){
+    graphicsText.textContent='Graphics recovery is taking longer than expected. Your accepted study progress is retained. '+text;
+  }
   function canUse(){return latest?.checkMode==='after_answering'&&['completion','mastery'].includes(latest.encounter?.mode);}
   const studyFlow=createStudyFlow({ctx,encounter,panel,getState:()=>latest,open,close,notice,exit,onFeedback:feedback=>{const previousEnergy=skills.view().energy;skills.reward(feedback);const energy=skills.view().energy,gain=energy-previousEnergy;if(gain>0)arenaCue.show(energy===100?'Ascension ready':'+'+gain+' Ascension energy',t,2.1,3);}});
   lifetime.own(()=>studyFlow.dispose());
@@ -145,7 +148,7 @@ export function renderSession(ctx){
     const options=createArenaMenuSections();menuOptions=options.root;
     const gameplay=options.add('gameplay','Gameplay'),display=options.add('display','Display'),layout=options.add('controls','Controls');
     gameplay.append(renderSessionOverview(latest,encounter.view(),skills.view()));
-    display.append(element('p','ba-ux-muted','Automatic scene detail · up to 1.2 million pixels. Adjust FPS, resolution, shadows and edge smoothing in the StudyVerse game menu.'));
+    display.append(element('p','ba-ux-muted','Character detail is set when the arena opens. Adjust FPS, resolution, ground shadows and edge smoothing in the StudyVerse game menu.'));
     display.append(element('p','ba-ux-muted','The interface, controls, icons and text retain native screen resolution. Detailed HUD is enabled by default and can be changed independently.'));
     const timing=telemetry.view();if(timing){display.append(element('p','ba-ux-muted',`Recent active frames (${timing.frames} samples): ${timing.fps.toFixed(1)} FPS · p95 ${timing.p95.toFixed(1)} ms · worst ${timing.max.toFixed(1)} ms · ${timing.longFrames} frames ≥50 ms.`),element('p','ba-ux-muted',`Worst renderer CPU ${timing.worstCpu.toFixed(1)} ms · simulation ${timing.worstSimulation.toFixed(1)} ms · HUD ${timing.worstHud.toFixed(1)} ms · callback gap ${timing.worstCallback.toFixed(1)} ms · simulation backlog ${timing.maxDebt.toFixed(1)} ms · discarded ${timing.dropped.toFixed(1)} ms.`),element('p','ba-ux-muted',`Worst scenery visibility ${timing.worstVisibility.toFixed(1)} ms · character/effect assembly ${timing.worstAssembly.toFixed(1)} ms · engine render CPU ${timing.worstSubmission.toFixed(1)} ms.`));}
     const actionStats=telemetry.actions();if(actionStats.length){const details=element('details'),summary=element('summary','','Frame stability by action');details.append(summary,element('p','ba-ux-muted','Action groups overlap. Each row shows session samples since the last display change; intervals include browser scheduling, not just graphics. Worst values may come from different frames.'));for(const a of actionStats)details.append(element('p','ba-ux-muted',a.label+' · '+a.frames+' frames · '+a.longFrames+' long · worst '+a.worst.toFixed(1)+' ms · CPU '+a.cpu.toFixed(1)+' · assembly '+a.assembly.toFixed(1)+' · engine render CPU '+a.submission.toFixed(1)+' · simulation '+a.simulation.toFixed(1)+' · backlog '+a.debt.toFixed(1)+' ms · max '+a.draws+' draws · '+(a.uploads/1024).toFixed(1)+' KiB upload · '+a.growth+' buffer/scratch growth'));display.append(details);}
@@ -260,13 +263,13 @@ export function renderSession(ctx){
     stage=await openArena(canvas,graphicsFailure,graphicsContext,assetAbort.signal);
     if(disposed){stage.dispose();return;}
     lifetime.own(()=>stage.dispose());
-    const assets=await loadArenaAssets(stage.app,assetAbort.signal,(done,total)=>{if(!disposed){loadingMeter.max=total;loadingMeter.value=done;loadingText.textContent=done===total?'Preparing graphics…':'Preparing offline arena · '+done+'/'+total;}});
+    const assets=await loadArenaAssets(stage,assetAbort.signal,(done,total)=>{if(!disposed){loadingMeter.max=total;loadingMeter.value=done;loadingText.textContent=done===total?'Preparing graphics…':'Preparing offline arena · '+done+'/'+total;}});
     if(disposed){assets.dispose();return;}lifetime.own(()=>assets.dispose());
     root.style.setProperty('--ba-art','url("'+assets.uiUrl+'")');root.style.setProperty('--ba-hud-art','url("'+assets.hudUrl+'")');
     const art=new Image(),hudArt=new Image();art.src=assets.uiUrl;hudArt.src=assets.hudUrl;await Promise.all([art.decode(),hudArt.decode()]);if(disposed)return;
     scene=createScene(stage,assets);
     if(disposed){scene.dispose();return;}lifetime.own(()=>scene?.dispose());
-    await scene.prepare(prepareMenuFrame,reducedMotion,assetAbort.signal);
+    await scene.prepare(prepareMenuFrame,assetAbort.signal);
     if(disposed)return;
     loading=false;loadingNotice.remove();root.classList.remove('ba-loading');simulation.reset();prev=0;drawHud();
     if(overlay.hidden)canvas.focus({preventScroll:true});if(!disposed)stage.clock.start(loop);

@@ -1636,6 +1636,34 @@ test('A failed resize notification keeps the native app registered through pause
   assert.equal(device.hasEvent('resizecanvas'),false);
 });
 
+test('Deferred viewport changes coalesce until a real draw and clean up on disposal',t=>{
+  let notify!:()=>void;
+  class Observer {constructor(callback:()=>void){notify=callback;} observe(){} disconnect(){}}
+  const {sdk,app,device,runCleanups}=performanceApp(loadGuestSdkInMockEnv({observer:Observer}));
+  t.after(runCleanups);
+  const canvas=Object.assign(device.canvas,{width:800,height:600,clientWidth:800,clientHeight:600});
+  let resizes=0;
+  Object.assign(device,{resizeCanvas(w:number,h:number){canvas.width=w;canvas.height=h;resizes++;}});
+  Object.assign(app,{setCanvasResolution(mode:string){app.resolutionMode=mode;}});
+  app.autoRender=false;
+  const sizes:number[]=[];
+  const view=sdk.observeViewport(app,({backingWidth}:{backingWidth:number})=>sizes.push(backingWidth),{resizeOnDraw:true});
+  const before=resizes;
+  canvas.clientWidth=640;notify();app.step(16);
+  canvas.clientWidth=480;notify();app.step(16);
+  assert.equal(canvas.width,800);
+  assert.equal(resizes,before);
+  device.contextLost=true;app.renderNextFrame=true;app.step(16);
+  assert.equal(canvas.width,800);
+  device.contextLost=false;app.renderNextFrame=true;app.step(16);
+  assert.deepEqual(sizes,[800,480]);
+  assert.equal(resizes,before+1);
+  canvas.clientWidth=320;notify();view.dispose();
+  app.renderNextFrame=true;app.step(16);
+  assert.deepEqual(sizes,[800,480]);
+  app.fire('destroy');
+});
+
 test('Adaptive viewports retain the last rendered image until the next real draw',t=>{
   for (const manual of [false,true]){
     const {device,applyGraphics,runCleanups,sdk,create,stepRaf,mockWindow}=nativeAppTest();

@@ -111,3 +111,6 @@
 @container arena (min-width:360px) and (min-height:340px){
  .ba-root.ba-detailed-hud .ba-meter-caption,.ba-root.ba-detailed-hud .ba-aegis-label{font-size:11px}
 }
+
+.ba-root.ba-restoring{background:radial-gradient(ellipse at center,#23374e,#0e192c)}
+.ba-root.ba-restoring .ba-scene{visibility:hidden}

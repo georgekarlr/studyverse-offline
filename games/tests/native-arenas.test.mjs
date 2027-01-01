@@ -8,6 +8,7 @@ import {
 import {loadActors} from '../standard-study-games/crystal-arena-3d-playcanvas/src/native-actors.js';
 import {loadPairs} from '../standard-study-games/crystal-arena-3d-playcanvas/src/rendering/asset-stream.js';
 import {presentCharacter} from '../standard-study-games/crystal-arena-3d-playcanvas/src/rendering/character.js';
+import {loadActors as loadBossActors} from '../study-session-games/boss-arena-3d-playcanvas/src/native-actors.js';
 import {animateCharacter,ROSTER} from '../study-session-games/boss-arena-3d-playcanvas/src/arena-characters.js';
 
 const folder=game=>new URL('../'+game+'-3d-playcanvas/',import.meta.url);
@@ -37,7 +38,7 @@ async function arena(dir,roster,low,run){
   }};
   let models;
   try{
-    models=await loadActors(app,controller.signal,roster,loadPairs,low);
+    models=await (dir===boss?loadBossActors:loadActors)(app,controller.signal,roster,loadPairs,low);
     models.begin(low);
     await run(models,reads);
     models.finish();
@@ -224,6 +225,33 @@ for(const low of [true,false])test('boss phases, spell anchors and summons at '+
       }
       world.reducedMotion=false;
       near(initial,draw());
+    }
+  });
+});
+
+test('native transitions leave no travel offset, charge scale or cast motion in the next pose',async()=>{
+  await arena(boss,ROSTER,true,async(models,reads)=>{
+    const loaded=reads.length;
+    models.begin(false);
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(reads.length,loaded,'the startup profile must not trigger detail reads during play');
+    for(const [kind,name] of [['guardian','guardian1'],['hero','hero0'],['crystal','crystal0']]){
+      const original=models.acquire(name,true),fresh=models.acquire(name,true);
+      const actor={state:'appear',id:2,clock:.12,age:.55,gait:.32};
+      const world={t:.45,phase:1,moving:1,bossMoving:1,swing:{progress:.48},
+        guardianAction:{kind:'dash_travel',progress:.6}};
+      animateCharacter(original,kind,actor,world,1,1);
+      world.guardianAction={kind:'blink_travel',progress:.4};
+      animateCharacter(original,kind,actor,world,1,2);
+      if(kind==='guardian'){
+        const layer=original.node.anim.findLayer('travel');
+        assert.equal(layer.activeState,'blink_travel');
+        assert.equal(layer.transitioning,false);
+      }
+      world.guardianAction={kind:'orb_warning',progress:.37};
+      actor.state='charge';world.reducedMotion=true;
+      for(const rig of [original,fresh])animateCharacter(rig,kind,actor,world,1,3);
+      near(pose(original),pose(fresh));
     }
   });
 });
