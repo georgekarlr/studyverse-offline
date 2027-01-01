@@ -7,16 +7,13 @@ import type {AssetBackupEntry} from './assetBackupEntries';
 import {buildProjectAssetRuntime,hasWasmAsset,selectInlineAssets} from './assets/guestAssetRuntime';
 import {
   fitsGuestDocumentBudget,
-  buildGuestCleanupHostScript,
-  buildGuestTeardownScript,
-  GUEST_MENU_SOURCE,
   buildGuestConsoleCaptureScript,
   buildGuestModuleLoaderScript,
-  buildGuestPolicyAndDiagnosticsScript,
   composeSandboxHtmlDocument,
   safeJsonForInlineScript,
 } from './universal/sandboxBootstrap';
-import { buildAdvisoryRuntimePolicy, type AdvisoryRuntimePolicy } from './universal/resourceBudget';
+import {guestServices} from './universal/guestServices';
+import type { AdvisoryRuntimePolicy } from './universal/resourceBudget';
 
 export type SessionSourceOptions=LocalEngineSourceProject&LocalEngineBundles&{codeOptimizer?:RunnableCodeOptimizer;runtimePolicy?:Partial<AdvisoryRuntimePolicy>};
 
@@ -33,6 +30,7 @@ export function prepareSessionSandboxDocument(source:SessionSourceOptions,token:
   if(validateProjectFiles(source.framework,project.files,project.entryFile,true,source.analysis).some(d=>d.severity==='error'))throw Error('Fix session project diagnostics before preview.');
   const compiled=compileMultiFileRuntime({...source,files:project.files,entryFile:project.entryFile,opaqueModuleIds:true});
   const json=safeJsonForInlineScript;
+  const services=guestServices(compiled);
   const assetRuntime=buildProjectAssetRuntime(compiled.resolvedGraph,'token',source.assetManifest,assets);
   const playCanvas = compiled.resolvedGraph.requiredBundleIds.includes('playcanvas');
   const html = composeSandboxHtmlDocument({
@@ -42,8 +40,8 @@ export function prepareSessionSandboxDocument(source:SessionSourceOptions,token:
     cspOptions:{allowWasm:compiled.requiresWasm || hasWasmAsset(source.assetManifest),allowWorkerBlob:compiled.requiresWorkerBlob},
     scriptBody:`  const token=${json(token)},version=${SESSION_PROTOCOL_VERSION},container=document.getElementById('game-root');
   let state=null,started=false,disposed=false,cleanup=null;
-  ${buildGuestCleanupHostScript(compiled.requiresWorkerBlob)}
-  ${GUEST_MENU_SOURCE}
+  ${services.cleanupHost}
+  ${services.menu}
   ${compiled.assetBytes ? 'let sessionAssetsInstalled=false;' : ''}
   const listeners=new Set(),clockListeners=new Set();
   function notifyClock(){
@@ -51,12 +49,7 @@ export function prepareSessionSandboxDocument(source:SessionSourceOptions,token:
   }
   const send=(type,fields={})=>window.parent.postMessage({version,token,type,...fields},'*');
   const report=error=>send('STUDYVERSE_SESSION_ERROR',{message:String(error&&error.message||error).slice(0,1000)});
-  ${buildGuestPolicyAndDiagnosticsScript({
-    diagnosticEventType: 'STUDYVERSE_SESSION_DIAGNOSTIC',
-    // A PlayCanvas report identifies its own device, even in multi-canvas scenes.
-    sendExpr: 'send',
-    policy: { ...buildAdvisoryRuntimePolicy(), ...(source.runtimePolicy ?? {}) },
-  })}
+  ${services.monitoring('STUDYVERSE_SESSION_DIAGNOSTIC',source.runtimePolicy,'send')}
   ${assetRuntime}
   ${captureConsole?buildGuestConsoleCaptureScript('STUDYVERSE_SESSION_CONSOLE'):''}
   function close(){
@@ -67,7 +60,7 @@ export function prepareSessionSandboxDocument(source:SessionSourceOptions,token:
     window.removeEventListener('unhandledrejection',onRejection);
     window.removeEventListener('pagehide',onPageHide);
     try{if(typeof cleanup==='function')cleanup();}catch(e){report(e);}
-    finally { ${buildGuestTeardownScript(assetRuntime)} }
+    ${services.teardown ? `finally { ${services.teardown} }` : ''}
     container.replaceChildren();
     send('STUDYVERSE_SESSION_DISPOSED');
   }
@@ -103,7 +96,7 @@ export function prepareSessionSandboxDocument(source:SessionSourceOptions,token:
   function receive(event){
     const d=event.data;
     if(event.source!==window.parent||!d||d.token!==token||d.version!==version||disposed)return;
-    if (d.type==='STUDYVERSE_GAME_MENU') {__menuPause.set(d.paused);return;}
+    ${services.menuMessage}
     if(d.type==='STUDYVERSE_SESSION_DISPOSE'){close();return;}
     ${compiled.assetBytes ? `if(d.type==='STUDYVERSE_SESSION_ASSETS'){
       if(started || sessionAssetsInstalled)return;

@@ -24,7 +24,7 @@ const measureImages = String.raw`
   }
 `;
 
-export function buildModelRuntime(needsMeasurement: boolean) {
+export function buildModelRuntime(needsMeasurement: boolean,byteCache:boolean) {
   return String.raw`
   ${needsMeasurement ? measureImages : ''}
   // A different texture limit does not change rigid geometry. Ask the
@@ -98,6 +98,7 @@ export function buildModelRuntime(needsMeasurement: boolean) {
     };
   }
 
+  ${byteCache ? String.raw`
   // Use the guest's existing evictable byte budget for quality changes.
   // Never keep a second unbudgeted copy on the container or its unload hook.
   function __rememberModelBytes(group,revision,contents){
@@ -108,12 +109,13 @@ export function buildModelRuntime(needsMeasurement: boolean) {
     __changeCache(__cachedEncodedEntries,path,{path,revision,byteLength,bytes:new Uint8Array(contents),model:group});
     __evictUnprotectedEncodedCache(path);
   }
+  ` : ''}
   function __forgetModel(groups,base,group){
     if (group.live.size || group.pending || groups.get(base)!==group) return;
     groups.delete(base);
-    const path=group.path;
+    ${byteCache ? `const path=group.path;
     if (__cachedEncodedEntries.get(path)?.model===group && !__isPathProtected(path))
-      __changeCache(__cachedEncodedEntries,path);
+      __changeCache(__cachedEncodedEntries,path);` : ''}
   }
   function __rememberModel(groups,base,group,size,asset){
     group.live.set(size,asset);
@@ -178,11 +180,11 @@ export function buildModelRuntime(needsMeasurement: boolean) {
       group ??= {path:clean,layout,live:new Map(),pending:0,edge:0,first:0};
       group.pending++;
       try {
-        const cached=__cachedEncodedEntries.get(clean);
+        ${byteCache ? `const cached=__cachedEncodedEntries.get(clean);
         if (cached?.model===group && cached.revision===revision && !__isPathProtected(clean)) {
           cached.queue?.touch(cached);
           buffer=cached.bytes.buffer;
-        }
+        }` : ''}
         const contents=buffer || await __readAssetBuffer(clean,{
           signal:controller.signal,priority:opts.priority,revision,cache:false
         },true);
@@ -224,7 +226,7 @@ export function buildModelRuntime(needsMeasurement: boolean) {
           registry.remove(asset);
           return {edge:group.edge,buffer:contents};
         }
-        __rememberModelBytes(group,revision,contents);
+        ${byteCache ? '__rememberModelBytes(group,revision,contents);' : ''}
         __rememberModel(groups,base,group,selected,asset);
         return {asset,selected,edge:group.edge,buffer:contents};
       } finally {

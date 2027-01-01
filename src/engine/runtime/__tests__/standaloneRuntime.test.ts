@@ -59,6 +59,77 @@ test('Standard replay and final exit release SDK resources without installing a 
   assert.deepEqual([root.calls,root.released],[1,6]);
 });
 
+test('Play Again cancels the old load, releases leases and URLs, and reuses only the inline source',async t=>{
+  const file={path:'star.png',mediaType:'image/png',byteLength:4,dataBase64:'dGVzdA=='};
+  const manifest=[{path:file.path,mimeType:file.mediaType,byteLength:file.byteLength}];
+  const html=buildRunnableAppHtml({...project,sourceCode:`
+    export function renderGame(ctx){
+      const r=ctx.container, api=window.StudyVerseAssets, run=++r.run;
+      r.apis.push(api);
+      api.acquireLease('star.png');
+      r.url=api.getObjectUrl('star.png',{revision:String(run)});
+      r.stage=api.loadProgressive({background:['star.png'],load(){r.loaded.push(run);}});
+      if(run===2) return ()=>api.dispose();
+    }`},{manifest,block:()=>'<script id="studyverse-inline-assets" type="application/json">[]</script>'});
+  const root={run:0,loaded:[] as number[],apis:[] as any[],url:Promise.resolve(''),stage:Promise.resolve<any>(null)};
+  const reset=new EventTarget();
+  const block={textContent:JSON.stringify([file]),remove:t.mock.fn()};
+  const doc=Object.assign(new EventTarget(),{getElementById:(id:string)=>id==='game-root'?root:
+    id==='sv-standalone-reset'?reset:id==='studyverse-inline-assets'?block:null});
+  const win=Object.assign(new EventTarget(),{parent:{postMessage:(event:unknown)=>assert.fail(JSON.stringify(event))}});
+  const pending=new Map<number,()=>void>(),urls=new Set<string>();
+  let seq=0;
+  class Url {
+    static createObjectURL(){const url='blob:sample/'+root.run;urls.add(url);return url;}
+    static revokeObjectURL(url:string){urls.delete(url);}
+  }
+  const decode=t.mock.method(Uint8Array,'fromBase64');
+  const script=html.slice(html.lastIndexOf('<script>')+8,html.lastIndexOf('</script>'));
+  new Function('window','document','URL','requestIdleCallback','cancelIdleCallback',script)(
+    win,doc,Url,(fn:()=>void)=>{pending.set(++seq,fn);return seq;},(id:number)=>pending.delete(id));
+  const results=[];
+  for(let run=1;run<=5;run++){
+    if(run>1) reset.dispatchEvent(new Event('click'));
+    const stage=await root.stage;
+    results.push(stage.finished);
+    assert.equal(await root.url,'blob:sample/'+run);
+    assert.deepEqual([...urls],['blob:sample/'+run]);
+    assert.equal(pending.size,1);
+    const api=root.apis[run-1];
+    assert.equal(api.getStats().leasedCount,1);
+    (await api.readBytes(file.path)).fill(0);
+    assert.equal(await api.readText(file.path),'test');
+    if (run>1) await assert.rejects(root.apis[run-2].readBytes(file.path),/disposed/);
+  }
+  for(const ready of pending.values())ready();
+  assert.deepEqual((await Promise.all(results)).map(s=>s.phase),['cancelled','cancelled','cancelled','cancelled','complete']);
+  assert.deepEqual(root.loaded,[5]);
+  assert.equal(block.remove.mock.callCount(),1);
+  assert.equal(decode.mock.callCount(),1);
+  win.dispatchEvent(new Event('pagehide'));
+  assert.equal(urls.size,0);
+  for(const api of root.apis){
+    assert.equal(api.getStats().disposed,true);
+    assert.equal(api.getStats().leasedCount,0);
+  }
+});
+
+test('SDK cleanup, policy and diagnostic dependencies are selected independently',()=>{
+  function preview(name:string) {
+    const sourceCode=`import {${name}} from 'studyverse/sdk'; export function renderGame(){return ${name}();}`;
+    return buildMultiFileSandboxSrcDoc({...project,sourceCode,token:'t',publicItemPayload:{}});
+  }
+  const lifecycle=preview('createLifecycle');
+  assert.match(lifecycle,/function runRegisteredSdkCleanups/);
+  assert.doesNotMatch(lifecycle,/__pendingFrameStats|workingSetBudgetBytes/);
+  const caps=preview('detectCapabilities');
+  assert.match(caps,/Object.defineProperty\(window,'__STUDYVERSE_POLICY__'/);
+  assert.doesNotMatch(caps,/__pendingFrameStats|function runRegisteredSdkCleanups/);
+  const diagnostics=preview('reportGraphicsDiagnostic');
+  assert.match(diagnostics,/__pendingFrameStats/);
+  assert.doesNotMatch(diagnostics,/workingSetBudgetBytes|function runRegisteredSdkCleanups/);
+});
+
 test('Only unused asset services disappear, including for Standard exports',()=>{
   for (const [code,expected] of [
     ['const text="StudyVerseAssets";',false],

@@ -19,11 +19,11 @@ import { compileMultiFileRuntime } from './multiFileBundler';
 import type { LocalEngineBundle } from './runtime/localEngineBundle';
 import type { PackageBundleId } from './runtime/localPackageBundles';
 import { buildSandboxCspPolicy, type SandboxCspOptions } from './runtime/sandboxPolicy';
-import { buildProjectAssetRuntime } from './runtime/assets/guestAssetRuntime';
-import { needsSdkCleanup } from './runtime/universal/guestSdkSource';
+import { buildProjectAssetRuntime, INLINE_SOURCE } from './runtime/assets/guestAssetRuntime';
+import { guestServices } from './runtime/universal/guestServices';
 import type { AssetDescriptorEntry } from './runtime/assets/scopedAssetBroker';
-import { buildGuestCleanupHostScript, buildGuestModuleLoaderScript, fitsUtf8Budget, PLAYCANVAS_HEADER } from './runtime/universal/sandboxBootstrap';
-import {STANDARD_STANDALONE_CSS,STANDARD_STANDALONE_SETUP} from './runtime/standardStandalonePresentation';
+import { buildGuestModuleLoaderScript, fitsUtf8Budget, PLAYCANVAS_HEADER } from './runtime/universal/sandboxBootstrap';
+import {STANDARD_STANDALONE_CSS,standardStandaloneSetup} from './runtime/standardStandalonePresentation';
 import { RunnableAppManifestSchema } from './schemas';
 
 export const MAX_RUNNABLE_APP_BYTES = 14 * 1024 * 1024;
@@ -136,9 +136,9 @@ export function buildRunnableAppHtml(opts: BuildRunnableAppOptions, inline?: {
   } = compiled;
   const playCanvas = resolvedGraph.requiredBundleIds.includes('playcanvas');
   const deliver=compiled.assetBytes && inline;
-  const assetRuntime=buildProjectAssetRuntime(resolvedGraph,'__token',inline?.manifest,inline?.manifest);
+  const assetRuntime=buildProjectAssetRuntime(resolvedGraph,'__token',inline?.manifest,'standalone');
   const useHost = playCanvas || requiresWorkerBlob || !!inline;
-  const cleanup = useHost || needsSdkCleanup(resolvedGraph.sdkImports);
+  const services=guestServices(compiled);
   const head = useHost
     ? standardRunnableHead({allowWasm: requiresWasm, allowWorkerBlob: requiresWorkerBlob}, playCanvas)
     : '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8" />\n';
@@ -197,7 +197,7 @@ ${configBlock}
   var __banner = document.getElementById('sv-standalone-banner');
   var __bannerText = document.getElementById('sv-standalone-text');
   var __resetBtn = document.getElementById('sv-standalone-reset');
-  ${STANDARD_STANDALONE_SETUP}
+  ${standardStandaloneSetup(services.managed)}
   ${htmlEntry?"if(__standalonePresentation)document.documentElement.classList.add('sv-html-entry');":''}
 
   function __reportError(err) {
@@ -233,25 +233,33 @@ ${configBlock}
     }
   };
 
-  ${cleanup ? buildGuestCleanupHostScript(compiled.requiresWorkerBlob) : ''}
-  ${assetRuntime}
-  ${deliver ? `{
-    const block = document.getElementById('studyverse-inline-assets');
-    __installInlineAssets(JSON.parse(block.textContent));
-    block.remove();
-  }` : ''}
+  ${services.cleanupHost}
+  ${assetRuntime ? `let __currentAssets;
+  Object.defineProperty(window,'StudyVerseAssets',{get:()=>__currentAssets});` : ''}
+  ${deliver ? 'const __embeddedSources=new Map();'+INLINE_SOURCE : ''}
   var __cleanupFn = null;
 
-  function __mountApp() {
+  function __unmountApp() {
     if (typeof __cleanupFn === 'function') {
       try { __cleanupFn(); } catch (_e) {}
       __cleanupFn = null;
     }
-    ${cleanup ? 'runRegisteredSdkCleanups();' : ''}
+    ${services.release}
+    ${assetRuntime ? '__currentAssets?.dispose();' : ''}
+  }
+
+  function __mountApp() {
+    __unmountApp();
     __submitted = false;
     if (__banner) __banner.classList.remove('visible');
     __container.innerHTML = '';
     try {
+      ${assetRuntime}
+      ${deliver ? `if (!__embeddedSources.size) {
+        const block = document.getElementById('studyverse-inline-assets');
+        __installInlineAssets(JSON.parse(block.textContent));
+        block.remove();
+      }` : ''}
       ${buildGuestModuleLoaderScript(moduleFactories)}
       ${beforeEntry}
       var __entryExports = load(${JSON.stringify(entryModuleId)});
@@ -264,14 +272,13 @@ ${configBlock}
   if (__resetBtn) {
     __resetBtn.addEventListener('click', ${htmlEntry?'function(){window.location.reload();}':'__mountApp'});
   }
-  ${cleanup ? `function __onAppPageHide(ev){
+  function __onAppPageHide(ev){
     if (ev && ev.persisted) return;
     window.removeEventListener('pagehide',__onAppPageHide);
-    if (typeof __cleanupFn==='function') {try {__cleanupFn();} catch(_e) {} __cleanupFn=null;}
-    runRegisteredSdkCleanups();
-    ${assetRuntime ? '__disposeUniversalAssets();' : ''}
+    __unmountApp();
+    ${deliver ? '__embeddedSources.clear();' : ''}
   }
-  window.addEventListener('pagehide',__onAppPageHide);` : ''}
+  window.addEventListener('pagehide',__onAppPageHide);
   __mountApp();
 })();
 </script>

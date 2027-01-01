@@ -3,7 +3,8 @@ import { test, type TestContext } from 'node:test';
 import { PIXELFORMAT_DXT1, PIXELFORMAT_DXT3, PIXELFORMAT_DXT5, PIXELFORMAT_RGBA8, TextureUtils } from 'playcanvas';
 import { validateUniversalAssetBytes } from '../assets/assetFormatRegistry';
 import { assetLayout } from '../assets/assetLayout';
-import { buildGuestAssetRuntimeScript } from '../assets/guestAssetRuntime';
+import { buildGuestAssetRuntimeScript,buildProjectAssetRuntime } from '../assets/guestAssetRuntime';
+import { resolveModuleGraph } from '../universal/moduleGraphResolver';
 import { loadGuestSdkInMockEnv, nativeAppTest, performanceApp } from './playCanvasHarness';
 
 const MiB=1024**2;
@@ -12,6 +13,52 @@ function background(t:TestContext){
   t.mock.timers.enable({apis:['setTimeout']});
   return async()=>{t.mock.timers.tick(20);await turn();};
 }
+
+test('A custom image reader can prefetch and revisit a zone after a quality change without a native decoder',async t=>{
+  const tick=background(t);
+  const file={path:'star.png',mediaType:'image/png',dataBase64:'dGVzdA=='};
+  const manifest=[{path:file.path,mimeType:file.mediaType,width:1,height:1,byteLength:4}];
+  for(const progressive of [false,true]) {
+    const content=`import {createWorldStreamer} from 'studyverse/sdk';
+      const assets=window.StudyVerseAssets;
+      export function start(options){
+        assets.setTextureQuality('high');
+        return createWorldStreamer({...options, loadAsset(path){
+          ${progressive ? 'return assets.loadProgressive({required:[path],load:name=>assets.readBytes(name)});' :
+            'return assets.readBytes(path);'}
+        }});
+      }`;
+    const graph=resolveModuleGraph({entryFile:'main.js',files:[{path:'main.js',content}]});
+    const source=buildProjectAssetRuntime(graph,'"test"',manifest,[file]);
+    assert.doesNotMatch(source,/__decodeBitmap|__loadTexture|__textureSizes|__dispatchTx/);
+    const env=nativeAppTest(source+'\n__installInlineAssets('+JSON.stringify([file])+');');
+    const {create,device,mockWindow,sdk}=env;
+    Object.assign(device,{maxTextureSize:4096});
+    const app=create();
+    const api=mockWindow.StudyVerseAssets as any;
+    try {
+      const calls:string[]=[];
+      api.setTextureQuality('high');
+      const world=sdk.createWorldStreamer({app,manageGpuAssets:true,
+        zones:[{id:'start',neighbors:['next']},{id:'next',requiredAssets:[file.path]}],
+        async loadAsset(path:string,signal:AbortSignal,priority:string) {
+          calls.push(priority);
+          const load=(key:string)=>api.readBytes(key,{signal,priority});
+          if(progressive)await api.loadProgressive({required:[path],signal,load});
+          else await load(path);
+          return {gpuSize:4,dispose(){}};
+        }});
+      await world.transitionTo('start');await tick();
+      assert.deepEqual(calls,['background']);
+      await world.transitionTo('next');
+      api.setTextureQuality('performance');
+      await world.transitionTo('start');await tick();
+      await world.transitionTo('next');
+      assert.deepEqual(calls,['background']);
+      world.dispose();
+    } finally {app.destroy();env.runCleanups();api.dispose();}
+  }
+});
 
 test('Neighbors and scenery share one allowance, charge a common path once and skip large items',async t=>{
   const tick=background(t);

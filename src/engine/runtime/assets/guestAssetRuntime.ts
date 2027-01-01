@@ -4,8 +4,8 @@ import { cacheRuntime, urlApi, protectionRuntime, protectionApi, RELEASE_URLS } 
 import { APP_ASSET_REGISTRY, NATIVE_SOURCE, ASSET_PRIORITY, SHARED_REQUESTS, PLAYCANVAS_ASSET_RUNTIME } from './playCanvasAssetRuntime';
 import { projectWasmRuntime } from './physicsWorkerRuntime';
 import { buildModelRuntime } from './modelRuntime';
-import { IMAGE_RUNTIME, KTX_RUNTIME, RASTER_RUNTIME, TEXTURE_LIMITS, TEXTURE_POLICY, TEXTURE_REGISTRY, TEXTURE_RUNTIME } from './textureRuntime';
-import { ASSET_HINTS, ASSET_JOBS, ASSET_LANES, ASSET_TURNS, BITMAP_BUDGET, BITMAP_LANES, PROGRESSIVE_ASSET_RUNTIME } from './progressiveAssetRuntime';
+import { IMAGE_RUNTIME, KTX_RUNTIME, RASTER_RUNTIME, TEXTURE_LIMITS, TEXTURE_POLICY, TEXTURE_REGISTRY, TEXTURE_RUNTIME, TEXTURE_SIZING } from './textureRuntime';
+import { ASSET_HINTS, ASSET_JOBS, ASSET_LANES, assetTurns, BITMAP_BUDGET, BITMAP_LANES, PROGRESSIVE_ASSET_RUNTIME } from './progressiveAssetRuntime';
 import { COLLECT_STREAM, ddsRuntime, DISPOSE_JOBS, READ_LARGE_ASSET, READ_RANGES, streamAssetSource, STREAM_CREDIT } from './largeGameRuntime';
 import { LOD_SELECTION, RESIDENT_LOD, STREAMED_LOD } from './lodRuntime';
 import type { ResolvedModuleGraph } from '../universal/moduleGraphResolver';
@@ -56,23 +56,40 @@ export function selectInlineAssets<T extends AssetFormat>(entries:readonly T[]|u
   return selected?.length ? selected : undefined;
 }
 
+// A standalone document holds only the immutable inline sources across runs.
+// Keep this factory outside the mount closure so it cannot retain a game.
+export const INLINE_SOURCE=String.raw`
+  // Keep just one representation of each inline asset. Replacing the getter
+  // drops its encoded string, including for DDS and object URL consumers.
+  function __inlineSource(encoded) {
+    return {get bytes(){
+      const bytes=Uint8Array.fromBase64(encoded,{lastChunkHandling:'strict'});
+      Object.defineProperty(this,'bytes',{value:bytes});
+      return bytes;
+    }};
+  }
+`;
+
 // Only omit the broker when every readable path is delivered inline.
 // Session previews can mix embedded assets with a host-backed library.
 export function buildProjectAssetRuntime(graph:ResolvedModuleGraph,tokenExpr:string,
-  manifest?:readonly AssetDescriptorEntry[],inline?:readonly {path:string}[]) {
+  manifest?:readonly AssetDescriptorEntry[],inline?:readonly {path:string}[] | 'standalone') {
   if (!graph.usesAssetApi) return '';
   const methods=graph.assetMethods, basis=graph.requiredBundleIds.includes('basis');
-  let inlineOnly=false;
-  if (inline?.length && manifest?.length) {
+  const replay=inline==='standalone';
+  let inlineOnly=replay;
+  if (!replay && inline?.length && manifest?.length) {
     const paths=new Set(inline.map(entry=>entry.path));
     const reads=byteSelector(methods,basis);
     inlineOnly=manifest.every(entry=>paths.has(entry.path) || !reads(entry));
   }
-  return buildGuestAssetRuntimeScript({tokenExpr,manifest,methods,basis,inlineOnly});
+  return buildGuestAssetRuntimeScript({tokenExpr,manifest,methods,basis,inlineOnly,replay});
 }
 
 export interface GuestAssetRuntimeOptions {
   readonly inlineOnly?:boolean;
+  /** The Standard export owns the immutable sources and swaps the API on replay. */
+  readonly replay?:boolean;
   /** JavaScript variable expression holding the sandbox token inside the guest script. */
   readonly tokenExpr: string;
   readonly basis?: boolean;
@@ -196,13 +213,17 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   const ranges=paced || uses('readRange');
   // Only public whole-file readers and GLB image variants retain encoded
   // copies. Object URLs and path ownership each have a separate lifetime.
-  const byteCache=variantModels || (broker && (uses('readBytes') || uses('readArrayBuffer')));
+  const byteCache=broker && (variantModels || uses('readBytes') || uses('readArrayBuffer'));
   const cache=byteCache || (transport && urls);
-  const turns=stream || progressive;
+  const turns=(broker && stream) || progressive;
+  const watchVisibility=byteCache || progressive;
   const shared=native || textures || urls;
-  const priority=shared || stream;
+  const priority=shared || (broker && stream);
   const policy=textures || variantModels;
   const limits=policy || uses('setTextureQuality') || uses('getTextureLimit');
+  // The compiler includes getMetadata for world streaming, even when
+  // all downloads are handled by a custom loader.
+  const sizing=policy || (limits && uses('getMetadata'));
   const controls=transport || jobs || limits || uses('setMemoryPressure');
   const lanes=large || bitmaps || basis;
   const work=jobs || policy || paced || (withWasm && withPhysics);
@@ -257,8 +278,9 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   ${work ? ASSET_JOBS : ''}
   ${transport || progressive ? 'const __maxConcurrentGuestRequests=4, __chunkBytes=1024*1024;' : ''}
   ${lanes || progressive ? BITMAP_BUDGET : ''}
-  ${turns ? ASSET_TURNS : ''}
-  ${textures || progressive ? `const __rasterTypes=new Set(${JSON.stringify(RASTER_TYPES)});` : ''}
+  ${turns ? assetTurns(progressive) : ''}
+  ${sizing ? TEXTURE_SIZING : ''}
+  ${sizing || progressive ? `const __rasterTypes=new Set(${JSON.stringify(RASTER_TYPES)});` : ''}
   ${progressive ? PROGRESSIVE_ASSET_RUNTIME : ''}
   ${streamedLod ? STREAMED_LOD+'__refreshStreamedTier();' : ''}
   ${limits ? TEXTURE_LIMITS : ''}
@@ -269,13 +291,13 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     ${streamedLod ? '__refreshStreamedTier();' : ''}
     if (__underPressure) {
       ${cache ? '__evictUnprotectedEncodedCache();' : ''}
-      ${turns ? '__syncAssetTurns();' : ''}
+      ${progressive ? '__syncAssetTurns();' : ''}
     }
   }
-  ${byteCache || turns ? String.raw`
+  ${watchVisibility ? String.raw`
   function __onAssetVisibility() {
     if (__assetDisposed) return;
-    ${turns ? '__syncAssetTurns();' : ''}
+    ${progressive ? '__syncAssetTurns();' : ''}
     ${byteCache ? `if (document.hidden) {
       const before=__cacheBytes;
       __trimCache(0,null,true);
@@ -305,9 +327,12 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   const cleanup=`
     ${registry ? CLOSE_APPS : ''}
     ${protectedPaths ? '__disposeProtection();' : ''}
-    ${byteCache || turns ? `if (typeof document!=='undefined') document.removeEventListener?.('visibilitychange',__onAssetVisibility);` : ''}
+    ${watchVisibility ? `if (typeof document!=='undefined') document.removeEventListener?.('visibilitychange',__onAssetVisibility);` : ''}
     ${work ? '__stopLargeGameWork();' : ''}
   `;
+  const publish=options.replay ? '__currentAssets=__studyVerseAssetsApi;' : `
+  if (!Object.hasOwn(window,'StudyVerseAssets'))
+    Object.defineProperty(window, 'StudyVerseAssets', {value:__studyVerseAssetsApi});`;
   if (!transport) return String.raw`
   ${common.trim()}
   function __installInlineAssets(items){
@@ -318,8 +343,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     __assetDisposed=true;
     ${cleanup.trim()}
   }
-  if (!Object.hasOwn(window,'StudyVerseAssets')) {
-    Object.defineProperty(window, 'StudyVerseAssets',{value:Object.freeze({
+  const __studyVerseAssetsApi=Object.freeze({
       ${discovery}
       ${callbacks.trim()}
       ${uses('release') || protectedPaths ? `release:path=>{
@@ -331,8 +355,8 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
         encodedCachedBytes:0,cachedUrlCount:0,cachedUrlBytes:0,trimmedCacheBytes:0,streamedBytes:0,rangeReads:0,
         compiledWasmCount:0,pinnedBytes:0,leasedCount:${protectedPaths ? '__leasesByToken.size' : '0'},pendingRequests:0,queuedRequests:0,disposed:__assetDisposed}),
       dispose:__disposeUniversalAssets
-    })});
-  }
+  });
+  ${publish}
 `;
 
   return String.raw`
@@ -351,7 +375,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   ${basis ? `const __queueBasis=__assetLane(32), __ktxLayout=${ktxLayout.toString()};`+KTX_RUNTIME : ''}
   ${textures ? TEXTURE_RUNTIME : ''}
   ${dds ? ddsRuntime(byteCache,broker) : ''}
-  ${variantModels ? buildModelRuntime(models.some(entry => !entry.modelGpu)) : ''}
+  ${variantModels ? buildModelRuntime(models.some(entry => !entry.modelGpu),byteCache) : ''}
   ${withWasm ? projectWasmRuntime(uses('runWasm'),withPhysics,uses('createPhysicsPool')) : ''}
   ${shared ? SHARED_REQUESTS : ''}
   ${native || textures ? NATIVE_SOURCE : ''}
@@ -360,7 +384,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     ? __policy.encodedCacheBudgetBytes
     : 48 * 1024 * 1024;` : ''}
   const __v2RangeSupported = ${broker ? "__policy?.v2RangeSupported !== false" : "true"};
-  const __inlineAssetStore = new Map();
+  const __inlineAssetStore = ${options.replay ? '__embeddedSources' : 'new Map()'};
   let __cacheBytes=0, __urlBytes=0, __urlCount=0, __pinnedBytes=0;
   ${cache ? cacheRuntime(byteCache,urls,protectedPaths) : ''}
   ${broker ? `const __maxQueuedGuestRequests = 32;
@@ -739,6 +763,14 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
 
   ` : ''}
   ${ranges ? String.raw`
+  function __localRangeSource(path,opts) {
+    const inline=__inlineAssetStore.get(path);
+    ${byteCache ? `if (!inline && opts?.cache!==false) {
+      const cached=__cachedEncodedEntries.get(path);
+      if (cached && cached.revision===__assetRevision(opts)) return cached;
+    }` : ''}
+    return inline;
+  }
   function __requestRangeFromHost(rawPath, offset, length, opts, pace) {
     if (__assetDisposed) return Promise.reject(Error('Asset runtime disposed.'));
     const path = __normAssetPath(rawPath);
@@ -751,14 +783,11 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     if (meta && offset > meta.byteLength - length) {
       return Promise.reject(Error('Asset byte range is out of bounds.'));
     }
-    const inline=__inlineAssetStore.get(path);
-    const revision=__assetRevision(opts);
-    const cached=${byteCache ? '!inline && opts?.cache!==false && __cachedEncodedEntries.get(path)' : 'null'};
-    if (inline || (cached && cached.revision===revision)) {
+    const source=__localRangeSource(path,opts);
+    if (source) {
       // Only requested ranges need a private copy. A local hit consumes
       // neither broker bandwidth nor speculative read-ahead credit.
       if (pace==='ahead') return null;
-      const source=inline || cached;
       try {
         const bytes=source.bytes;
         if (offset>bytes.byteLength-length) throw Error('Asset byte range is out of bounds.');
@@ -770,6 +799,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       return Promise.reject(Error('Unknown project asset: ' + path));
     }
     ${broker ? String.raw`
+    const revision=__assetRevision(opts);
     if (!__v2RangeSupported) {
       return Promise.reject(Error('Verified byte ranges are unavailable for this asset source.'));
     }
@@ -803,15 +833,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   }
 
   ` : ''}
-  // Keep just one representation of each inline asset. Replacing the getter
-  // drops its encoded string, including for DDS and object URL consumers.
-  function __inlineSource(encoded) {
-    return {get bytes(){
-      const bytes=Uint8Array.fromBase64(encoded,{lastChunkHandling:'strict'});
-      Object.defineProperty(this,'bytes',{value:bytes});
-      return bytes;
-    }};
-  }
+  ${options.replay ? '' : INLINE_SOURCE}
   function __installInlineAssets(rawAssets) {
     if (__assetDisposed || !Array.isArray(rawAssets)) return;
     for (const item of rawAssets) {
@@ -860,7 +882,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     ` : ''}
     ${cache ? '__disposeCache();' : ''}
     ${withWasm ? '__stopProjectWasm();' : ''}
-    __inlineAssetStore.clear();
+    ${options.replay ? '' : '__inlineAssetStore.clear();'}
   }
 
   const __studyVerseAssetsApi = Object.freeze({
@@ -931,9 +953,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     },
     dispose: __disposeUniversalAssets
   });
-  if (!Object.prototype.hasOwnProperty.call(window, 'StudyVerseAssets')) {
-    Object.defineProperty(window, 'StudyVerseAssets', { configurable: false, writable: false, value: __studyVerseAssetsApi });
-  }
+  ${publish}
 `;
 }
 

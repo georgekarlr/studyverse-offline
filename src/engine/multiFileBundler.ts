@@ -19,13 +19,12 @@ import {
 import { UNIVERSAL_SDK_BUILTIN_ID } from './runtime/universal/universalSdkContract';
 import {
   METADATA_ONLY_HEADER,
-  buildGuestCleanupHostScript,
   buildGuestModuleLoaderScript,
   validateInlineProjectSafety,
-  buildGuestPolicyAndDiagnosticsScript,
   safeJsonForInlineScript,
 } from './runtime/universal/sandboxBootstrap';
-import { buildAdvisoryRuntimePolicy, type AdvisoryRuntimePolicy } from './runtime/universal/resourceBudget';
+import {guestServices} from './runtime/universal/guestServices';
+import type { AdvisoryRuntimePolicy } from './runtime/universal/resourceBudget';
 import type { AssetBackupEntry } from './runtime/assetBackupEntries';
 import { isKtx2Asset } from './runtime/assets/assetLayout';
 import { buildProjectAssetRuntime, hasWasmAsset, needsAssetBytes, selectInlineAssets } from './runtime/assets/guestAssetRuntime';
@@ -503,6 +502,7 @@ function buildMultiFileSandboxHtmlFromCompiled(
 ): string {
 
   const inline=compiled.assetBytes ? selectInlineAssets(opts.inlineAssets,compiled.resolvedGraph) : undefined;
+  const services=guestServices(compiled);
   const assetRuntime=buildProjectAssetRuntime(compiled.resolvedGraph,'__token',opts.assetManifest,inline);
   const serializedItem = JSON.stringify(publicItemPayload).replace(/<\/script>/gi, '<\\/script>');
   const serializedToken = JSON.stringify(token);
@@ -536,11 +536,8 @@ ${cssTags.join('\n')}
   var __item = ${serializedItem};
   var __container = document.getElementById('game-root');
   var __cleanupFn = null;
-  ${buildGuestPolicyAndDiagnosticsScript({
-    diagnosticEventType: 'STUDYVERSE_GRAPHICS_DIAGNOSTIC',
-    policy: { ...buildAdvisoryRuntimePolicy(), ...(opts.runtimePolicy ?? {}) },
-  })}
-  ${buildGuestCleanupHostScript(compiled.requiresWorkerBlob)}
+  ${services.monitoring('STUDYVERSE_GRAPHICS_DIAGNOSTIC',opts.runtimePolicy)}
+  ${services.cleanupHost}
   ${assetRuntime}
   ${inline ? `__installInlineAssets(${safeJsonForInlineScript(inline)});` : ''}
 
@@ -564,8 +561,7 @@ ${cssTags.join('\n')}
       try { __cleanupFn(); } catch (_e) {}
       __cleanupFn = null;
     }
-    try { runRegisteredSdkCleanups(); } catch (_e) {}
-    ${assetRuntime ? 'try { __disposeUniversalAssets(); } catch (_e) {}' : ''}
+    ${services.teardown}
   }
   window.addEventListener('pagehide', __onPageHide);
 

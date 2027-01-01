@@ -609,6 +609,39 @@ test('Offline PlayCanvas links exactly the requested APIs and native rigid bodie
   const withGlb=await build(base,managed,models,modelApi);
   assert.equal(typeof withGlb.pc.ContainerHandler,'function');
 
+  await t.test('Native handlers only link direct texture exports for consumers that need them',async()=>{
+    const textureApi='return StudyVerseAssets.loadTexture(app,path);';
+    const png=[{path:'a.png',mimeType:'image/png',byteLength:68}];
+    const raster=await build([...base,'TextureHandler'],managed,png,textureApi);
+    for (const pc of [raster.pc,withGlb.pc]) {
+      assert.ok(pc.Asset);
+      for (const name of ['Texture','TextureUtils','PIXELFORMAT_RGBA8','PIXELFORMAT_DXT1','FILTER_LINEAR'])
+        assert.equal(pc[name],undefined,name);
+    }
+    const world=await build(base,managed+',createWorldStreamer',png,textureApi);
+    assert.ok(world.pc.TextureUtils);
+    assert.equal(world.pc.PIXELFORMAT_RGBA8,PlayCanvas.PIXELFORMAT_RGBA8);
+    assert.equal(world.pc.PIXELFORMAT_DXT1,undefined);
+    const dds=await build(base,managed,[{path:'a.dds',mimeType:'image/vnd-ms.dds',byteLength:144}],textureApi);
+    assert.ok(dds.pc.Texture && dds.pc.TextureUtils);
+    for (const name of ['PIXELFORMAT_DXT1','PIXELFORMAT_DXT3','PIXELFORMAT_DXT5','FILTER_LINEAR','FILTER_LINEAR_MIPMAP_LINEAR'] as const)
+      assert.equal(dds.pc[name],PlayCanvas[name]);
+  });
+
+  await t.test('A native-only project skips SDK, policy, diagnostics and menu bridges across categories',async()=>{
+    const sourceCode=`import {Vec3} from 'playcanvas';
+      export function renderGame(ctx){ctx.container.textContent=new Vec3().length();}
+      export {renderGame as renderSession,renderGame as renderAdventure,renderGame as renderIndependent};`;
+    const project={sourceCode,name:'Native',entryFile:'main.js',framework:'vanilla' as const,supportedType:'multiple_choice' as const};
+    const prepared={...project,...await prepareLocalEngineSource(project)};
+    for (const html of [buildMultiFileSandboxSrcDoc({...prepared,token:'t',publicItemPayload:{}}),
+      await buildPreparedRunnableApp(project),buildSessionSandboxDocument(prepared,'t'),
+      buildAdventureSandboxDocument(prepared,'t'),buildIndependentSandboxDocument(prepared,'t')]) {
+      assert.match(html,/StudyVersePlayCanvasModule/);
+      assert.doesNotMatch(html,/__STUDYVERSE_(?:POLICY|REPORT_DIAGNOSTIC|REGISTER_CLEANUP)__|__menuPause|runRegisteredSdkCleanups/);
+    }
+  });
+
   await t.test('Resident LOD links native targets without assets and restores inactive hierarchies',async()=>{
     for (const manifest of [[],models]) {
       const {script,methods}=await build(base,managed,manifest,'return StudyVerseAssets.createLod(levels,{app});');

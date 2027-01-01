@@ -9,16 +9,13 @@ import {
 } from './adventureFrameworkPolicy';
 import {
   fitsGuestDocumentBudget,
-  buildGuestCleanupHostScript,
-  buildGuestTeardownScript,
-  GUEST_MENU_SOURCE,
   buildGuestConsoleCaptureScript,
   buildGuestModuleLoaderScript,
-  buildGuestPolicyAndDiagnosticsScript,
   composeSandboxHtmlDocument,
   safeJsonForInlineScript,
 } from './universal/sandboxBootstrap';
-import { buildAdvisoryRuntimePolicy, type AdvisoryRuntimePolicy } from './universal/resourceBudget';
+import {guestServices} from './universal/guestServices';
+import type { AdvisoryRuntimePolicy } from './universal/resourceBudget';
 import { buildProjectAssetRuntime, hasWasmAsset } from './assets/guestAssetRuntime';
 
 export type AdventureSourceOptions = LocalEngineSourceProject &
@@ -63,6 +60,7 @@ export function buildAdventureSandboxDocument(
   });
 
   const json = safeJsonForInlineScript;
+  const services=guestServices(compiled);
   const assetRuntime=buildProjectAssetRuntime(compiled.resolvedGraph,'token',source.assetManifest);
   const playCanvas = compiled.resolvedGraph.requiredBundleIds.includes('playcanvas');
   const html = composeSandboxHtmlDocument({
@@ -72,8 +70,8 @@ export function buildAdventureSandboxDocument(
     cspOptions: { allowWasm: compiled.requiresWasm || hasWasmAsset(source.assetManifest), allowWorkerBlob: compiled.requiresWorkerBlob },
     scriptBody: `  const token = ${json(token)}, version = ${ADVENTURE_PROTOCOL_VERSION}, container = document.getElementById('game-root');
   let state = null, started = false, disposed = false, cleanup = null;
-  ${buildGuestCleanupHostScript(compiled.requiresWorkerBlob)}
-  ${GUEST_MENU_SOURCE}
+  ${services.cleanupHost}
+  ${services.menu}
   let nextReqId = 1;
   const listeners = new Set();
   const send = (type, fields = {}) => window.parent.postMessage({ version, token, type, ...fields }, '*');
@@ -84,11 +82,7 @@ export function buildAdventureSandboxDocument(
     return true;
   };
   const report = error => send('STUDYVERSE_ADVENTURE_ERROR', { message: String(error && error.message || error).slice(0, 1000) });
-  ${buildGuestPolicyAndDiagnosticsScript({
-    diagnosticEventType: 'STUDYVERSE_ADVENTURE_DIAGNOSTIC',
-    sendExpr: 'send',
-    policy: { ...buildAdvisoryRuntimePolicy(), ...(source.runtimePolicy ?? {}) },
-  })}
+  ${services.monitoring('STUDYVERSE_ADVENTURE_DIAGNOSTIC',source.runtimePolicy,'send')}
   ${assetRuntime}
   ${captureConsole ? buildGuestConsoleCaptureScript('STUDYVERSE_ADVENTURE_CONSOLE') : ''}
   function close() {
@@ -100,7 +94,7 @@ export function buildAdventureSandboxDocument(
     window.removeEventListener('unhandledrejection', onRejection);
     window.removeEventListener('pagehide', onPageHide);
     try { if (typeof cleanup === 'function') cleanup(); } catch (e) { report(e); }
-    finally { ${buildGuestTeardownScript(assetRuntime)} }
+    ${services.teardown ? `finally { ${services.teardown} }` : ''}
     container.replaceChildren();
     send('STUDYVERSE_ADVENTURE_DISPOSED');
   }
@@ -142,7 +136,7 @@ export function buildAdventureSandboxDocument(
   function receive(event) {
     const d = event.data;
     if (event.source !== window.parent || !d || d.token !== token || d.version !== version || disposed) return;
-    if (d.type==='STUDYVERSE_GAME_MENU') {__menuPause.set(d.paused);return;}
+    ${services.menuMessage}
     if (d.type === 'STUDYVERSE_ADVENTURE_DISPOSE') { close(); return; }
     if (d.type !== 'STUDYVERSE_ADVENTURE_STATE' || !d.state || d.state.version !== version || !Number.isSafeInteger(d.state.worldRevision) || (state && d.state.worldRevision < state.worldRevision)) return;
     state = structuredClone(d.state);

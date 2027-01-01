@@ -31,7 +31,7 @@ export const streamAssetSource=(broker:boolean)=>String.raw`
         start < 0 || count < 0 || start > entry.byteLength - count) throw Error('Invalid stream bounds.');
     const end = start + count;
     __checkAssetWork(opts.signal);
-    const controller=new AbortController(), signal=controller.signal;
+    ${broker ? String.raw`const controller=new AbortController(), signal=controller.signal;
     __trackPriority(controller,opts);
     const cancel=()=>controller.abort();
     opts.signal?.addEventListener('abort',cancel,{once:true});
@@ -53,20 +53,26 @@ export const streamAssetSource=(broker:boolean)=>String.raw`
           if (stop(at-start+bytes.byteLength)) return;
           __checkAssetWork(signal);
         }
-        ${broker ? `const next=at+__chunkBytes;
+        const next=at+__chunkBytes;
         // A speculative read must start now or wait for actual demand. Never
         // leave a credit timer that can issue a new request during a pause.
         if (opts.readAhead===true && next<end && !__backgroundBlocked() && !__smallWorkingSet() &&
             __pendingAssetRequests.size<2 && !__queuedAssetRequests.length) {
           ahead=read(next,'ahead');
           ahead?.catch(()=>{});
-        }` : ''}
+        }
         yield bytes;
       }
     } finally {
       cancel();
       opts.signal?.removeEventListener('abort',cancel);
-    }
+    }` : String.raw`for (let at=start;at<end;at+=__chunkBytes) {
+      __checkAssetWork(opts.signal);
+      const bytes=await __requestRangeFromHost(clean,at,Math.min(__chunkBytes,end-at),opts);
+      __checkAssetWork(opts.signal);
+      if (stop?.(at-start+bytes.byteLength)) return;
+      yield bytes;
+    }`}
   }
 
 `;
@@ -87,8 +93,21 @@ export const READ_RANGES=String.raw`
           (total+=length)>8*__chunkBytes) throw Error('Asset range batch exceeds bounds.');
       plan.push({offset,end:offset+length,i});
     }
-    plan.sort((a,b)=>a.offset-b.offset);
     const result=new Array(plan.length);
+    // Merge ranges only for transport. A resident source already contains
+    // every section. Each caller gets just its own independent slice.
+    const local=plan.length && __localRangeSource(clean,opts);
+    if (local) {
+      const bytes=await local.bytes;
+      __checkAssetWork(opts.signal);
+      local.queue?.touch(local);
+      for (const r of plan) {
+        if (r.end>bytes.byteLength) throw Error('Asset byte range is out of bounds.');
+        result[r.i]=bytes.slice(r.offset,r.end);
+      }
+      return result;
+    }
+    plan.sort((a,b)=>a.offset-b.offset);
     for (let i=0;i<plan.length;) {
       const start=plan[i].offset;
       let end=plan[i].end,j=i+1;

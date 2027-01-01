@@ -86,6 +86,10 @@ export const WORLD_STREAMING_SOURCE = String.raw`
     function metadata(path) {
       return typeof __assetManifest!=='undefined' ? __assetManifest.get(path) : window.StudyVerseAssets?.getMetadata?.(path);
     }
+    function imageEdge(meta) {
+      const measured=typeof __textureSizes!=='undefined' && __textureSizes.get(meta);
+      return Math.max(meta.width||0,meta.height||0,measured||0);
+    }
     function compatible(path,old,next) {
       if (old.device!==next.device || old.app!==next.app || old.revision!==next.revision) return false;
       if (old.cap===next.cap) return true;
@@ -107,7 +111,7 @@ export const WORLD_STREAMING_SOURCE = String.raw`
       }
       if (type==='model/gltf-binary' || /\.glb$/i.test(path)) return false;
       if (typeof __rasterTypes==='undefined' || !__rasterTypes.has(type)) return true;
-      const edge=Math.max(meta.width||0,meta.height||0,__textureSizes.get(meta)||0);
+      const edge=imageEdge(meta);
       return !!edge && __sameTextureSize(edge,old.cap,next.cap);
     }
     // Path is a lookup hint. Only a matching application, revision and
@@ -223,7 +227,7 @@ export const WORLD_STREAMING_SOURCE = String.raw`
       if (old.cap<=selection.cap && !dds) return false;
       if (registeredTexture(path,old)?.asset.resource!==texture) return false;
       if (dds) return old.cap>selection.cap || (!__inlineAssetStore.has(path) && !__preferWholeDds(path,selection));
-      const meta=metadata(path),edge=Math.max(meta.width||0,meta.height||0,__textureSizes.get(meta)||0);
+      const meta=metadata(path),edge=imageEdge(meta);
       return edge>selection.cap && edge<=old.cap;
     }
     function freeReservation(e,published=false) {

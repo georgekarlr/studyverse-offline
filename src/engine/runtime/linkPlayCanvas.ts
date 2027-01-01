@@ -63,10 +63,13 @@ function requiredExports(graph: ResolvedModuleGraph,manifest?:readonly AssetDesc
       const asset=(method:string)=>!graph.assetMethods || graph.assetMethods.includes(method);
       const models=asset('loadModel') && manifest.some(isGlbAsset);
       if (models) names.add('ContainerHandler');
-      const textures=asset('loadTexture') && manifest.some(entry=>isRasterAsset(entry) || isDdsAsset(entry));
-      if (models || textures || (asset('loadSound') && manifest.some(isSoundAsset))) names.add('Asset');
-      if (textures || models) {
-        for (const name of ['Texture','TextureUtils','PIXELFORMAT_RGBA8','PIXELFORMAT_DXT1','PIXELFORMAT_DXT3',
+      const dds=asset('loadTexture') && manifest.some(isDdsAsset);
+      const raster=asset('loadTexture') && manifest.some(isRasterAsset);
+      if (models || raster || dds || (asset('loadSound') && manifest.some(isSoundAsset))) names.add('Asset');
+      // Native image and container handlers bring their own dependencies.
+      // Only the DDS mip reader constructs compressed textures directly.
+      if (dds) {
+        for (const name of ['Texture','TextureUtils','PIXELFORMAT_DXT1','PIXELFORMAT_DXT3',
           'PIXELFORMAT_DXT5','FILTER_LINEAR','FILTER_LINEAR_MIPMAP_LINEAR']) names.add(name);
       }
     }

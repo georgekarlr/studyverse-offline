@@ -183,30 +183,21 @@ export function buildGuestCleanupHostScript(workers:boolean): string {
   }`;
 }
 
-// Release SDK users before their assets, even if the game fails during teardown.
-export function buildGuestTeardownScript(assetRuntime:string):string {
-  return assetRuntime
-    ? 'try { runRegisteredSdkCleanups(); } finally { __disposeUniversalAssets(); }'
-    : 'runRegisteredSdkCleanups();';
-}
-
 export function buildGuestPolicyAndDiagnosticsScript(options: {
   diagnosticEventType: string;
   sendExpr?: string;
   policy?: Record<string, unknown>;
+  diagnostics?: boolean;
 }): string {
-  const policyJson = safeJsonForInlineScript(options.policy ?? {});
+  const policy = options.policy ? `if (!Object.hasOwn(window,'__STUDYVERSE_POLICY__')) {
+    Object.defineProperty(window,'__STUDYVERSE_POLICY__',{value:Object.freeze(${safeJsonForInlineScript(options.policy)})});
+  }` : '';
+  if (options.diagnostics===false) return policy;
   const eventTypeLiteral = JSON.stringify(options.diagnosticEventType);
   const sendBlock = options.sendExpr
     ? `${options.sendExpr}(${eventTypeLiteral}, { payload: clean });`
     : `window.parent.postMessage({ type: ${eventTypeLiteral}, token: __token, payload: clean }, '*');`;
-  return `  if (!Object.prototype.hasOwnProperty.call(window, '__STUDYVERSE_POLICY__')) {
-    Object.defineProperty(window, '__STUDYVERSE_POLICY__', {
-      configurable: false,
-      writable: false,
-      value: Object.freeze(${policyJson}),
-    });
-  }
+  return `${policy}
   let __lastDiagPostMs = -Infinity;
   let __pendingFrameStats = null;
   if (!window.name?.endsWith(':quiet')) window.__STUDYVERSE_REPORT_DIAGNOSTIC__ = function(rawPayload) {

@@ -24,6 +24,7 @@ function makeGuest(fourCC = 'DXT1', decode?: (input:unknown,options?:ImageBitmap
   ];
   const script = buildGuestAssetRuntimeScript({
     tokenExpr: '"token"',
+    inlineOnly:!broker,
     manifest: files.map(f => ({path:f.path, mimeType:f.mediaType, byteLength:
       (f.path==='tile.png' && tileBytes) || (f.path==='model.glb' && modelBytes) || Buffer.byteLength(f.dataBase64,'base64')})),
   });
@@ -36,7 +37,7 @@ function makeGuest(fourCC = 'DXT1', decode?: (input:unknown,options?:ImageBitmap
   }}};
   const attach = new Function('window','files','createImageBitmap', script + `
     __installInlineAssets(files);
-    return {api:window.StudyVerseAssets, register:__registerPlayCanvasApp, deliver:__onAssetBrokerMessage};
+    return {api:window.StudyVerseAssets, register:__registerPlayCanvasApp, deliver:${broker?'__onAssetBrokerMessage':'null'}};
   `)(win, broker ? [] : files, decode);
   function deliver(index:number) {
     const request=messages[index];
@@ -480,6 +481,51 @@ test('Range, batch and stream readers use matching verified bytes without exposi
   deliver(2);
   await forced;
   assert.equal(api.getStats().streamedBytes,4);
+  api.dispose();
+});
+
+test('Resident batches copy each requested slice once, including overlapping and out-of-order ranges',async t=>{
+  for (const external of [false,true]) {
+    const {api,deliver,messages}=makeGuest('DXT1',undefined,false,external);
+    const path='model.glb';
+    const first=api.readBytes(path);
+    if (external) deliver(0);
+    (await first).fill(0);
+    const slice=t.mock.method(Uint8Array.prototype,'slice');
+    const [a,b]=await api.readRanges(path,[{offset:1,length:2},{offset:0,length:3}]);
+    assert.equal(slice.mock.callCount(),2);
+    slice.mock.restore();
+    assert.deepEqual([...a],[2,3]);
+    a.fill(0);
+    assert.deepEqual([...b],[1,2,3]);
+    assert.deepEqual([...await api.readBytes(path)],[1,2,3,4]);
+    const cancel=new AbortController();
+    const stopped=api.readRanges(path,[{offset:0,length:1}],{signal:cancel.signal});
+    cancel.abort();
+    await assert.rejects(stopped,/stopped/);
+    await assert.rejects(api.readRanges(path,[{offset:1,length:4}]),/bounds/);
+    assert.equal(messages.length,external?1:0);
+    api.dispose();
+  }
+});
+
+test('Inline model and stream readers omit redundant cache and scheduling state',async()=>{
+  const manifest=[{path:'model.glb',mimeType:'model/gltf-binary',byteLength:4}];
+  for (const method of ['loadModel','streamBytes']) {
+    const source=buildGuestAssetRuntimeScript({manifest,tokenExpr:'"t"',methods:[method],inlineOnly:true});
+    assert.doesNotMatch(source,/__rememberModelBytes|__cachedEncodedEntries|__idleBytes|__idleTurns|__onAssetVisibility/);
+    if (method==='loadModel') assert.match(source,/__loadModelVariant/);
+    else assert.doesNotMatch(source,/__trackPriority|__takeStreamCredit/);
+  }
+  const {api,app,requests,messages}=makeGuest();
+  const pending=api.loadModel(app,'model.glb');
+  await flush();
+  requests[0].complete(null,{});
+  const asset=await pending;
+  assert.equal(await api.loadModel(app,'model.glb'),asset);
+  asset.unload();
+  assert.equal(api.getStats().encodedCachedBytes,0);
+  assert.equal(messages.length,0);
   api.dispose();
 });
 

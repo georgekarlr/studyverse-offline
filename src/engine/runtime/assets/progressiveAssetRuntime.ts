@@ -45,14 +45,14 @@ export const BITMAP_LANES=String.raw`
 
 `;
 
-export const ASSET_TURNS=String.raw`
+export const assetTurns=(progressive:boolean)=>String.raw`
   // Only queued optional stages wait. Never block a shared in-flight read
   // that may be needed by a newly requested destination.
-  const __idleTurns=new Set();
+  ${progressive ? 'const __idleTurns=new Set();' : ''}
   let __gamePaused=false;
   function __syncAssetTurns(paused=__gamePaused) {
     __gamePaused=paused;
-    for (const schedule of __idleTurns) schedule();
+    ${progressive ? 'for (const schedule of __idleTurns) schedule();' : ''}
   }
   function __backgroundBlocked() {
     return __gamePaused || (typeof document!=='undefined' && document.hidden);

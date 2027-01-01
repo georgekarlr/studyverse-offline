@@ -25,14 +25,22 @@ export const TEXTURE_LIMITS = String.raw`
   }
 `;
 
-export const TEXTURE_POLICY = String.raw`
-  let __optimizedTextures=0, __avoidedTextureBytes=0;
+// A world can forecast image residency with a custom byte loader. These
+// calculations need neither the PlayCanvas texture registry nor a decoder.
+export const TEXTURE_SIZING = String.raw`
   function __fitTexture(w,h,limit) {
     if (!Number.isSafeInteger(w) || !Number.isSafeInteger(h) || w<1 || h<1 ||
         w>8192 || h>8192 || Math.max(w,h)<=limit) return null;
     const scale=limit/Math.max(w,h);
     return {resizeWidth:Math.max(1,Math.round(w*scale)),resizeHeight:Math.max(1,Math.round(h*scale)),resizeQuality:'high'};
   }
+  function __sameTextureSize(edge,a,b){
+    return !edge || a===b || (a>=edge && b>=edge);
+  }
+`;
+
+export const TEXTURE_POLICY = String.raw`
+  let __optimizedTextures=0, __avoidedTextureBytes=0;
   let __textureReportTimer=null;
   function __cancelTextureReport(){
     if (__textureReportTimer!==null) clearTimeout(__textureReportTimer);
@@ -496,9 +504,6 @@ export const TEXTURE_RUNTIME = String.raw`
     __checkAssetWork(opts.signal);
     const limit=dds ? dds.edge : cap;
     return __acquireTexture(app,clean,dds,opts,meta,limit,base);
-  }
-  function __sameTextureSize(edge,a,b){
-    return !edge || a===b || (a>=edge && b>=edge);
   }
   // Planning can inspect the same registry key without registering a
   // texture, retaining a user or waking any queued decode.

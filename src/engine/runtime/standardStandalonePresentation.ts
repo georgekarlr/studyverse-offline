@@ -17,8 +17,8 @@ html.sv-standalone #sv-standalone-reset{min-height:44px}
 `;
 /** Inline script fragment for the existing v1 runtime. No source change,
  * module remount, token or messaging changes. */
-export const STANDARD_STANDALONE_SETUP=`
-  ${GUEST_MENU_SOURCE}
+export const standardStandaloneSetup=(managed:boolean)=>`
+  ${managed ? GUEST_MENU_SOURCE : ''}
   var __standalonePresentation = window.parent === window && __token === '__STANDALONE__';
   if (__standalonePresentation) {
     var __docRoot = document.documentElement;
@@ -43,16 +43,16 @@ export const STANDARD_STANDALONE_SETUP=`
       if (__menu.open) return;
       if (typeof __menu.showModal==='function') __menu.showModal();
       else __menu.setAttribute('open','');
-      __menuPause.set(true);
+      ${managed ? '__menuPause.set(true);' : ''}
     }
     function __closeMenu(){
       if (!__menu.open) return;
       if (typeof __menu.close==='function') __menu.close();
       else __menu.removeAttribute('open');
-      __menuPause.set(false);
+      ${managed ? '__menuPause.set(false);' : ''}
     }
-    // Escape also closes a native dialog. Ignore a delayed close after a reopen.
-    __menu.addEventListener('close',function(){if(!__menu.open)__menuPause.set(false);});
+    ${managed ? `// Ignore a delayed Escape close after a reopen.
+    __menu.addEventListener('close',function(){if(!__menu.open)__menuPause.set(false);});` : ''}
     __menuOpen.onclick=__openMenu;__resume.onclick=__closeMenu;
     function __syncFullscreen(){__fullscreen.textContent=document.fullscreenElement===__docRoot?'Exit device fullscreen':'Device fullscreen';}
     __fullscreen.hidden=!document.fullscreenEnabled||typeof __docRoot.requestFullscreen!=='function';
