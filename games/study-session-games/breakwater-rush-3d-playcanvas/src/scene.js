@@ -50,6 +50,8 @@ async function model(app, id, signal) {
       m.useSkybox = false;
       m.emissive.set(1, 1, 1);
       m.emissiveVertexColor = true;
+      // The course builder bakes sunlight into display RGB. Preserve alpha and texture decoding.
+      m.vertexColorGamma = true;
       m.diffuseVertexColor = false;
       // Baked sunlight and sRGB albedo. No lights, reflection probes or shadow passes.
       if (m.diffuseMap) {
@@ -173,8 +175,7 @@ export async function createScene(canvas, signal, onLost, invalidate) {
       handlers: [TextureHandler, RenderHandler],
       soundManager: new SoundManager(),
     });
-    if (device.deviceType === DEVICETYPE_WEBGL2) app.scene.clusteredLightingEnabled = false;
-    else app.scene.lighting.shadowsEnabled = false;
+    if (device.deviceType === DEVICETYPE_WEBGPU) app.scene.lighting.shadowsEnabled = false;
     app.scene.fog.type = 'linear';
     app.scene.fog.start = 12;
     app.scene.fog.end = 174;
@@ -190,8 +191,8 @@ export async function createScene(canvas, signal, onLost, invalidate) {
     });
     app.root.addChild(camera);
     surface = createSurface(app, camera.camera, {
-      maxDpr: low ? 1 : 1.75,
-      pixels: low ? 880000 : 2304000,
+      maxDpr: 1.75,
+      pixels: 2304000,
       invalidate,
       shadows(level) {
         contacts = level !== 'off';

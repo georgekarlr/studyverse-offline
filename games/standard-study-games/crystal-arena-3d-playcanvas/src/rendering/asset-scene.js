@@ -20,7 +20,7 @@ export function createTemple(layout){
 }
 export function createAssetPresentation(){
  const heroPlayback=createHeroPlayback();
- return {frame(view,reduced,visuals){const c=[],add=(...a)=>c.push(object(...a)),p=view.player,t=view.elapsed;
+ return {frame(view,reduced,visuals,lowPower=false){const c=[],add=(...a)=>c.push(object(...a)),p=view.player,t=view.elapsed;
   add('shadow',p.x,.008,p.z,0,.52,1,.34);add('hero',p.x,0,p.z,p.heading,1,1,1,{hero:heroPlayback.frame(view,reduced)});
   for(const crystal of visuals){
    const aimed=view.attackTarget?.id===crystal.id,g=view.crystals[crystal.slot];
@@ -38,7 +38,7 @@ export function createAssetPresentation(){
    for(const e of h.effects)add('hazardImpact',e.x,0,e.z,0,1,1,1,{clip:reduced?'reduced':'base',time:clamp(1-e.left/e.life)});
    if(view.recovery>0||p.protected)add('protection',p.x,0,p.z);
   }
-  if(!reduced){add('ambientPerimeter'+radiusKey(view.layout.radius),0,0,0,0,1,1,1,{time:cycle(t,24),loop:true});add('ambientCore',0,0,0,0,1,1,1,{time:cycle(t,12),loop:true});}
+  if(!reduced&&!lowPower){add('ambientPerimeter'+radiusKey(view.layout.radius),0,0,0,0,1,1,1,{time:cycle(t,24),loop:true});add('ambientCore',0,0,0,0,1,1,1,{time:cycle(t,12),loop:true});}
   return c;
  }};
 }

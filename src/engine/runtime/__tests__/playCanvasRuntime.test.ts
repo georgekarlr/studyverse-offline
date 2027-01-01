@@ -951,6 +951,32 @@ test('Live FPS avoids percentile sorting until a report or an explicit sample',(
   runCleanups();
 });
 
+test('Automatic uses a stable low-end target and respects explicit frame and quality choices',()=>{
+  for(const [device,low] of [
+    [{hardwareConcurrency:4,deviceMemory:4},true],
+    [{hardwareConcurrency:4},false],
+    [{hardwareConcurrency:8,deviceMemory:8},false],
+    [{hardwareConcurrency:8,deviceMemory:8,launch:'sv-game:low-power:warm'},true],
+  ] as const){
+    const {app,sdk,applyGraphics,runCleanups}=performanceApp(loadGuestSdkInMockEnv(device));
+    const loop=sdk.createLoop(()=>{});
+    loop.start(app);
+    function frames(){
+      const initial=app.draws;
+      for(let i=0;i<120;i++)app.step(1000/120);
+      return app.draws-initial;
+    }
+    assert.equal(frames(),low?30:120);
+    applyGraphics('auto',{fps:'unlimited'});
+    assert.equal(frames(),120);
+    applyGraphics('balanced');
+    assert.equal(frames(),60);
+    applyGraphics('auto');
+    assert.equal(frames(),low?30:120);
+    app.fire('destroy');runCleanups();
+  }
+});
+
 test('Native requests cap a 120 Hz PlayCanvas clock without toggling automatic rendering each tick',()=>{
   const {app,sdk,applyGraphics,runCleanups}=performanceApp();
   let auto=true,writes=0,updates=0,callbacks=0;
@@ -1608,6 +1634,40 @@ test('A failed resize notification keeps the native app registered through pause
   assert.equal(destroyed,1);
   assert.ok(!app.graphicsDevice);
   assert.equal(device.hasEvent('resizecanvas'),false);
+});
+
+test('Adaptive viewports retain the last rendered image until the next real draw',t=>{
+  for (const manual of [false,true]){
+    const {device,applyGraphics,runCleanups,sdk,create,stepRaf,mockWindow}=nativeAppTest();
+    t.after(runCleanups);
+    mockWindow.devicePixelRatio=1;
+    const canvas=device.canvas;
+    Object.assign(canvas,{width:800,height:600,clientWidth:800,clientHeight:600,style:{width:'100%',height:'100%'}});
+    const app=create({scene:'procedural'});
+    app.autoRender=!manual;
+    sdk.observeViewport(app,()=>{});
+    applyGraphics('auto',{fps:'30'},false,false,true);
+    app.start();
+    let due=false;
+    const loop=sdk.createLoop(()=>{due=true;});
+    loop.start(app);
+    if(manual)app.on('framerender',()=>{
+      if(due)app.renderNextFrame=true;
+      due=false;
+    });
+    let lastImage=canvas.width,draws=0;
+    app.on('postrender',()=>{lastImage=canvas.width;draws++;});
+    Object.defineProperty(app.stats,'vramTotalBytes',{get:()=>1024**3});
+    for(let tick=1;tick<=360;tick++){
+      stepRaf(1000/60);
+      app.tick(tick*1000/60);
+      assert.equal(canvas.width,lastImage,'A scale change cleared the most recent image');
+    }
+    assert.ok(draws>=179&&draws<=181);
+    assert.ok(lastImage<800,'Sustained memory pressure must still lower the resolution');
+    app.destroy();
+    assert.equal(app.hasEvent('framerender'),false);
+  }
 });
 
 test('Native ticks distinguish a display limit from dropped draws and variable submission time',t=>{

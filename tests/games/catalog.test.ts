@@ -77,6 +77,9 @@ test('Compile and run the combined catalog with the platform PlayCanvas package'
     assert.deepEqual(analysis.assetMethods?.slice().sort(),methods.sort());
     const source=buildGuestAssetRuntimeScript({tokenExpr:'"test"',methods:analysis.assetMethods,manifest:project.assetManifest});
     assert.doesNotMatch(source,/__cachedAssetUrls|__loadProgressive|__createStreamedLod|__createLod/);
-    if (catalog.includes(folder)) await checkScene(root,folder,compiled,source,project.assetManifest);
+    if (catalog.includes(folder)) {
+      await checkScene(root,folder,compiled,source,project.assetManifest);
+      await checkScene(root,folder,compiled,source,project.assetManifest,true);
+    }
   });
 });

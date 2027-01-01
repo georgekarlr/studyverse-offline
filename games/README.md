@@ -11,6 +11,12 @@ All eight games use StudyVerse SDK 11.0.0 and the platform’s PlayCanvas 2.25.0
 
 Each game initializes a native `AppBase` with `AppOptions`, registers it with StudyVerse and uses the PlayCanvas frame loop. The games import only the systems and handlers their scenes need. See the [platform guide](../docs/offline-game-decoders.md).
 
+## Playing on a phone
+
+Start with **Automatic**. StudyVerse targets 30 FPS on devices identified as low power. All eight games limit the 3D image to one rendering pixel per CSS pixel and a maximum of 518,400 pixels in the low profile. Study text and controls stay at screen resolution. If the game still stutters, use **Performance** or **Battery Saver** and turn off anti-aliasing. You can override the frame limit under **Advanced**.
+
+Existing imported games keep their own code. Import each updated folder as a new project to use these changes.
+
 ## Run the checks
 
 From the repository root with Node.js 26, run

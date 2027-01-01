@@ -22,9 +22,11 @@ function compact(asset,range){
   compacted.set(range,data);return data;
 }
 
-function material(lit){
+function material(lit,painted=true){
   const mat=new StandardMaterial();
-  mat.cull=0;mat.useLighting=lit;mat.diffuseVertexColor=true;
+  mat.cull=0;mat.useLighting=lit;
+  // Match the authored display-space palette used by uniform rigid tints.
+  mat.diffuseVertexColor=painted;mat.vertexColorGamma=painted;
   mat.diffuse.set(1,1,1);mat.specular.set(0,0,0);mat.update();
   return mat;
 }
@@ -92,8 +94,7 @@ export function createArenaMeshes(app,assets,detail){
     let slot=pool.slots[pool.used++];
     if(!slot){
       if(kind==='rigid'){
-        const mat=material(false);
-        mat.diffuseVertexColor=false;mat.update();
+        const mat=material(false,false);
         const node=attach(app,assets.base[key],mat);
         slot={node,mat,mesh:{hide(){node.enabled=false;}}};
       }else{
@@ -119,8 +120,11 @@ export function createArenaMeshes(app,assets,detail){
     node.setLocalScale(matrix.getScale(scale));
     node.setLocalRotation(rotation.setFromMat4(matrix));
     const rgb=COMPOSITE_PALETTE[color]||color,light=1+.55*glow;
-    mat.diffuse.set(Math.min(1,rgb[0]*light),Math.min(1,rgb[1]*light),Math.min(1,rgb[2]*light));
-    mat.update();
+    const r=Math.min(1,rgb[0]*light),g=Math.min(1,rgb[1]*light),b=Math.min(1,rgb[2]*light);
+    if(mat.diffuse.r!==r||mat.diffuse.g!==g||mat.diffuse.b!==b){
+      mat.diffuse.set(r,g,b);
+      mat.update();
+    }
     node.enabled=true;draws++;
   }
   function record(shape,m,color,local,glow,metal,ground){
@@ -151,8 +155,10 @@ export function createArenaMeshes(app,assets,detail){
     for(const node of environment.values())if(node.enabled)draws++;
     return {draws,uploadBytes:uploads};
   }
+  const visible=new Set();
   function setEnvironment(groups){
-    const visible=new Set(groups.map(group=>group.id));
+    visible.clear();
+    for(const group of groups)visible.add(group.id);
     for(const [id,node] of environment)node.enabled=visible.has(id);
   }
   return {begin,draw,record,capture,captureBaked,setEnvironment,finish,dispose(){

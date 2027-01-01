@@ -21,7 +21,12 @@ export function advancedGraphicsSource({effects}:PlayCanvasFeatures) {
   }
   function graphicsRate() {
     var rate=graphicsOverrides.fps;
-    return rate==='unlimited' ? 0 : rate ? Number(rate) : graphicsModes[graphicsMode].fps;
+    if (rate) return rate==='unlimited' ? 0 : Number(rate);
+    // Use the same native deadline for draws and the dynamic-resolution budget.
+    // Transient GPU load must not move the target while the scaler is reacting.
+    if (automaticGraphics && graphicsMode==='auto' &&
+        (gamePower==='low-power' || defaultPerformanceTier()==='low')) return 30;
+    return graphicsModes[graphicsMode].fps;
   }
   function dynamicResolution() {
     if (graphicsOverrides.dynamic) return graphicsOverrides.dynamic==='on';

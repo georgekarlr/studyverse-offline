@@ -443,7 +443,22 @@ export function engineGraphicsSource(motion:boolean,effects:boolean) {
       try {ratio(!scene && resizable && binding.usesLoop() ? binding.scale() : 1);}
       catch (_e) {binding.resolution=false;ratio=null;}
     }
+    // Changing the canvas dimensions clears the pixels the browser has yet to
+    // present. Apply a sampled resolution change only on the next actual draw.
+    let samplingFrame=false, resizeBeforeDraw=null;
+    function resizeForDraw(){
+      if ((app.autoRender || app.renderNextFrame) && !app.xr?.active && !device.contextLost)
+        sizeEngine(binding);
+    }
     binding.apply=function(){
+      if (samplingFrame && binding.viewport?.adaptive && !binding.sceneScale()) {
+        resizeBeforeDraw??=app.on('framerender',resizeForDraw);
+        return;
+      }
+      if (resizeBeforeDraw) {
+        resizeBeforeDraw.off();
+        resizeBeforeDraw=null;
+      }
       binding.canResize();
       applyScale();
       if (fixedViewport!==observedViewport() || (watchScale && binding.adapting!==binding.sampleAllowed()))
@@ -486,9 +501,14 @@ export function engineGraphicsSource(motion:boolean,effects:boolean) {
         return;
       }
       if (drew) {
-        binding.native.checkMemory(now);
-        binding.frame(intentional,now,frameEvent ? tickTime : null);
-        intentional=false;
+        samplingFrame=true;
+        try {
+          binding.native.checkMemory(now);
+          binding.frame(intentional,now,frameEvent ? tickTime : null);
+        } finally {
+          samplingFrame=false;
+          intentional=false;
+        }
       } else if (binding.due && !intentional) {
         intentional=true;
         yieldResolution(binding);
@@ -514,6 +534,7 @@ export function engineGraphicsSource(motion:boolean,effects:boolean) {
     binding.cleanup(function(){
       device.off?.('devicerestored',restored);
       resizeEvent?.off();
+      resizeBeforeDraw?.off();
       binding.collect=binding.staging=false;
       binding.profilePreparation(false);
       binding.sampleEvents(false);

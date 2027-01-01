@@ -14,7 +14,7 @@
 .game-shell .status-toast.status-error{color:#f6d28a}.game-shell .status-toast.status-success{color:var(--signal)}
 .game-shell .hud-actions{display:flex;justify-content:flex-end;align-items:center;flex:0 0 auto;gap:4px;margin:0;pointer-events:auto}
 .game-shell .hud-actions button,.game-shell .input-mode{min-height:44px;min-width:44px;margin:0;border:1px solid var(--edge);border-radius:8px;padding:5px 7px;background:var(--cockpit);color:#e8f5ff;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;font:650 11px/1.15 system-ui,sans-serif;touch-action:manipulation}
-.game-shell .info-button{width:auto;display:flex;align-items:center;justify-content:center}.game-shell .exit-button{width:44px;height:44px;font-size:23px}
+.game-shell .info-button{width:auto;display:flex;align-items:center;justify-content:center}.game-shell .hud-actions .exit-button{width:44px;height:44px;font-size:22px;line-height:1}
 .game-shell .joystick-wrap{gap:4px}.game-shell .joystick,.game-shell .steering-wheel{width:var(--joy-size);max-width:calc((100vw - var(--safe-left) - var(--safe-right))* .36);max-height:calc(100dvh - var(--safe-top) - var(--safe-bottom) - 110px)}
 .game-shell .joystick{background:radial-gradient(circle,#2b4655b8 0 29%,#122732e8 30% 33%,#1c303bdb 34% 65%,#b3c5cc70 66% 69%,#0d1b25ec 70%);border-color:#b1c5cb9c}
 .game-shell .joy-arrow{font-size:clamp(12px,4vw,20px)}
@@ -26,7 +26,7 @@
 .game-shell .brake-button{grid-column:1;grid-row:auto;background:#552e2fe8}
 .game-shell .reset-button{grid-column:2;background:#142630ec;border-color:var(--edge);display:flex;flex-direction:column;justify-content:center;align-items:center}
 .game-shell .park-button{grid-column:1/-1;width:100%;min-height:44px;height:44px;border:1px solid #a2f5cf;border-radius:8px;display:flex;flex-direction:row;gap:5px;padding:4px 7px;background:#176449;color:#fff}
-.game-shell .park-button:disabled{background:#203e4c;border-color:#688591;color:#b1cbd2;opacity:.65}
+.game-shell .park-button:disabled{background:#273d49;border-color:#89a5b1;color:#c0d4dd;opacity:1}
 .game-shell .parking-actions .pedals button{padding:4px 6px;font-size:10px}
 .game-shell .park-symbol{width:19px;height:19px;border-width:1px}
 @media(max-width:360px){.game-shell .drive-status{max-width:43%;padding:5px 6px}.game-shell .hud-actions{gap:3px}.game-shell .hud-actions button{padding:4px;font-size:10px}.game-shell .exit-button{font-size:22px}.game-shell .instrument>span{font-size:8px}.game-shell .hud-instruments{gap:4px}.game-shell .drive-state{font-size:10px}}
@@ -50,3 +50,10 @@
 .game-shell.graphics-unavailable .game-controls,.game-shell.graphics-unavailable .bay-targets{visibility:hidden;pointer-events:none}
 .game-shell.graphics-ready #camera-mode::before{content:"";display:inline-block;width:15px;height:15px;vertical-align:middle;margin-right:3px;background:var(--operator-art) no-repeat 0 77.777778%/100% 1000%}
 @media(max-width:360px){.game-shell .instrument strong{font-size:15px}.game-shell .speed-readout strong{font-size:19px}.game-shell.graphics-ready #camera-mode::before{display:none}}
+.game-shell .hud-instruments,.game-shell .bay-target{font-variant-numeric:tabular-nums}
+.game-shell .parking-actions .park-button:enabled{background:#83ebc4;color:#0c3029;border-color:#c5ffe4}
+.game-shell .parking-actions button:enabled:active,.game-shell .hud-actions button:active{border-color:white;box-shadow:inset 0 0 0 1px white}
+@media(min-width:370px){
+ .game-shell .hud-actions button,.game-shell .drive-status,.game-shell .parking-actions .park-button{font-size:12px}
+ .game-shell .instrument>span,.game-shell .speed-readout small{font-size:10px}
+}

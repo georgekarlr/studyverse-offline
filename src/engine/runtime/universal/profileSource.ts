@@ -11,7 +11,8 @@ export const LOD_SCALE={low:1.5,medium:1.15,high:1} as const;
 // Also used by asset-only streams before a managed graphics profile is available.
 export const DEVICE_TIER = String.raw`
   function __deviceTier(cores,ram,limited) {
-    if (limited || (cores>0 && cores<=2)) return 'low';
+    // A quad-core phone with little memory can be CPU-bound even at a low render scale.
+    if (limited || (cores>0 && (cores<=2 || (cores<=4 && ram>0 && ram<=4)))) return 'low';
     return ram>=8 && cores>=6 ? 'high' : 'medium';
   }
 `;

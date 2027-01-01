@@ -275,6 +275,7 @@
 }
 .br .info span {
   color: var(--foam);
+  font-variant-numeric: tabular-nums;
 }
 .br .info strong {
   font-size: 12px;
@@ -301,10 +302,12 @@
   display: grid;
   place-items: center;
   color: white;
-  font-size: clamp(72px, 20cqh, 140px);
+  align-content: start;
+  padding-top: max(70px, 23cqh);
+  font-size: clamp(46px, 13cqh, 104px);
+  line-height: 1;
   font-weight: 1000;
-  text-shadow: 0 4px 15px #072845bb;
-  pointer-events: none;
+  text-shadow: 0 2px 5px #072845;
 }
 .br .touch {
   z-index: 2;

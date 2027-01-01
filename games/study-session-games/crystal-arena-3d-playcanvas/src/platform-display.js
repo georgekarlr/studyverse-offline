@@ -80,7 +80,7 @@ export async function openStage(canvas,signal,availability,{zUp=false,createAudi
     else app.scene.ambientLight.set(.57,.62,.71);
     const shadows={off:0,low:512,medium:1024,high:1536};
     let currentShadow=-1;
-    surface=createSurface(app,camera.camera,{maxDpr:low?1:1.6,pixels:low?1050000:2100000,
+    surface=createSurface(app,camera.camera,{maxDpr:1.6,pixels:2100000,
       shadows(level){override=level;}});
     recovery=attachContextLossHandler(app,{onLost:lost,onRestored:restored});
     app.start();
@@ -90,9 +90,11 @@ export async function openStage(canvas,signal,availability,{zUp=false,createAudi
       if(closed||paused)return null;
       const size=surface.configure(config.scale,config.pixels);
       if(!size.width||!size.height)return null;
-      if(zUp)size.shadow=override??(low?'off':'medium');
+      if(zUp)size.shadow=override??(size.lowPower?'low':'medium');
       else{
-        size.shadow=shadows[override]??(low?0:config.shadow);
+        // Keep cheap contact cues on low power. Higher shadow settings still opt into a map.
+        const contactOnly=size.lowPower&&(!override||override==='low');
+        size.shadow=contactOnly?0:(shadows[override]??config.shadow);
         if(currentShadow!==size.shadow){
           currentShadow=size.shadow;
           if(currentShadow)sun.light.shadowResolution=currentShadow;

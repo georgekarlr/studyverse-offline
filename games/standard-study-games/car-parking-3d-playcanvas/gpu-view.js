@@ -61,8 +61,8 @@ export function createGpuView(canvas,onAvailability=()=>{}){
       return true;
     }catch(error){return fail(error,'render');}
   }
-  function model(...args){
-    if(ready)try{batches.model(...args);}catch(error){fail(error,'upload');}
+  function model(x,y,z,w,d,h,palette,angle,name,layer,options){
+    if(ready)try{batches.model(x,y,z,w,d,h,palette,angle,name,layer,options);}catch(error){fail(error,'upload');}
   }
   function end(){
     if(!ready)return false;

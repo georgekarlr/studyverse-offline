@@ -39,7 +39,7 @@ export async function createArenaBackend({canvas,layout,assets,signal,camera,qua
       }
       const frame=camera.frame(view,size.width,size.height);
       const visuals=crystals.frame(view,frame.reduced);
-      const commands=presentation.frame(view,frame.reduced,visuals);
+      const commands=presentation.frame(view,frame.reduced,visuals,size.lowPower);
       poses.prepare(commands);
       temple.submit(commands,size.contacts);
       stage.render(frame.eye,frame.target);

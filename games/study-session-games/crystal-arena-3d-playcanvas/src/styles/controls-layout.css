@@ -48,3 +48,6 @@
 /* Keep the same circular control; the completed state exposes the review action without adding a new hit target. */
 .ca-game .ca-abilities .ca-interact[data-finish=true] .ca-action-label{white-space:normal;max-width:calc(var(--ca-skill-size) - 6px);text-align:center;font-size:9px;line-height:1.05}
 .ca-game .ca-abilities .ca-interact[data-finish=true] .ca-interact-symbol{font-size:16px;line-height:1}
+@media(max-height:420px) and (min-width:520px){
+ .ca-game .ca-status{justify-self:start;max-width:calc(50dvw - var(--safe-left) - var(--ca-joy) - 42px)}
+}

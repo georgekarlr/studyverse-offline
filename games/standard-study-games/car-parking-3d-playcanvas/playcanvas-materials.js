@@ -20,10 +20,12 @@ export function createMaterials(device,assets){
     return texture;
   }
   function get(layer,surface,grain,opacity){
-    const key=[layer,surface,grain,opacity].join('/');
+    const key=layer+'/'+surface+'/'+grain+'/'+opacity;
     if(materials.has(key))return materials.get(key);
     const mat=new StandardMaterial();
     mat.diffuse.set(1,1,1);mat.diffuseVertexColor=true;
+    // The palette stores display RGB bytes. Decode once before lighting.
+    mat.vertexColorGamma=true;
     mat.specular.set(0,0,0);mat.cull=0;
     mat.useLighting=surface===0;
     if(surface===-1){

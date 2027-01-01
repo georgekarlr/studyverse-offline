@@ -1,5 +1,5 @@
-import {AppOptions,CameraComponentSystem,RenderComponentSystem,CameraFrame} from 'playcanvas';
-import {registerPlayCanvasApp,observeViewport,registerGraphicsEffects} from 'studyverse/sdk';
+import {DEVICETYPE_WEBGL2,AppOptions,CameraComponentSystem,RenderComponentSystem,CameraFrame} from 'playcanvas';
+import {registerPlayCanvasApp,observeViewport,registerGraphicsEffects,onPerformanceProfileChange} from 'studyverse/sdk';
 
 // Every scene supplies just the extra systems and resources it uses.
 // The game submits explicit frames, including the first frame before play.
@@ -11,6 +11,9 @@ export function initScene(app,device,{systems,handlers=[],soundManager}){
   options.resourceHandlers=handlers;
   options.soundManager=soundManager;
   app.init(options);
+  // Catalog scenes use directional light or baked colors only. WebGPU requires
+  // clustered lighting, but WebGL 2 can skip the local-light cluster pass.
+  if(device.deviceType===DEVICETYPE_WEBGL2)app.scene.clusteredLightingEnabled=false;
   app.autoRender=false;
   registerPlayCanvasApp(app);
 }
@@ -21,33 +24,34 @@ export function createSurface(app,camera,{maxDpr,pixels,scale=1,shadows,invalida
   const device=app.graphicsDevice, canvas=device.canvas;
   canvas.style.width='100%';
   canvas.style.height='100%';
-  let viewport,pass,releasePass,unregister,dimension,limit,closed=false,ratio=window.devicePixelRatio||1;
-  let width=canvas.clientWidth,height=canvas.clientHeight;
-  const size={width:0,height:0,cssWidth:width,cssHeight:height,revision:0};
+  let viewport,pass,releasePass,unregister,offProfile,shadowLevel,closed=false;
+  const size={width:0,height:0,cssWidth:0,cssHeight:0,revision:0,lowPower:false};
   function changed(){
     size.revision++;
     invalidate?.();
   }
   function measure(metrics){
-    const layoutChanged=width!==metrics.width||height!==metrics.height;
-    width=size.cssWidth=metrics.width;
-    height=size.cssHeight=metrics.height;
+    size.cssWidth=metrics.width;
+    size.cssHeight=metrics.height;
     size.width=metrics.backingWidth;
     size.height=metrics.backingHeight;
-    if(layoutChanged||ratio!==(window.devicePixelRatio||1))Promise.resolve().then(bind);
     changed();
   }
-  function bind(){
-    if(closed)return;
-    ratio=window.devicePixelRatio||1;
-    const pixelLimit=Math.sqrt(pixels/Math.max(1,width*height));
-    const next=Math.max(.5,Math.min(Math.min(ratio,maxDpr)*scale,pixelLimit));
-    const cap=next>pixelLimit?Math.floor(pixelLimit*Math.max(width,height)):4096;
-    if(limit===next&&dimension===cap)return;
-    limit=next;
-    dimension=cap;
-    viewport?.dispose();
-    viewport=observeViewport(app,measure,{maxDpr:limit,maxDimension:dimension});
+  // A single managed observer handles rotation, DPR and dynamic resolution.
+  // Only the 3D buffer is capped. Labels and controls stay at CSS resolution.
+  function limits(){
+    return {scale,maxDimension:4096,
+      maxDpr:size.lowPower?Math.min(1,maxDpr):maxDpr,
+      maxPixels:size.lowPower?Math.min(960*540,pixels):pixels};
+  }
+  function profile({tier}){
+    const low=tier==='low';
+    if(viewport&&low===size.lowPower)return;
+    size.lowPower=low;
+    if(viewport)viewport.setLimits(limits());
+    else viewport=observeViewport(app,measure,limits());
+    shadows?.(shadowLevel,low);
+    changed();
   }
   // Keep the direct back buffer path until the player requests multisampling.
   function release(){
@@ -68,16 +72,21 @@ export function createSurface(app,camera,{maxDpr,pixels,scale=1,shadows,invalida
   function dispose(){
     if(closed)return;
     closed=true;
+    offProfile?.();
     unregister?.();
     release();
     viewport?.dispose();
   }
   try{
-    bind();
-    unregister=registerGraphicsEffects({shadows:shadows?level=>{shadows(level);changed();}:undefined,antiAliasing});
+    offProfile=onPerformanceProfileChange(profile);
+    unregister=registerGraphicsEffects({antiAliasing,shadows:shadows?level=>{
+      shadowLevel=level;
+      shadows(level,size.lowPower);
+      changed();
+    }:undefined});
     return {size,configure(nextScale,nextPixels=pixels){
-      if(scale!==nextScale||pixels!==nextPixels){
-        scale=nextScale;pixels=nextPixels;bind();
+      if(!closed&&(scale!==nextScale||pixels!==nextPixels)){
+        scale=nextScale;pixels=nextPixels;viewport.setLimits(limits());
       }
       return size;
     },dispose};

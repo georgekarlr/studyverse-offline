@@ -154,7 +154,7 @@ export function createBatches(app,assets){
     const source=high?assets.high[name]:assets.base[name];
     const surface=options.contact?-1:options.surface||(options.unlit?1:0);
     const opacity=options.contact ? (shadow==='low' ? .23 : shadow==='high' ? .45 : .38) : (options.opacity??1);
-    const key=[name,high,layer,surface,opacity].join('/');
+    const key=name+'/'+high+'/'+layer+'/'+surface+'/'+opacity;
     let group=groups.get(key);
     if(!group){
       group={pages:[],page:0,layer,surface,opacity};groups.set(key,group);

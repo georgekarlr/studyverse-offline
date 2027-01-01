@@ -20,7 +20,7 @@ export function createTemple(layout){
 }
 export function createAssetPresentation(meshes){
  const heroPlayback=createHeroPlayback();
- return {frame(view,reduced,visuals){const c=[],add=(...a)=>c.push(object(...a)),p=view.player,t=view.elapsed;
+ return {frame(view,reduced,visuals,lowPower=false){const c=[],add=(...a)=>c.push(object(...a)),p=view.player,t=view.elapsed;
   const morph=view.phase==='transforming'||view.phase==='emerging',scale=morph&&!reduced?sampleValue(meshes.sessionEnergy,view.phase==='transforming'?'retire':'emerge',view.transition,30):1;
   for(const h of view.holders||[]){add('sessionHolder',h.x,0,h.z,0,scale,scale,scale,{clip:h.occupied?'filled':'base'});if(!morph&&view.interactTarget?.kind==='holder'&&view.interactTarget.id===h.id)add('target',h.x,0,h.z);}
   add('sessionEnergy',0,0,0,0,1,1,1,{clip:view.phase==='complete'?'gold':view.energyReady?'ready':'base',time:reduced?0:cycle(t,2)});
@@ -43,7 +43,7 @@ export function createAssetPresentation(meshes){
    for(const e of h.effects)add('hazardImpact',e.x,0,e.z,0,1,1,1,{clip:reduced?'reduced':'base',time:clamp(1-e.left/e.life)});
    if(view.recovery>0||p.protected)add('protection',p.x,0,p.z);
   }
-  if(!reduced){add('ambientPerimeter'+radiusKey(view.layout.radius),0,0,0,0,1,1,1,{time:cycle(t,24),loop:true});add('ambientCore',0,0,0,0,1,1,1,{time:cycle(t,12),loop:true});}
+  if(!reduced&&!lowPower){add('ambientPerimeter'+radiusKey(view.layout.radius),0,0,0,0,1,1,1,{time:cycle(t,24),loop:true});add('ambientCore',0,0,0,0,1,1,1,{time:cycle(t,12),loop:true});}
   return c;
  }};
 }

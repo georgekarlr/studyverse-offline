@@ -13,7 +13,10 @@ export function verifyCrystalAssets({objects,packages,pages,decodeObject,sampleP
  assert(sampleTransfer(assets.answerCrystal,0)[0]===0&&Math.abs(sampleTransfer(assets.answerCrystal,.5)[1]-.21)<1e-6&&sampleTransfer(assets.answerCrystal,1)[0]===1,'Invalid crystal transfer clip');
  let cases=0,maxGolems=0,maxShadow=0,samples=0;
  for(let count=2;count<=100;count++){
-  const layout=createArenaLayout(count),fixed=createTemple(layout);assert(fixed.length===63,'Environment placement count');
+  const layout=createArenaLayout(count),fixed=createTemple(layout);
+  const pillars=fixed.filter(c=>c.mesh.startsWith('pillar'));
+  assert(fixed.length===56&&pillars.length===9,'Environment placement count');
+  assert(pillars.every(c=>c.z<1e-6),'Keep the camera-facing rim clear of pillars');
   const crystals=layout.spawns.map((p,i)=>({...p,id:'answer-'+i,slot:i,owner:'world',heading:i*.1,gait:i*.21,flash:i%3===0,hitsLeft:5}));
   for(const reduced of [false,true]){
    const presenter=createAssetPresentation(),crystalPresentation=createCrystalPresentation(assets);

@@ -14,3 +14,9 @@
 @media(prefers-reduced-motion:reduce){.game *{transition:none!important;animation:none!important}}
 
 @media(max-width:360px){.game .brand{min-width:0}.game .brand h1{font-size:11px;overflow-wrap:anywhere}.game .menu{flex:none;gap:3px}.game .menu .glass{padding-inline:5px}.maze-route{overflow-wrap:anywhere}}
+.game .direction{font:700 23px/1 system-ui;color:#ebfff9;box-shadow:0 2px 3px #06161955}
+.game .direction:active,.game .direction.held,.game .gate-actions .enter.gate-ready{background:#a4efd1;color:#0d3129;border-color:#e0fff3}
+@media(max-height:480px) and (min-width:520px){
+ .game .status{max-width:min(38%,300px);margin-left:0;line-height:1.3}
+ .maze-navigation{max-width:38%}
+}

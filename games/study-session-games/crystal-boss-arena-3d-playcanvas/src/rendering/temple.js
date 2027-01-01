@@ -20,6 +20,8 @@ function surface(texture,lit=true){
   mat.cull=0; // Authored rings and crystal facets have two visible sides.
   mat.useLighting=lit;
   mat.diffuse.set(1,1,1);mat.diffuseVertexColor=true;
+  // The palette stores display RGB bytes. Decode once before lighting.
+  mat.vertexColorGamma=true;
   if(texture)mat.diffuseMap=texture;
   mat.specular.set(0,0,0);
   mat.update();
@@ -60,10 +62,20 @@ export function createTempleScene(app,assets,layout){
         slot={node,stream};pool.slots.push(slot);
       }else slot.stream.update(item);
       const node=slot.node;
-      node.setLocalPosition(item.x,item.y,item.z);
-      node.setLocalEulerAngles(0,item.angle*180/Math.PI,0);
-      node.setLocalScale(item.sx,item.sy,item.sz);
-      node.enabled=true;
+      // Avoid dirtying PlayCanvas transforms for stationary holders, cues and scenery.
+      if(slot.x!==item.x||slot.y!==item.y||slot.z!==item.z){
+        node.setLocalPosition(item.x,item.y,item.z);
+        slot.x=item.x;slot.y=item.y;slot.z=item.z;
+      }
+      if(slot.angle!==item.angle){
+        node.setLocalEulerAngles(0,item.angle*180/Math.PI,0);
+        slot.angle=item.angle;
+      }
+      if(slot.sx!==item.sx||slot.sy!==item.sy||slot.sz!==item.sz){
+        node.setLocalScale(item.sx,item.sy,item.sz);
+        slot.sx=item.sx;slot.sy=item.sy;slot.sz=item.sz;
+      }
+      if(!node.enabled)node.enabled=true;
     }
     for(const {slots,used} of pools.values()){
       for(let i=used;i<slots.length;i++)slots[i].node.enabled=false;

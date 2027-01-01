@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
-import {EventHandler} from 'playcanvas';
+import {EventHandler,Vec3} from 'playcanvas';
 
 const project=new URL('../standard-study-games/car-parking-3d-playcanvas/',import.meta.url);
 
@@ -63,13 +63,17 @@ test('capped ticks update gameplay and suspended time never advances the simulat
   assert.equal(app.hasEvent('framerender'),false);
 });
 
-test('one managed viewport, bounded sizes, no idle AA pass and balanced teardown',async()=>{
-  let observers=0,binds=0,subscriptions=0,passes=0,resize,settings,aa;
+test('one viewport applies mobile limits in place across rotation and profile changes',()=>{
+  let observers=0,binds=0,subscriptions=0,passes=0,resize,limits,aa,profile,updates=0;
   const canvas={clientWidth:800,clientHeight:600,style:{}};
   const app={graphicsDevice:{canvas,maxSamples:4}};
   const open=adapter('surface.js','createSurface',{
-    window:{devicePixelRatio:2},
     CameraFrame:class{constructor(){passes++;}destroy(){passes--;}},
+    onPerformanceProfileChange(listener){
+      profile=listener;
+      listener({tier:'medium'});
+      return ()=>{profile=null;};
+    },
     registerGraphicsEffects(options){
       subscriptions++;
       if(options.antiAliasing)aa=options.antiAliasing;
@@ -78,32 +82,46 @@ test('one managed viewport, bounded sizes, no idle AA pass and balanced teardown
     },
     observeViewport(target,callback,opts){
       assert.equal(target,app);assert.equal(++observers,1);binds++;
-      settings=opts;
-      resize=(width,height)=>callback({width,height,backingWidth:Math.floor(width*opts.maxDpr),backingHeight:Math.floor(height*opts.maxDpr)});
+      limits=opts;
+      resize=(width,height)=>{
+        canvas.clientWidth=width;canvas.clientHeight=height;
+        const ratio=Math.min(limits.maxDpr*limits.scale,Math.sqrt(limits.maxPixels/(width*height)));
+        callback({width,height,backingWidth:Math.floor(width*ratio),backingHeight:Math.floor(height*ratio)});
+      };
       resize(canvas.clientWidth,canvas.clientHeight);
-      return {dispose(){observers--;}};
+      return {dispose(){observers--;},setLimits(next){
+        limits=next;updates++;resize(canvas.clientWidth,canvas.clientHeight);
+      }};
     }
   });
   const surface=open(app,{}, {maxDpr:1.6,scale:.75,pixels:1200000});
   assert.equal(surface.size.width,960);
   assert.equal(surface.size.cssWidth,800);
   for(let i=0;i<300;i++)surface.configure(.75,1200000);
-  assert.equal(binds,1);
+  assert.equal(updates,0);
   assert.equal(passes,0);
   aa('high');aa('low');
   assert.equal(passes,1);assert.equal(subscriptions,2);
   aa('off');
   assert.equal(passes,0);assert.equal(subscriptions,1);
-  canvas.clientWidth=3840;canvas.clientHeight=2160;
+  profile({tier:'low'});
+  assert.equal(surface.size.width,600);
+  assert.equal(limits.maxDpr,1);
+  assert.equal(limits.maxPixels,960*540);
   resize(3840,2160);
-  await Promise.resolve();
-  assert.equal(binds,2);
-  assert.ok(settings.maxDimension**2*2160/3840<=1200000);
-  aa('high');
+  assert.equal(surface.size.width,960);
+  assert.equal(surface.size.cssWidth,3840);
+  surface.configure(1,2000000);
+  assert.equal(limits.maxPixels,960*540);
+  profile({tier:'high'});
+  assert.equal(limits.maxPixels,2000000);
+  assert.equal(limits.maxDpr,1.6);
   resize(640,480);
+  assert.equal(surface.size.width,1024);
+  aa('high');
   surface.dispose();surface.dispose();
-  await Promise.resolve();
-  assert.deepEqual([observers,subscriptions,passes,binds],[0,0,0,2]);
+  assert.equal(profile,null);
+  assert.deepEqual([observers,subscriptions,passes,binds],[0,0,0,1]);
 });
 
 test('cancel loading when a verified asset length changes',async()=>{
@@ -136,4 +154,46 @@ test('PlayCanvas forwards keyboard events to the active game only',async()=>{
     delete globalThis.document;
     delete globalThis.window;
   }
+});
+
+test('world labels reuse slots without retaining stale taps or rewriting stationary transforms',()=>{
+  const nodes=[];
+  let writes=0,reads=0;
+  const container={
+    append(node){nodes.push(node);},
+    getBoundingClientRect(){reads++;return {left:12,top:18,width:360,height:600};},
+    replaceChildren(){nodes.length=0;}
+  };
+  const document={createElement:()=>({dataset:{},style:{set transform(_){writes++;}}})};
+  const labels=adapter('../crystal-arena-3d-playcanvas/src/rendering/world-labels.js','createWorldLabels',
+    {document,Vec3})(container);
+  const camera={worldToScreen:(point,out)=>out.copy(point)};
+  function show(x,kind,id){
+    labels.begin(camera,360,600);
+    labels.label('START',20,140,1,'core');
+    labels.label('A',x,220,1,'neutral',kind,id);
+    labels.finish();
+  }
+  show(147.1,'attack','first');
+  show(147.2,'attack','first');
+  assert.equal(writes,2);
+  assert.equal(reads,0);
+  assert.deepEqual(labels.pick(159,238),{kind:'attack',id:'first'});
+  assert.equal(reads,1);
+  assert.equal(labels.pick(32,158),null);
+  show(700,'attack','first');
+  assert.equal(nodes[1].hidden,true);
+  assert.equal(labels.pick(159,238),null);
+  show(147,'holder','second');
+  assert.equal(nodes.length,2);
+  assert.equal(nodes[1].hidden,false);
+  assert.deepEqual(labels.pick(159,238),{kind:'holder',id:'second'});
+  labels.begin(camera,640,360);
+  labels.golem({letter:'B',id:'third'},{x:208,z:6,hitsLeft:4},false);
+  labels.finish();
+  assert.equal(nodes[0].textContent,'B·4');
+  labels.hide();
+  assert.equal(labels.pick(159,238),null);
+  labels.clear();
+  assert.equal(nodes.length,0);
 });

@@ -44,9 +44,11 @@ export function createScene(stage,assets){
   const lod=createActorLod(),activeKeys=new Set();let actorLod='base',actorBudget=null;
   let eye=[0,4,9],lastTime=0;const motion=Object.fromEntries(Object.entries(assets.composites||{}).filter(([,a])=>a.motion).map(([k,a])=>[k,a.motion]));
   const animationAssets=Object.keys(motion).length,animationBytes=Object.values(assets.composites).reduce((n,a)=>n+(a.motion?.byteLength||0)+(a.body?.byteLength||0),0);
-  const cameraAnchor=createCameraAnchor(),bodyPlayback=createBodyPlayback(),framing=createCameraFraming();const quality='Medium',budget=getVisualBudget(),lowActorBudget={...budget,detail:0},displayBudget={...budget,shadow:512};
+  const cameraAnchor=createCameraAnchor(),bodyPlayback=createBodyPlayback(),framing=createCameraFraming();
+  const budget=getVisualBudget(),lowActorBudget={...budget,detail:0},displayBudget={...budget,shadow:512};
   function draw(shape,base,color,glow=0,metal=.2,ground=0){const level=actorLod,name=instances.resolve(shape,level);if(!frustum.visibleActor(base,RADII[name]||2)){metrics.cull();return;}instances.add(name,base,color,glow,metal,ground);}
 
+  // The environment starts at detail 1. Only the actors and effects have a level 0.
   composite=createArenaMeshes(stage.app,assets,budget.detail);
   shieldRenderer=createShields(stage.app,assets.shield);
   // The echo and warning transforms are rotation plus scale. Test their
@@ -119,6 +121,7 @@ export function createScene(stage,assets){
     const size=stage.prepare(displayBudget);
     if(!size)return;
     const {width:w,height:h}=size;
+    const quality=size.lowPower?'Low':'Medium';
     animationMs=0;culled=0;
     let visibilityMs=0,assemblyMs=0;
     composite.begin();beginMatrixFrame();
@@ -184,7 +187,7 @@ export function createScene(stage,assets){
     for(const f of world.summons||[]){const level=lod.choose(f.id??f,f,eye,h,quality,1.8);captureOpaque(()=>bakedBody(familiarAsset(f),actorVariant(level,level==='low'?0:budget.detail),f,world,frustum.visibleSphere(f.x,1.2,f.z,2.6),'familiar:'+f.id),level);}
     captureOpaque(()=>{
     if(world.specialWarning){const w=world.specialWarning;draw('crystal',transform(w.x,4.6,w.z,.21,.33,.21),w.id==='convergence'?'gold':'purple',1.2);}
-    renderRadiance({world,effectMotion:motion.effects,draw,drawArc,detail:budget.detail,compose:(key,run)=>compose('effects',key,()=>run(visualDraw))});
+    renderRadiance({world,effectMotion:motion.effects,draw,drawArc,detail:size.lowPower?0:budget.detail,compose:(key,run)=>compose('effects',key,()=>run(visualDraw))});
     });
     if(!world.reducedMotion)renderParticles(t,visualDt);
     const shield=shieldPlan.select({player,boss,guardianAegis:aegis,barrier:world.barrier,blockedFlash:world.blockedFlash,showGuardian:showAegis,t,reducedMotion:world.reducedMotion,quality,resolutionScale:budget.scale,available:Boolean(shieldRenderer),eye,width:w,height:h});

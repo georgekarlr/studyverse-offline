@@ -10,3 +10,15 @@
 .ca-dialog{width:min(100%,600px);padding:clamp(10px,2.5vw,20px);font-size:15px;line-height:1.45}.ca-dialog header{padding-bottom:8px;border-bottom:1px solid #b8a17a40}.ca-dialog footer{padding-top:10px;border-top:1px solid #b8a17a40}.ca-dialog-body{padding:12px 0;scrollbar-color:#7d929d #172632}.ca-question{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 12px}.ca-option{align-items:start;padding:12px 8px;gap:10px}.ca-option strong{display:grid;place-items:center;min-width:32px;height:32px;background:#244759;border:1px solid #8bcfe6;border-radius:6px;font-size:14px}.ca-option span{white-space:pre-wrap;padding-top:4px;line-height:1.5}.ca-choice-state{font-size:11px;color:#d1e8ed;white-space:nowrap;padding-top:7px}.ca-section-title,.ca-setting-section h3{font-size:15px;color:var(--ca-gold);margin:0 0 8px}.ca-setting-section{padding:14px 0;border-bottom:1px solid #b8a17a40}.ca-setting-section:first-child{padding-top:0}.ca-setting-section:last-child{border-bottom:0}.ca-setting-head{display:flex;justify-content:space-between;gap:8px}.ca-setting-head output{color:var(--ca-cyan);font-variant-numeric:tabular-nums}.ca-notice{background:#302d2a;border-left:3px solid #c7ae76;padding:10px;color:#f1dfba}.ca-dialog :is(input,select):focus-visible{outline:2px solid var(--ca-cyan);outline-offset:3px}.ca-game[data-reading-size=large] .ca-dialog-body{font-size:18px}.ca-game[data-reading-size=large] .ca-question{font-size:22px}.ca-game[data-reading-size=large] .ca-hint{font-size:16px}.ca-dialog[aria-busy=true] footer{opacity:.8}
 @media(max-width:400px){.ca-option{flex-wrap:wrap}.ca-option span{flex:1 1 calc(100% - 48px)}.ca-option button{margin-left:42px}.ca-dialog footer button{flex:1 1 auto}.ca-choice-state{margin-left:42px}}
 @media(max-height:360px){.ca-dialog{padding:8px}.ca-dialog header,.ca-dialog footer{padding:3px 0}.ca-dialog-body{padding:6px 0}}
+/* Keep critical cues crisp over both the bright stone and the night sky. */
+.ca-game .ca-world-label{background:#0c202ef5;color:#f1fcff;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ca-game .ca-world-label[data-tone=target]{background:#ffe3a3;border-color:#fff2cc;color:#35230c;text-shadow:none}
+.ca-game .ca-status,.ca-game .ca-interaction{background:#10212ef5;line-height:1.3}
+.ca-game .ca-status:empty{display:none}
+.ca-game .ca-dialog footer button:last-child:enabled{background:#ffdc94;border-color:#ffe8b8;color:#332008;font-weight:750}
+.ca-game.ca-art-ready .ca-skill[data-ready=true]{outline:2px solid #ffe69e;outline-offset:0}
+.ca-game.ca-art-ready .ca-skill:enabled:active{outline:2px solid #ebfcff;outline-offset:-2px}
+@media(min-height:421px){
+ .ca-game .ca-status,.ca-game .ca-interaction{font-size:12px}
+ .ca-game .ca-world-label[data-tone=core]{font-size:11px}
+}

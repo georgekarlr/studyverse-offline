@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {NullGraphicsDevice} from 'playcanvas';
+import {NullGraphicsDevice,type LightComponent,type RenderComponent,type StandardMaterial} from 'playcanvas';
 import type {CompiledMultiFileRuntime} from '../../src/engine/multiFileBundler';
 import type {AssetDescriptorEntry} from '../../src/engine/runtime/assets/scopedAssetBroker';
 import {buildGuestCleanupHostScript,buildGuestModuleLoaderScript} from '../../src/engine/runtime/universal/sandboxBootstrap';
@@ -87,16 +87,16 @@ async function openScene(game:string,mod:Module,canvas:ReturnType<typeof canvasS
 }
 
 export async function checkScene(root:string,folder:string,compiled:CompiledMultiFileRuntime,
-  assetSource:string,manifest:AssetDescriptorEntry[]){
+  assetSource:string,manifest:AssetDescriptorEntry[],mobile=false){
   const files=manifest.map(entry=>({...entry,mediaType:entry.mimeType,
     dataBase64:readFileSync(join(root,folder,entry.path)).toString('base64')}));
-  const win=Object.assign(new EventTarget(),{devicePixelRatio:1,parent:{},name:'',matchMedia:()=>({matches:false})});
+  const win=Object.assign(new EventTarget(),{devicePixelRatio:mobile?3:1,parent:{},name:'',matchMedia:()=>({matches:false})});
   const canvas=canvasStub();
   const doc=Object.assign(new EventTarget(),{hidden:false,getElementById:()=>({textContent:''}),createElement:()=>canvas});
   const bootstrap=buildGuestCleanupHostScript(true)+assetSource+';__installInlineAssets(files);'+
     buildGuestModuleLoaderScript(compiled.moduleFactories)+';return {load,cache,runRegisteredSdkCleanups};';
   const guest=new Function('window','document','navigator','Image','files',bootstrap)(
-    win,doc,{hardwareConcurrency:4},Artwork,files);
+    win,doc,mobile?{hardwareConcurrency:4,deviceMemory:4}:{hardwareConcurrency:4},Artwork,files);
   const pc=guest.load('__builtin:playcanvas');
   const device=new NullGraphicsDevice(canvas);
   Object.defineProperty(device,'deviceType',{value:'webgl2'});
@@ -109,9 +109,9 @@ export async function checkScene(root:string,folder:string,compiled:CompiledMult
     const game=folder.split('/')[1].replace(/-3d-playcanvas$/,'');
     const scene=await openScene(game,path=>guest.load(prefix+path+'.js'),canvas,controller.signal);
     const {app,draw}=scene;
-    function suspend(suspended:boolean) {
+    function suspend(suspended:boolean,advanced:Record<string,string>={}) {
       win.dispatchEvent(Object.assign(new Event('message'),{
-        source:win.parent,data:{type:'STUDYVERSE_GRAPHICS_PRESET',mode:'auto',suspended},
+        source:win.parent,data:{type:'STUDYVERSE_GRAPHICS_PRESET',mode:'auto',suspended,advanced},
         ports:[{postMessage(){},close(){}}],
       }));
     }
@@ -119,24 +119,46 @@ export async function checkScene(root:string,folder:string,compiled:CompiledMult
     const clock=scene.clock??guest.load('__builtin:studyverse/sdk').createLoop(()=>{updates++;draw();});
     try {
       assert.equal(app.autoRender,false);
+      assert.equal(app.scene.clusteredLightingEnabled,false);
+      const lights:LightComponent[]=app.root.findComponents('light');
+      assert.ok(lights.every(c=>c.type==='directional'));
       app.on('postrender',()=>frames++);
       if (scene.clock) clock.start((now:number,due:boolean)=>{updates++;if(due)draw();});
       else clock.start(app);
       for (let i=1;i<=5;i++) app.tick(i*1000/60);
-      assert.deepEqual([updates,frames],[5,5]);
+      const expected=mobile?3:5;
+      const ticks=mobile&&!scene.clock?3:5;
+      assert.deepEqual([updates,frames],[ticks,expected]);
+      const renders:RenderComponent[]=app.root.findComponents('render');
+      const models=renders.flatMap(c=>c.meshInstances);
+      const painted=models.map(m=>m.material as StandardMaterial).filter(m=>m.diffuseVertexColor||m.emissiveVertexColor);
+      assert.ok(painted.length>0);
+      if(game==='boss-arena'){
+        assert.ok(renders.some(c=>c.enabled && c.entity.enabled && c.receiveShadows && !c.castShadows),
+          'The arena floor and scenery must remain visible at every detail level');
+      }
+      assert.ok(painted.every(m=>m.vertexColorGamma),'Display-space vertex colors must be decoded before lighting');
+      if(mobile){
+        assert.ok(device.width>0&&device.width<=canvas.clientWidth);
+        assert.ok(device.height>0&&device.height<=canvas.clientHeight);
+        assert.ok(lights.every(c=>!c.castShadows));
+      }
       const actor=game==='breakwater-rush'?app.root.findComponent('anim'):null;
       if (game==='breakwater-rush') assert.ok(actor?.playing);
       suspend(true);
       app.tick(100);
-      assert.deepEqual([updates,frames],[5,5]);
+      assert.deepEqual([updates,frames],[ticks,expected]);
       if (actor) assert.equal(actor.playing,false);
       suspend(false);
       app.tick(120);
-      assert.deepEqual([updates,frames],[6,6]);
+      assert.deepEqual([updates,frames],[ticks+1,expected+1]);
       if (actor) assert.equal(actor.playing,true);
+      suspend(false,{fps:'60'});
+      app.tick(140);app.tick(157);
+      assert.deepEqual([updates,frames],[ticks+3,expected+3]);
       clock.stop();
-      app.tick(140);
-      assert.deepEqual([updates,frames],[6,6]);
+      app.tick(175);
+      assert.deepEqual([updates,frames],[ticks+3,expected+3]);
     } finally {
       if (!scene.clock) clock.dispose();
       scene.dispose();
