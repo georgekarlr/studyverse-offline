@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { splitLocalProjectEntries } from '../../localProjectImport';
 
 test('mixed game folder keeps source and binary paths together at the project root', () => {
-  const root = 'boss-arena-3d/';
+  const root = 'sample-game-3d/';
   const file = new File([new Uint8Array([1, 2])], 'layout.bin');
   const result = splitLocalProjectEntries([
     { path: root.slice(0, -1), isDir: true, content: '' },

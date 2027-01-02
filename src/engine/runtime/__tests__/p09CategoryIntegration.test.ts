@@ -254,7 +254,7 @@ test('P09.01: Standard Study uses shared SDK, scoped assets, CSP, unhandledrejec
   assert.equal(dup.accepted, false);
 });
 
-test('P09.02 & P09.03: Study Session preserves token slot, revision gating, and terminal Boss Arena defeat review lock', () => {
+test('P09.02 & P09.03: Study Session preserves token slot, revision gating, and terminal defeat review lock', () => {
   const sessionDoc = buildSessionSandboxDocument(
     {
       framework: 'vanilla',
@@ -301,12 +301,12 @@ test('P09.02 & P09.03: Study Session preserves token slot, revision gating, and 
   );
   assert.equal(vanillaSessionDoc.includes('const token="tok-sess-vanilla",version='+SESSION_PROTOCOL_VERSION+','), true);
 
-  // Continuous encounter defeat lock preserves Boss Arena behavior
+  // Continuous encounters lock once the host accepts defeat review
   let now = 1000;
   const ctrl = createSessionController({
     queue: makeStudyQueue(),
     supportedTypes: ['multiple_choice'],
-    moduleName: 'Boss Arena',
+    moduleName: 'Defeat review test',
     token: 'tok-boss',
     checkMode: 'after_answering',
     encounterMode: 'completion',

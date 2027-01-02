@@ -91,7 +91,6 @@ for(const session of [false,true]){
  await table(folder('crystal-arena',session),{DECOR:decor});
 }
 
-await import('./boss-floor.mjs');
 // Validate the generated and retained GLB libraries with the deployed decoder.
 const {decodeStudyModel,decodeSurfacePack}=await import(new URL('study-assets.js',maze));
 async function bytes(name){

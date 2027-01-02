@@ -158,41 +158,6 @@ async function openScene(game:string,mod:Module,canvas:ReturnType<typeof canvasS
     return {app:scene.app,availability,clock:scene.clock,draw(){state.step(1/60);scene.draw(state.view());},
       dispose(){scene.dispose();assets.dispose();}};
   }
-  if (game==='boss-arena') {
-    const stage=await mod('scene').openArena(canvas,(lost:boolean)=>availability.push(!lost),signal);
-    const assets=await mod('arena-asset-store').loadArenaAssets(stage,signal);
-    const scene=mod('scene').createScene(stage,assets);
-    const player={x:0,z:3.8,heading:Math.PI},boss={x:0,z:-1.8,heading:0};
-    const skills=mod('arena-skills').createArenaSkills({player,boss});
-    const motion=mod('arena-motion').createArenaMotion({player,boss});
-    const camera=mod('arena-camera').createArenaCamera();
-    const encounter=mod('encounter-state').createEncounter();
-    let t=0;
-    function render(dt:number){
-      scene.render({...motion.view(),...skills.view(),player,boss,t,presentationDt:dt,
-        camera:camera.view(),reducedMotion:false,victory:0},encounter.view());
-    }
-    await scene.prepare(()=>render(0),signal);
-    // A new loss supersedes any previous pending redraw. Resume once,
-    // after the restored device has submitted the original scene.
-    for(let i=0;i<2;i++){
-      stage.app.graphicsDevice.fire('devicelost');
-      assert.equal(stage.prepare(),null);
-      stage.app.graphicsDevice.fire('devicerestored');
-      assert.equal(stage.app.renderNextFrame,true);
-      assert.equal(stage.prepare(),null);
-    }
-    assert.deepEqual(availability,[false]);
-    stage.app.tick(0);
-    assert.deepEqual(availability,[false,true]);
-    availability.length=0;
-    assert.ok(stage.prepare());
-    assert.equal(stage.app.root.findComponents('anim').length,mobile?9:18);
-    assert.equal(stage.app.root.findComponents('anim').filter((a:any)=>a.entity.findComponent('render').layers.length).length,2);
-    return {app:stage.app,availability,clock:stage.clock,draw(){
-      t+=1/60;render(1/60);
-    },dispose(){scene.dispose();assets.dispose();}};
-  }
   const stage=await mod('platform-display').openStage(canvas,signal,status,{zUp:true});
   const assets=await mod('study-assets').loadStudyAssets(stage.app,signal,()=>{});
   assert.equal(assets.high,undefined);
@@ -269,19 +234,6 @@ export async function checkScene(root:string,folder:string,compiled:CompiledMult
       const models=renders.flatMap(c=>c.meshInstances);
       const painted=models.map(m=>m.material as StandardMaterial).filter(m=>m.diffuseVertexColor||m.emissiveVertexColor);
       assert.ok(painted.length>0);
-      if(game==='boss-arena'){
-        const floor=renders.find(c=>c.entity.name==='Arena 0')?.meshInstances[0];
-        assert.ok(floor?.visible && floor.mesh?.vertexBuffer.format.hasColor);
-        assert.equal((floor.material as StandardMaterial).useLighting,!mobile);
-        if(mobile)assert.ok((floor.material as StandardMaterial).emissiveVertexColor);
-        assert.equal(lights.length,1);
-        assert.equal(lights[0].intensity,1.12);
-        assert.equal(lights[0].castShadows,false);
-        assert.ok(renders.every(c=>!c.castShadows && !c.receiveShadows));
-        assert.ok(models.filter(m=>m.skinInstance).every(m=>(m.material as StandardMaterial).useLighting));
-        assert.equal(renders.find(c=>c.entity.name==='Ground contacts')?.meshInstances[0].instancingCount,2);
-        assert.ok(renders.filter(c=>c.entity.name.startsWith('Effect ')).length===6);
-      }
       assert.ok(painted.every(m=>m.vertexColorGamma),'Display-space vertex colors must be decoded before lighting');
       if(mobile){
         assert.ok(device.width>0&&device.width<=canvas.clientWidth);
@@ -306,19 +258,17 @@ export async function checkScene(root:string,folder:string,compiled:CompiledMult
           assert.equal(shadow.opacityVertexColorChannel,'a');
           assert.equal(shadow.depthWrite,false);
         }
-      }else if(game.includes('arena')){
-        if(game.includes('crystal')){
-          for(const name of ['Temple','Inlays']){
-            const material=renders.find(c=>c.entity.name===name)!.meshInstances[0].material as StandardMaterial;
-            assert.equal(material.useLighting,!mobile);
-            if(mobile)assert.ok(material.emissiveVertexColor);
-          }
-          assert.ok(models.filter(m=>m.skinInstance).every(m=>(m.material as StandardMaterial).useLighting));
-          for(const name of ['dashEffect','blinkEffect','pulseImpact','fireball']){
-            const prepared=renders.filter(c=>c.entity.name===name);
-            assert.ok(prepared.length>0,name+' should be ready before combat');
-            assert.ok(prepared.every(c=>!c.meshInstances[0].visible),name+' leaked into the opening frame');
-          }
+      }else if(game.startsWith('crystal-')){
+        for(const name of ['Temple','Inlays']){
+          const material=renders.find(c=>c.entity.name===name)!.meshInstances[0].material as StandardMaterial;
+          assert.equal(material.useLighting,!mobile);
+          if(mobile)assert.ok(material.emissiveVertexColor);
+        }
+        assert.ok(models.filter(m=>m.skinInstance).every(m=>(m.material as StandardMaterial).useLighting));
+        for(const name of ['dashEffect','blinkEffect','pulseImpact','fireball']){
+          const prepared=renders.filter(c=>c.entity.name===name);
+          assert.ok(prepared.length>0,name+' should be ready before combat');
+          assert.ok(prepared.every(c=>!c.meshInstances[0].visible),name+' leaked into the opening frame');
         }
         const actors=app.root.findComponents('anim');
         assert.ok(actors.length>=2,'Expected the player and at least one opponent');
@@ -326,7 +276,6 @@ export async function checkScene(root:string,folder:string,compiled:CompiledMult
         assert.equal(bodies.length,actors.length);
         assert.ok(bodies.every(c=>c.meshInstances.length===1&&c.meshInstances[0].skinInstance?.boneTexture));
         assert.ok(actors.every((a:any)=>a.baseLayer?.playing&&a.layers.length>0));
-        if(game==='boss-arena'&&mobile)assert.ok(bodies.every(c=>c.entity.name.endsWith('Low')));
         if(game==='crystal-arena'&&mobile)assert.ok(renders.some(c=>c.entity.name==='heroLow'));
       }
       suspend(true);
@@ -365,7 +314,7 @@ export async function checkScene(root:string,folder:string,compiled:CompiledMult
       app.tick(245);
       assert.ok(canvas.width<beforePreset);
       assert.equal(frames,expected+6,'resolution changes must repaint a stopped game');
-      if(game.includes('boss-arena'))assert.equal(lights[0].castShadows,false);
+      if(game==='crystal-boss-arena')assert.equal(lights[0].castShadows,false);
       app.tick(253);
       assert.equal(frames,expected+6,'a paused resize must request only one draw');
       for(let i=0;i<2;i++){

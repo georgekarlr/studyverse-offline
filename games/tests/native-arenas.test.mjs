@@ -9,13 +9,10 @@ import {createCrowd} from '../standard-study-games/crystal-arena-3d-playcanvas/s
 import {loadActors} from '../standard-study-games/crystal-arena-3d-playcanvas/src/native-actors.js';
 import {loadPairs} from '../standard-study-games/crystal-arena-3d-playcanvas/src/rendering/asset-stream.js';
 import {presentCharacter} from '../standard-study-games/crystal-arena-3d-playcanvas/src/rendering/character.js';
-import {loadActors as loadBossActors} from '../study-session-games/boss-arena-3d-playcanvas/src/native-actors.js';
-import {animateCharacter,ROSTER} from '../study-session-games/boss-arena-3d-playcanvas/src/arena-characters.js';
 
 const folder=game=>new URL('../'+game+'-3d-playcanvas/',import.meta.url);
 const crystal=folder('standard-study-games/crystal-arena');
 const duel=folder('study-session-games/crystal-boss-arena');
-const boss=folder('study-session-games/boss-arena');
 
 async function arena(dir,roster,low,run){
   const device=new NullGraphicsDevice();
@@ -39,7 +36,7 @@ async function arena(dir,roster,low,run){
   }};
   let models;
   try{
-    models=await (dir===boss?loadBossActors:loadActors)(app,controller.signal,roster,loadPairs,low);
+    models=await loadActors(app,controller.signal,roster,loadPairs,low);
     models.begin(low);
     await run(models,reads,app);
     models.finish();
@@ -275,76 +272,6 @@ test('the warden plays warning, release and idle clips independently of renderin
     const charge=draw();assert.notDeepEqual(charge,idle);
     warden.warning=null;warden.release=0;near(charge,draw());
     warden.release=null;near(idle,draw());
-  });
-});
-
-for(const low of [true,false])test('boss phases, spell anchors and summons at '+(low?'low':'full')+' detail',async()=>{
-  await arena(boss,ROSTER,low,(models,reads)=>{
-    assert.equal(reads.length,ROSTER.length*(low?1:2));
-    if(low)assert(reads.every(p=>p.endsWith('Low.glb')));
-    for(const [name] of ROSTER){
-      const rig=models.acquire(name,low),kind=name.slice(0,-1);
-      const actor={state:'roam',id:1,gait:.25,clock:.12,age:.5};
-      const world={t:.2,phase:Number(name.at(-1)),moving:1,bossMoving:1,awaken:name==='hero1'?1:0};
-      function draw(){
-        animateCharacter(rig,kind,actor,world,1,1);
-        return pose(rig);
-      }
-      const initial=draw();
-      for(const reducedMotion of [false,true]){
-        world.reducedMotion=reducedMotion;
-        if(kind==='hero'){
-          const socket=rig.socket.getPosition().clone();
-          world.swing={progress:.45};assert.notDeepEqual(initial,draw());
-          assert(rig.socket.getPosition().distance(socket)>.01);
-          world.swing=null;
-          for(const type of ['dash','blink']){
-            world.dashing=type==='dash';world.effects=[{kind:type,remaining:.08,duration:.22}];draw();
-          }
-          world.dashing=false;world.effects=[];
-        }else if(kind==='guardian'){
-          assert(rig.socket);
-          for(const action of ['dash_warning','dash_travel','blink_warning','blink_travel',
-            'orb_warning','orb_release','smash_warning','smash_effect']){
-            world.guardianAction={kind:action,progress:.52};draw();
-          }
-          world.guardianAction=null;world.victory=.5;world.phaseTransition=.3;draw();
-          world.victory=world.phaseTransition=0;
-        }else{
-          for(const state of ['appear','charge','roam','disperse']){actor.state=state;draw();}
-          actor.state='roam';
-        }
-      }
-      world.reducedMotion=false;
-      near(initial,draw());
-    }
-  });
-});
-
-test('native transitions leave no travel offset, charge scale or cast motion in the next pose',async()=>{
-  await arena(boss,ROSTER,true,async(models,reads)=>{
-    const loaded=reads.length;
-    models.begin(false);
-    await new Promise(resolve=>setImmediate(resolve));
-    assert.equal(reads.length,loaded,'the startup profile must not trigger detail reads during play');
-    for(const [kind,name] of [['guardian','guardian1'],['hero','hero0'],['crystal','crystal0']]){
-      const original=models.acquire(name,true),fresh=models.acquire(name,true);
-      const actor={state:'appear',id:2,clock:.12,age:.55,gait:.32};
-      const world={t:.45,phase:1,moving:1,bossMoving:1,swing:{progress:.48},
-        guardianAction:{kind:'dash_travel',progress:.6}};
-      animateCharacter(original,kind,actor,world,1,1);
-      world.guardianAction={kind:'blink_travel',progress:.4};
-      animateCharacter(original,kind,actor,world,1,2);
-      if(kind==='guardian'){
-        const layer=original.node.anim.findLayer('travel');
-        assert.equal(layer.activeState,'blink_travel');
-        assert.equal(layer.transitioning,false);
-      }
-      world.guardianAction={kind:'orb_warning',progress:.37};
-      actor.state='charge';world.reducedMotion=true;
-      for(const rig of [original,fresh])animateCharacter(rig,kind,actor,world,1,3);
-      near(pose(original),pose(fresh));
-    }
   });
 });
 

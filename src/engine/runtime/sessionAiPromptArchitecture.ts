@@ -127,12 +127,12 @@ export function buildSessionFrameworkCapabilities(_framework: GameFrameworkId = 
   ].join('\n\n');
 }
 
-/** Boss Arena-inspired composable architecture, adaptable to any concept. */
+/** Composable architecture for Study Session games. */
 export function buildSessionArchitectureGuide(_framework: GameFrameworkId = 'vanilla'): string {
   const call = 'ctx.';
   return [
-    '## Composable architecture and responsibilities (Boss Arena 3D reference pattern)',
-    'Use this architecture as a clean composable pattern without copying Boss Arena themes, combat, or forced templates. Separate host-owned academic state from guest-owned game state. Data flow: host snapshot -> study controller -> pure game state -> renderer/HUD; input -> input controller -> gameplay actions -> pure game state; explicit answer -> host submit -> acknowledged snapshot -> feedback -> next/return to gameplay. Game settings configure input, camera, audio, and presentation only; they must never alter host grading or progress.',
+    '## Composable architecture and responsibilities',
+    'Adapt the modules to the game concept. Separate host-owned academic state from guest-owned game state. Data flow: host snapshot -> study controller -> pure game state -> renderer/HUD; input -> input controller -> gameplay actions -> pure game state; explicit answer -> host submit -> acknowledged snapshot -> feedback -> next/return to gameplay. Game settings configure input, camera, audio, and presentation only; they must never alter host grading or progress.',
     '- Entry/composition root (`src/main.js`): initialize dependencies, mount once inside `ctx.container`, subscribe cleanly, coordinate overlays and one update loop, and expose synchronous `dispose()`. Keep it thin.\n- Pure game state (`src/game-state.js`): explicit phases, abstract game resources, eligibility gates, clamped state transitions.\n- Mechanics (`src/mechanics.js`): movement, collisions, cooldowns, rules or puzzles kept pure and decoupled from DOM/host.\n- Study controller (`src/study-flow.js`): tracks `state.revision`, pending acknowledgments, timeouts/retries, and question/feedback transitions.\n- Input controller (`src/controls.js`) & settings (`src/control-settings.js`): use PlayCanvas Keyboard, Mouse, TouchDevice or GamePads attached to the application. Keep accessible HTML controls, suspend gameplay input during questions and clear held actions on pause and blur.\n- Renderer (`src/renderer.js`) & HUD/dialogs (`src/hud.js`, `src/questions.js`, `src/menu.js`): render snapshots only; keep CSS modular in `src/styles.css` and never hardcode filenames or debug paths in learner UI.',
     '## Gameplay controller, settings and layout',
     '- Provide keyboard + multi-pointer/touch controls tailored to the concept (on-screen controls only where helpful, ~44–48 CSS px touch targets), handle `pointercancel`/`lostpointercapture`/`blur`/`visibilitychange`, and pause game time/actions whenever an overlay or host pause state (`state.encounter.paused`) is active.',

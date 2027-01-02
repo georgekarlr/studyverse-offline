@@ -75,31 +75,6 @@ export function addPhysics(game,simd,ops){
       and(...[0,1].map(i=>lt(abs(sub(get(i+4),add(get(i),mul(get(6+i),get(9))))),num(.42))))
     ]);
   }
-  if(game==='boss-arena'){
-    // Hero acceleration, input normalization and circular arena boundary.
-    // Arguments are position, velocity, input, timestep and movement multiplier.
-    define('hero',doubles(8),[D],doubles(6),[
-      set(8,norm(get(4),get(5))),
-      set(9,max(num(1),get(8))),
-      [0,1].map(i=>set(10+i,sub(div(get(4+i),get(9)),get(2+i)))),
-      set(12,norm(get(10),get(11))),
-      set(13,choose(gt(get(12),num(0)),min(num(1),
-        div(mul(div(choose(gt(get(8),num(.06)),num(29),num(38)),num(5)),get(6)),get(12))),num(0))),
-      [0,1].map(i=>[write(i,get(i)),write(i+2,add(get(2+i),mul(get(10+i),get(13))))]),
-      when(lt(norm(read(2),read(3)),num(.012)),[write(2,num(0)),write(3,num(0))]),
-      integrate(int(0),mul(mul(get(6),num(5)),get(7))),
-      set(9,norm(read(0),read(1))),
-      when(gt(get(9),num(10.3)),[0,1].map(i=>write(i,mul(read(i),div(num(10.3),get(9)))))),
-      norm(sub(get(0),read(0)),sub(get(1),read(1)))
-    ]);
-    // Projectile rows: x, z, vx, vz, age, outcome. Keep damage callbacks in JS.
-    const ptr=get(4),x=read(0,ptr),z=read(1,ptr);
-    define('orbs',[I,D,D,D],[],[I],batch(0,4,48,7,[
-      integrate(ptr,get(1)),write(4,add(read(4,ptr),get(1)),ptr),
-      write(5,choose(or(gt(read(4,ptr),num(8)),gt(norm(x,z),num(12))),num(1),
-        choose(lt(norm(sub(x,get(2)),sub(z,get(3))),num(.7)),num(2),num(0))),ptr)
-    ]));
-  }
   if(game==='crystal-arena'){
     // One call per moving golem scans all neighbours. Earlier golems have
     // already moved in this simulation step. The self-distance is zero.

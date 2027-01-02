@@ -19,4 +19,4 @@ When you choose a 3D game, open the graphics controls on the final step of **Con
 
 - For slower devices, start at 30 FPS with dynamic resolution enabled and anti-aliasing off. The frame limit controls drawing. Movement, collision checks and study timing continue on their own schedule.
 - Resolution scales the game scene within its pixel budget. Text and controls stay at screen resolution. The game’s own graphics preset still sets the base detail and resolution.
-- Low and High anti-aliasing smooth visible edges using an extra rendering pass. Leave it off to save GPU time and memory. Both Crystal Arena editions also accept shadow settings. Boss Arena supports contact shadows.
+- Low and High anti-aliasing smooth visible edges using an extra rendering pass. Leave it off to save GPU time and memory. Both Crystal Arena editions also accept shadow settings.

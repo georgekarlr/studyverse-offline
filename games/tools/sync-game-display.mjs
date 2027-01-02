@@ -4,8 +4,8 @@ import {readFile,writeFile} from 'node:fs/promises';
 const standard='standard-study-games/',session='study-session-games/';
 const driving=['car-parking','cargo-crane','maze'].map(name=>standard+name+'-3d-playcanvas');
 const crystals=[standard,session].map(folder=>folder+'crystal-arena-3d-playcanvas/src');
-const [boss,duel,rush,gauntlet]=['boss-arena','crystal-boss-arena','breakwater-rush','breakwater-gauntlet'].map(name=>session+name+'-3d-playcanvas/src');
-const stages=[...driving,...crystals,boss];
+const [duel,rush,gauntlet]=['crystal-boss-arena','breakwater-rush','breakwater-gauntlet'].map(name=>session+name+'-3d-playcanvas/src');
+const stages=[...driving,...crystals];
 
 async function sync(name,folders){
   const file=folder=>new URL('../'+folder+'/'+name,import.meta.url);
@@ -18,11 +18,11 @@ async function sync(name,folders){
 }
 
 await sync('scenery-light.js',[...stages,duel]);
-await sync('model-library.js',[...driving,boss]);
+await sync('model-library.js',driving);
 await sync('gpu-view.js',driving);
-await sync('native-instances.js',[...driving,...crystals,duel,boss]);
+await sync('native-instances.js',[...stages,duel]);
 await sync('contacts.js',[...crystals,duel]);
-await sync('actor-tint.js',[...crystals,duel,boss]);
+await sync('actor-tint.js',[...crystals,duel]);
 await sync('native-actors.js',[...crystals,duel]);
 await sync('rendering/character.js',[...crystals,duel]);
 await sync('rendering/commands.js',[...crystals,duel]);
@@ -36,7 +36,7 @@ await sync('playcanvas-batches.js',driving);
 await sync('game-keyboard.js',[...stages,duel,rush,gauntlet]);
 await sync('surface.js',[...stages,duel,rush,gauntlet]);
 await sync('platform-display.js',stages);
-await sync('asset-stream.js',[...driving,boss,...[...crystals,duel].map(dir=>dir+'/rendering')]);
+await sync('asset-stream.js',[...driving,...[...crystals,duel].map(dir=>dir+'/rendering')]);
 await sync('rendering/graphics-report.js',crystals);
 await sync('gameplay/golem-movement.js',crystals);
 await sync('rendering/arena-backend.js',crystals);

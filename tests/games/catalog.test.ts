@@ -18,7 +18,7 @@ const standard='standard-study-games', session='study-session-games';
 
 const catalog=[
   ...['car-parking','cargo-crane','maze','crystal-arena'].map(name=>standard+'/'+name+'-3d-playcanvas'),
-  ...['boss-arena','breakwater-gauntlet','breakwater-rush','crystal-arena','crystal-boss-arena'].map(name=>session+'/'+name+'-3d-playcanvas'),
+  ...['breakwater-gauntlet','breakwater-rush','crystal-arena','crystal-boss-arena'].map(name=>session+'/'+name+'-3d-playcanvas'),
 ];
 
 function readProject(folder:string) {

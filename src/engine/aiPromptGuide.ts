@@ -466,7 +466,7 @@ export function buildSessionGameAiPrompt(opts: {
     '```json\n' + JSON.stringify(manifest, null, 2) + '\n```',
     'Reminder: Save Module commits source, assets, and dependency locks together; explicit Install validates offline package readiness before launching real Study Sessions. Live Test and bounded HTML exports always run disposable sample queues without mutating study records.',
     '## Delivery checklist',
-    'Verify persistent world/session lifecycle, every declared item schema, continuous Completion/Mastery flows, revision-safe submit & explicit retry/error handling, pause on overlays/blur/hidden states, Boss Arena terminal `requestDefeatReview`/`defeatPending` lock if defeat exists, accessible centered dialogs, responsive viewport/touch/keyboard controls, WebGL/context-loss safety, resource disposal (`dispose()`), and honest disclosure of any unsupported decoders or runtime caveats.',
+    'Verify persistent world/session lifecycle, every declared item schema, continuous Completion/Mastery flows, revision-safe submit & explicit retry/error handling, pause on overlays/blur/hidden states, terminal `requestDefeatReview`/`defeatPending` lock if defeat exists, accessible centered dialogs, responsive viewport/touch/keyboard controls, WebGL/context-loss safety, resource disposal (`dispose()`), and honest disclosure of any unsupported decoders or runtime caveats.',
   ].join('\n\n');
 }
 

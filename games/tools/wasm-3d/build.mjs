@@ -9,7 +9,7 @@ const root=resolve(here,'../..');
 const destinations=[
   'standard-study-games/car-parking-3d-wasm','standard-study-games/cargo-crane-3d-wasm',
   'standard-study-games/maze-3d-wasm','standard-study-games/crystal-arena-3d-wasm',
-  'study-session-games/crystal-arena-3d-wasm','study-session-games/boss-arena-3d-wasm'
+  'study-session-games/crystal-arena-3d-wasm'
 ];
 
 // Encode nested expressions in stack order. All offsets below are byte offsets.
@@ -86,7 +86,7 @@ function defineGraphics(simd){
   define('outcode',doubles(3),[I],[],planes.map((p,i)=>
     choose(lt(dot(p,get(0),get(1),get(2)),num(0)),int(1<<i),int(0))).reduce(or));
 
-  // Boss Arena tests the positive support vertex of each scenery box.
+  // Test the positive support vertex of each scenery box.
   define('box',doubles(6),[I],[],[
     planes.map(p=>{
       const support=i=>choose(ge(load(p[i]),num(0)),get(i+3),get(i));
