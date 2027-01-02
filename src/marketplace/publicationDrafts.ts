@@ -1,3 +1,4 @@
+import type {OnPublicationWait} from './publicationWait';
 import {WEB_TARGET} from './gamePlatform';
 import type {StudyRepository} from '../persistence/repository';
 import {assertQuotaForStagedBytes,normalizeStorageError} from '../persistence/projectContent/quotaManager';
@@ -8,7 +9,7 @@ import {preparedRuntimeFormat,publicationSizeWarning} from './runtimeLimits';
 import {normalizePublicationDetails} from './publicationDetails';
 import {assertPublicationSourceCurrent,type PublicationPreparation} from './publicationPreparation';
 import {assertSubmissionRuntime,recordLiveTestConfirmation,type LiveTestConfirmation} from './preparedRuntime';
-import {startPublication,continuePublication,assertCommittedPublicationReceipt,type TransferProgress} from './transferDriver';
+import {PublicationEnded,publicationEnded,startPublication,continuePublication,assertCommittedPublicationReceipt,type TransferProgress} from './transferDriver';
 import type {TransferTarget} from './transferState';
 
 type Input=Omit<PublicationInput,'runtime'>;
@@ -23,6 +24,7 @@ export interface PublicationDraft extends PublicationPreparation{
  readonly input:Input|null;
  /** Editable metadata retained after a confirmed title conflict. */
  readonly rejectedDetails?:Input['metadata'];
+ readonly recoveredDetails?:Input['metadata'];
  readonly target:TransferTarget|null;
  readonly outcome:TransferReceipt|null;
 }
@@ -101,6 +103,10 @@ export async function openPublicationDrafts(repo:StudyRepository,owner:string){
      const target=current.target;
      if(!target||target.accountId!==owner||!current.input)return;
      const receipt=await api.transfer(target.sessionId,signal);
+     if(publicationEnded(receipt,target)){
+      await recoverPreparation(current);
+      return;
+     }
      if(receipt.status!=='complete'&&receipt.status!=='cleanup')return;
      assertCommittedPublicationReceipt(receipt,target);
      await change(current,{outcome:receipt});
@@ -122,7 +128,11 @@ export async function openPublicationDrafts(repo:StudyRepository,owner:string){
     return work(current);
    });
  }
- async function change(draft:PublicationDraft,patch:Partial<Pick<PublicationDraft,'confirmation'|'input'|'target'|'outcome'|'rejectedDetails'>>):Promise<PublicationDraft>{
+ async function recoverPreparation(current:PublicationDraft){
+  // No automatic republishing. Only a fresh explicit submission gets a new key.
+  return change(current,{requestKey:crypto.randomUUID(),recoveredDetails:current.input!.metadata,input:null,target:null});
+ }
+ async function change(draft:PublicationDraft,patch:Partial<Pick<PublicationDraft,'confirmation'|'input'|'target'|'outcome'|'rejectedDetails'|'requestKey'|'recoveredDetails'>>):Promise<PublicationDraft>{
   return access(draft.projectId,'readwrite',(current,put)=>{
    if(!current||current.generation!==draft.generation||current.revision!==draft.revision)conflict();
    const next={...current,...patch,revision:current.revision+1};
@@ -149,10 +159,10 @@ export async function openPublicationDrafts(repo:StudyRepository,owner:string){
   await assertSubmissionRuntime(draft.prepared,confirmation);
   return change(draft,{confirmation});
  }
- async function submit(draft:PublicationDraft,metadata:PublicationInput['metadata'],progress:TransferProgress,signal?:AbortSignal,onWaiting?:(waiting:boolean)=>void):Promise<PublicationDraft>{
+ async function submit(draft:PublicationDraft,metadata:PublicationInput['metadata'],progress:TransferProgress,signal?:AbortSignal,onWaiting?:OnPublicationWait):Promise<PublicationDraft>{
   return exclusive(draft,current=>submitCurrent(current,metadata,progress,signal,onWaiting));
  }
- async function submitCurrent(draft:PublicationDraft,metadata:PublicationInput['metadata'],progress:TransferProgress,signal?:AbortSignal,onWaiting?:(waiting:boolean)=>void):Promise<PublicationDraft>{
+ async function submitCurrent(draft:PublicationDraft,metadata:PublicationInput['metadata'],progress:TransferProgress,signal?:AbortSignal,onWaiting?:OnPublicationWait):Promise<PublicationDraft>{
   if(draft.outcome)return draft;
   let current=draft;
   const api=createMarketplaceApi(owner);
@@ -167,7 +177,7 @@ export async function openPublicationDrafts(repo:StudyRepository,owner:string){
    await assertPublicationSourceCurrent(repo,current.projectId,current.sourceFingerprint);
    signal?.throwIfAborted();
    // Freeze the intent before ANY network write. Retries reuse the same key and fields.
-   current=await change(current,{rejectedDetails:undefined,input:{expectedBaseRevision:current.destination.expectedBaseRevision,
+   current=await change(current,{rejectedDetails:undefined,recoveredDetails:undefined,input:{expectedBaseRevision:current.destination.expectedBaseRevision,
     expectedMetadataGeneration:current.destination.expectedMetadataGeneration,requestKey:current.requestKey,
     metadata:details,descriptor:{...current.descriptor,targetPlatform:WEB_TARGET}}});
   }
@@ -182,6 +192,10 @@ export async function openPublicationDrafts(repo:StudyRepository,owner:string){
    if(!sameRuntime(receipt.runtime,current.target!.runtime))conflict();
    return change(current,{outcome:receipt});
   } catch(error) {
+   if(error instanceof PublicationEnded&&current.target){
+    await recoverPreparation(current);
+    throw error;
+   }
    if(!(error instanceof MarketplaceApiError) || error.status!==409 || error.code!=='game_title_taken')throw error;
    // The account lock is already held locally. Fence any delayed begin or
    // reconcile the exact transfer before making the tested draft editable.

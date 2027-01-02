@@ -1,3 +1,5 @@
+import {MarketplaceApiError,readPublicationBlocker} from './marketplaceError';
+export {MarketplaceApiError} from './marketplaceError';
 import {releaseTarget,type GameTargetPlatform} from './gamePlatform';
 import { readProfile, type SellerInput } from './sellerProfile';
 import { liveToken } from '../services/billingService';
@@ -47,9 +49,6 @@ export interface TransferStatusReceipt extends TransferReceipt {
 }
 export interface MarketplacePage<T>{readonly items:readonly T[];readonly nextCursor:string|null;}
 
-export class MarketplaceApiError extends Error {
- constructor(readonly status:number,readonly code:string,message:string){super(message);this.name='MarketplaceApiError';}
-}
 function invalid():never{throw new Error('Invalid marketplace response. Refresh and try again.');}
 function record(v:unknown):Record<string,unknown>{
  if(!v||typeof v!=='object'||Array.isArray(v))invalid();
@@ -145,8 +144,13 @@ export function createMarketplaceApi(owner:string){
     throw new MarketplaceApiError(res.status,v.error.code,
      'Online marketplace services are unavailable. You can still prepare and test games locally. Try again later.');
    }
-   throw new MarketplaceApiError(res.status,typeof v?.error?.code==='string'?v.error.code:'marketplace_request_failed',
-    typeof v?.error?.message==='string'?v.error.message:'StudyVerse marketplace request failed.');
+   const code=typeof v?.error?.code==='string'?v.error.code:'marketplace_request_failed';
+   const blocker=res.status===409&&(code==='offline_game_transfer_limit'||code==='offline_game_staging_quota_exceeded')
+    ?readPublicationBlocker(v?.error?.blocker):null;
+   // A private game title is owner data, including on a refused submission.
+   if(blocker){await liveToken(owner);checkAbort(signal);}
+   throw new MarketplaceApiError(res.status,code,
+    typeof v?.error?.message==='string'?v.error.message:'StudyVerse marketplace request failed.',blocker);
   }
   // Detect an account switch while the request was in flight before exposing the response.
   try{await liveToken(owner);checkAbort(signal);}catch(e){await res.body?.cancel().catch(()=>undefined);throw e;}

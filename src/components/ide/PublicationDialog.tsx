@@ -1,3 +1,5 @@
+import {PublicationWaitPanel} from './PublicationWaitPanel';
+import type {PublicationWait} from '../../marketplace/publicationWait';
 import {GamePlatformBadge,GamePlatformDetails} from './GamePlatformDetails';
 import {WEB_TARGET} from '../../marketplace/gamePlatform';
 import {GamePricingFields} from './GamePricingFields';
@@ -41,7 +43,7 @@ function ScopedPublicationDialog({owner,repo,module,destination=NEW,initialMetad
  const online=useMarketplaceConnection();
  const titleId=useId();
  const [step,setStep]=useState<PublicationStep>(0);
- const [waiting,setWaiting]=useState(false);
+ const [waiting,setWaiting]=useState<PublicationWait|null>(null);
  const [receipt,setReceipt]=useState<TransferReceipt|null>(null);
  const body=useRef<HTMLDivElement>(null);
  const updating=destination.publicationId!==null;
@@ -68,8 +70,9 @@ function ScopedPublicationDialog({owner,repo,module,destination=NEW,initialMetad
    if(!active)return;
    setStore(service);setDraft(saved);
    setStep(saved?.input?4:saved?.confirmation?2:saved?1:0);
-   const details=saved?.input?.metadata??saved?.rejectedDetails;
+   const details=saved?.input?.metadata??saved?.recoveredDetails??saved?.rejectedDetails;
    if(details){setMetadata(details);setTags(details.tags.join(', '));}
+   if(saved?.recoveredDetails)setError('The previous upload ended. Review the saved details to submit this game again.');
    setLoading(false);
   }).catch(e=>{if(active){setError(e instanceof Error?e.message:'Unable to open publication workspace.');setLoading(false);}});
   return()=>{active=false;mounted.current=false;controller.current?.abort();};
@@ -111,20 +114,21 @@ function ScopedPublicationDialog({owner,repo,module,destination=NEW,initialMetad
   catch(e){
    if(!mounted.current)return;
    const paused=controller.current?.signal.aborted;
-   setError(paused?'Upload paused. Resume with this account when ready.':e instanceof Error?e.message:'Publication operation failed.');
+   setError(paused?'Submission paused. Choose Resume Submission when ready.':e instanceof Error?e.message:'Publication operation failed.');
    try{
     const saved=await store.read(module.id);
     if(mounted.current){
      setDraft(saved);
      if(!saved)setStep(0);
      else if(saved.input){setStep(4);setMetadata(saved.input.metadata);setTags(saved.input.metadata.tags.join(', '));}
+     else if(saved.recoveredDetails){setStep(2);setMetadata(saved.recoveredDetails);setTags(saved.recoveredDetails.tags.join(', '));}
      else if(e instanceof MarketplaceApiError&&e.code==='game_title_taken')setStep(2);
      if(body.current)body.current.scrollTop=0;
     }
    }catch{/* Retain the displayed journal; do not invent a successful outcome. */}
   }finally{
    working.current=false;controller.current=null;
-   if(mounted.current){setBusy(false);setUploading(false);setWaiting(false);setProgress(null);}
+   if(mounted.current){setBusy(false);setUploading(false);setWaiting(null);setProgress(null);}
   }
  }
  function prepare(){
@@ -260,10 +264,7 @@ function ScopedPublicationDialog({owner,repo,module,destination=NEW,initialMetad
      </form>}
      {step===4&&draft?.confirmation&&<section className="space-y-4">
       <h3 className="font-semibold">{reviewLabel}</h3>
-      {waiting?<div className="holo-card-subtle space-y-2 rounded-xl p-4 text-sm">
-       <p role="status">Waiting for the previous upload or version removal to finish. This window will retry automatically every 45 seconds.</p>
-       <button type="button" className={secondary} onClick={()=>controller.current?.abort()}>Pause waiting</button>
-      </div>:uploading&&<MarketplaceTransferPanel direction="Upload" game={metadata.title} progress={progress} onPause={()=>controller.current?.abort()}/>}
+      {waiting?<PublicationWaitPanel wait={waiting} online={online} pause={()=>controller.current?.abort()}/>:uploading&&<MarketplaceTransferPanel direction="Upload" game={metadata.title} progress={progress} onPause={()=>controller.current?.abort()}/>}
       <PublicationReview details={metadata} publicationId={destination.publicationId} size={mb(draft.prepared.byteLength)}/>
       {frozen&&!uploading&&<p className="text-xs">Resume this upload with the same version and details, or cancel it to start over.</p>}
       {!uploading&&<div className="flex flex-wrap justify-between gap-2">

@@ -1,3 +1,4 @@
+import {beginWhenAvailable,type OnPublicationWait} from './publicationWait';
 import {releaseTarget} from './gamePlatform';
 import {isSupportedRuntime,isRuntimeWithinFormatLimit,preparedRuntimeFormat} from './runtimeLimits';
 import { MARKETPLACE_CHUNK_BYTES, MarketplaceApiError, type MarketplaceApi, type PublicationInput, type TransferReceipt, type TransferStatusReceipt } from './api';
@@ -22,38 +23,11 @@ async function uploadRuntime(prepared:PreparedRuntime,revision:number,activation
  return runtime;
 }
 
-// Only a refused admission can be retried here. Reuse the same account,
-// intent and package, without re-uploading parts or rechecking a large binary.
-function waitForSlot(ms:number,signal?:AbortSignal){
- return new Promise<void>((resolve,reject)=>{
-  abort(signal);
-  const timer=setTimeout(()=>{signal?.removeEventListener('abort',stop);resolve();},ms);
-  function stop(){clearTimeout(timer);reject(signal?.reason??new DOMException('Aborted','AbortError'));}
-  signal?.addEventListener('abort',stop,{once:true});
- });
-}
-async function beginWhenAvailable(api:MarketplaceApi,id:string|null,input:PublicationInput,signal?:AbortSignal,onWaiting?:(waiting:boolean)=>void){
- // Replaced versions have a two-minute grace period and a ten-minute sweep.
- const deadline=Date.now()+13*60_000;
- try{
-  for(;;){
-   abort(signal);
-   try{return await api.beginPublication(id,input,signal);}
-   catch(error){
-    if(!onWaiting||!(error instanceof MarketplaceApiError)||error.status!==409||error.code!=='offline_game_transfer_limit')throw error;
-    if(Date.now()>=deadline)throw new Error('Another upload is still pending. Finish or cancel it in the original project, then resume here.');
-    onWaiting(true);
-    await waitForSlot(45_000,signal);
-   }
-  }
- }finally{onWaiting?.(false);}
-}
-
 /** Caller must persist the request key and exact prepared bytes before starting
  * so a lost response or reopened application can resume the same publication.
  */
 export async function startPublication(api:MarketplaceApi,publicationId:string|null,
- input:Omit<PublicationInput,'runtime'>,prepared:PreparedRuntime,confirmation:LiveTestConfirmation|null,signal?:AbortSignal,onWaiting?:(waiting:boolean)=>void){
+ input:Omit<PublicationInput,'runtime'>,prepared:PreparedRuntime,confirmation:LiveTestConfirmation|null,signal?:AbortSignal,onWaiting?:OnPublicationWait){
  await assertSubmissionRuntime(prepared,confirmation);abort(signal);
  if(input.descriptor.category!==prepared.category)throw new Error('The runnable category changed.');
  const expected=await uploadRuntime(prepared,input.expectedBaseRevision+1);
@@ -65,9 +39,22 @@ export async function startPublication(api:MarketplaceApi,publicationId:string|n
   await inspectPreparedArtifact(prepared.bytes,input.descriptor,prepared.sha256,signal);
  }
  abort(signal);
- const r=await beginWhenAvailable(api,publicationId,{...input,runtime:expected},signal,onWaiting);
+ const request={...input,runtime:expected};
+ const r=await beginWhenAvailable(()=>api.beginPublication(publicationId,request,signal),signal,onWaiting);
  if(!sameRuntime(r.runtime,expected)||(publicationId!==null&&r.publicationId!==publicationId))throw new Error('Invalid publication transfer.');
  return r;
+}
+
+export class PublicationEnded extends Error {
+ constructor(){super('The previous upload ended without publication. Your tested game and details are ready to submit again.');}
+}
+
+/** Only a matching, server-confirmed terminal receipt can unlock an old draft. */
+export function publicationEnded(receipt:TransferStatusReceipt,target:TransferTarget):boolean{
+ assertReceipt(receipt,target);
+ if(receipt.operation!==target.operation||!['publish','publish_update'].includes(target.operation))
+  throw new Error('Invalid publication transfer.');
+ return receipt.status==='failed'||receipt.status==='canceled';
 }
 
 /** A committed publication receipt is metadata, not permission to upload. */
@@ -87,8 +74,8 @@ export async function continuePublication(api:MarketplaceApi,target:TransferTarg
  if(!['publish','publish_update'].includes(target.operation)||!matchesLiveTest(prepared,confirmation)||
     !sameRuntime(await uploadRuntime(prepared,target.runtime.revision,false),target.runtime))
   throw new Error('Choose the exact runnable used for this submission.');
- const s=await api.transfer(target.sessionId,signal);assertReceipt(s,target);
- if(s.operation!==target.operation)throw new Error('Invalid publication transfer.');
+ const s=await api.transfer(target.sessionId,signal);
+ if(publicationEnded(s,target))throw new PublicationEnded();
  if(s.status==='complete'||s.status==='cleanup'){
   assertCommittedPublicationReceipt(s,target);onProgress(target.runtime.byteLength,target.runtime.byteLength);return s;
  }
@@ -141,9 +128,7 @@ async function finishPublication(api:MarketplaceApi,target:TransferTarget,signal
   throw new Error('Publication could not be confirmed. Keep this submission and choose Resume Submission when connected to check again.');
  }
  abort(signal);
- assertReceipt(receipt,target);
- if(receipt.operation!==target.operation)throw new Error('Invalid publication transfer.');
- if(receipt.status==='failed'||receipt.status==='canceled')throw new Error('This submission ended without publication. Choose Cancel Submission to release this attempt before starting again.');
+ if(publicationEnded(receipt,target))throw new PublicationEnded();
  if(receipt.status==='verifying'||receipt.status==='staging'){
   if(Date.parse(receipt.expiresAt)<=Date.now())throw new Error('The upload window has ended. Choose Cancel Submission to release this attempt before starting again.');
   if(receipt.acknowledgedBytes===target.runtime.byteLength)
