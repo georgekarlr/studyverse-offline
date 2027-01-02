@@ -118,9 +118,8 @@ export function installAnswerKeyboard(scope:Document|HTMLElement, edit:typeof ed
       overlay.style.maxHeight=split||top<92?priorHeight:Math.floor(top)+'px';
       if (document.activeElement===field) field.scrollIntoView({block:'center',inline:'nearest'});
     }
-    const resize=overlay&&typeof ResizeObserver==='function'?new ResizeObserver(fit):null;
     close=()=>{
-      stopRepeat();observer.disconnect();resize?.disconnect();lifetime.abort();
+      stopRepeat();observer.disconnect();lifetime.abort();
       resetPanel();
       host.remove();
       if (enlarge) field.style.fontSize=priorSize;
@@ -307,7 +306,10 @@ export function installAnswerKeyboard(scope:Document|HTMLElement, edit:typeof ed
       host.popover='manual';
       host.showPopover();
     }
-    if (resize) resize.observe(host);else fit();
+    // The keyboard's size depends on the viewport and the selected mode.
+    // Fit on open, mode switch and rotation. Observing the keyboard itself
+    // would resize it during delivery when landscape switches to split mode.
+    fit();
     window.addEventListener('resize',fit,{signal});
     refresh();
   }

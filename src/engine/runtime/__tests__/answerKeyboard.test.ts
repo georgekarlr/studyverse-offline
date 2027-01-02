@@ -98,3 +98,54 @@ test('Keyboard bootstrap keeps sandbox policy and asset markers and stays idle u
     }
   }
 });
+
+test('Landscape focus fits the question without resizing an observed keyboard during delivery',()=>{
+  const viewport=Object.assign(new EventTarget(),{
+    innerWidth:760,innerHeight:360,matchMedia:()=>({matches:true}),clearTimeout,
+  });
+  class Element extends EventTarget {
+    style={maxHeight:'95vh',maxWidth:'98vw',fontSize:''};
+    value='';offsetHeight=360;split=false;
+    matches(selector:string){return selector.startsWith('input');}
+    closest(selector:string){return selector==='[role="dialog"]'?dialog:null;}
+    getAttribute(){return null;}
+    toggleAttribute(name:string,enabled:boolean){if(name==='data-split')this.split=enabled;}
+    getBoundingClientRect(){return this.split?{top:0,left:365}:{top:460,left:0};}
+    getClientRects(){return [this.getBoundingClientRect()];}
+    attachShadow(){return new Element();}
+    append(){} appendChild(){} replaceChildren(){} setAttribute(){} removeAttribute(){} scrollIntoView(){} remove(){}
+  }
+  const field=new Element(),dialog=new Element();
+  const doc=Object.assign(new EventTarget(),{
+    activeElement:field,body:new Element(),contains:()=>true,
+    createElement:()=>new Element(),querySelectorAll:()=>[field],
+  });
+  class Observer {
+    callback:()=>void;
+    constructor(callback:()=>void){this.callback=callback;}
+    observe(){} disconnect(){}
+  }
+  // Browsers report an error to the guest window if the callback itself
+  // changes the observed box. The session host treats that as a fatal error.
+  let feedback=false;
+  class SizeObserver extends Observer {
+    observe(target?:Element){
+      const before=target?.split;
+      this.callback();
+      feedback ||= target?.split!==before;
+    }
+  }
+  const run=new Function('document','window','HTMLElement','HTMLTextAreaElement','getComputedStyle',
+    'MutationObserver','ResizeObserver','return '+answerKeyboardSource());
+  const dispose=run(doc,viewport,Element,class {},()=>({fontSize:'16px',position:'fixed'}),Observer,SizeObserver);
+  doc.dispatchEvent(Object.defineProperty(new Event('focus'),'target',{value:field}));
+  assert.equal(feedback,false);
+  assert.equal(dialog.style.maxWidth,'365px');
+  viewport.innerWidth=360;viewport.innerHeight=720;
+  viewport.dispatchEvent(new Event('resize'));
+  assert.equal(dialog.style.maxWidth,'98vw');
+  assert.equal(dialog.style.maxHeight,'460px');
+  dispose();
+  viewport.dispatchEvent(new Event('resize'));
+  assert.equal(dialog.style.maxHeight,'95vh');
+});
