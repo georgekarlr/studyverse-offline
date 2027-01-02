@@ -1,0 +1,161 @@
+.br {
+  --edge: max(12px, 3cqw, env(safe-area-inset-left), env(safe-area-inset-right));
+  --cap: max(12px, env(safe-area-inset-top));
+  --base: max(12px, 5cqh, env(safe-area-inset-bottom));
+  --key: clamp(55px, min(10cqw + 24px, 18cqh), 82px);
+}
+.br[data-phase=arena] .status {
+  top: var(--cap);
+  right: var(--edge);
+  left: auto;
+  z-index: 2;
+}
+.br .duel {
+  z-index: 1;
+  position: absolute;
+  top: var(--cap);
+  left: var(--edge);
+  right: calc(var(--edge) + 88px);
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  pointer-events: none;
+}
+.br .vitals {
+  flex: 1 1 0;
+  max-width: 340px;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 5px 12px;
+  background: linear-gradient(110deg, #07192ef7, #0c2944e8);
+  border: 1px solid #90e1ff69;
+  border-radius: 14px;
+  padding: 7px 13px 10px;
+  font-size: clamp(12px, 1.9cqw, 16px);
+  line-height: 1.1;
+  font-weight: 850;
+}
+.br .vitals b {
+  font-size: .85em;
+  color: #cfe1f6;
+  font-variant-numeric: tabular-nums;
+}
+.br .vitals div {
+  grid-column: 1 / -1;
+  background: #020e20;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.br .vitals i {
+  display: block;
+  height: 8px;
+  background: linear-gradient(#9cffe2, #38dec0);
+  transform-origin: left;
+}
+.br .boss i { background: linear-gradient(#ffae87, #ff5846); }
+.br .callout {
+  z-index: 1;
+  position: absolute;
+  top: calc(var(--cap) + 62px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 15px;
+  border-radius: 14px;
+  color: #ffe29d;
+  font-size: clamp(12px, 2cqw, 17px);
+  font-weight: 850;
+  text-align: center;
+  background: #07192ee8;
+  border: 1px solid #ffd37088;
+  width: max-content;
+  max-width: 94%;
+  pointer-events: none;
+}
+.br .callout.danger {
+  background: #821d19f5;
+  border-color: #ffc574;
+  color: white;
+}
+.br[data-phase=arena] .touch {
+  inset-inline: var(--edge);
+  bottom: var(--base);
+}
+.br.left[data-phase=arena] .touch { flex-direction: row-reverse; }
+.br .abilities {
+  position: absolute;
+  right: var(--edge);
+  bottom: var(--base);
+  z-index: 3;
+  display: grid;
+  align-items: center;
+  justify-items: center;
+  grid-template-columns: var(--key) calc(1.22 * var(--key));
+  gap: 7px;
+  pointer-events: none;
+}
+.br.left .abilities { left: var(--edge); right: auto; }
+.br .skill {
+  --remaining: 0deg;
+  --tint: #84d6ff;
+}
+.br .skill,
+.br .skill:hover:not(:disabled) {
+  border-radius: 50%;
+  width: var(--key);
+  aspect-ratio: 1;
+  display: grid;
+  place-content: center;
+  position: relative;
+  justify-items: center;
+  background: conic-gradient(#061029c9 var(--remaining), transparent 0), radial-gradient(#154462, #061431);
+  box-shadow: 0 0 0 3px #071f3db8, 0 5px 9px #001e394d;
+  border: 2px solid var(--tint);
+  font-size: clamp(10px, calc(var(--key) * .19), 14px);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  color: white;
+  font-weight: 850;
+  padding: 0;
+  touch-action: none;
+  pointer-events: auto;
+}
+.br .skill:active { box-shadow: 0 0 0 3px #ffffffe0; }
+.br .skill svg { width: calc(.41 * var(--key)); fill: var(--tint); }
+.br .skill.cooling svg { opacity: .42; }
+.br .skill.heal { --tint: #76ffbc; }
+.br .skill.fire { --tint: #ff965a; }
+.br .skill.sword { --tint: #ffda7c; width: calc(1.22 * var(--key)); }
+.br .skill.sword svg { width: calc(.51 * var(--key)); }
+.br .skill kbd {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  font: 750 11px system-ui;
+  color: #021532;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--tint);
+}
+@media (pointer: coarse) {
+  .br .skill kbd { display: none; }
+}
+@container (max-width: 459px) {
+  .br .duel { flex-direction: column; gap: 4px; right: calc(var(--edge) + 65px); }
+  .br .vitals { padding: 5px 10px; gap: 3px; border-radius: 10px; }
+  .br .vitals i { height: 6px; }
+  .br .callout { top: calc(var(--cap) + 81px); }
+}
+@container (max-height: 450px) {
+  .br .callout { font-size: 12px; padding: 5px 9px; }
+}
+@container (min-width: 460px) {
+  .br .vitals { max-width: min(30cqw, 340px); }
+  .br .callout { top: auto; bottom: max(10px, env(safe-area-inset-bottom)); max-width: 42%; }
+}
+
+@container (min-width: 460px) and (max-width: 670px) {
+  .br .duel { right: calc(var(--edge) + 65px); }
+  .br .vitals { gap: 3px; padding: 6px; max-width: 33cqw; }
+  .br .callout { max-width: 37%; }
+}

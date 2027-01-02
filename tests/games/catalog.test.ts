@@ -18,7 +18,7 @@ const standard='standard-study-games', session='study-session-games';
 
 const catalog=[
   ...['car-parking','cargo-crane','maze','crystal-arena'].map(name=>standard+'/'+name+'-3d-playcanvas'),
-  ...['boss-arena','breakwater-rush','crystal-arena','crystal-boss-arena'].map(name=>session+'/'+name+'-3d-playcanvas'),
+  ...['boss-arena','breakwater-gauntlet','breakwater-rush','crystal-arena','crystal-boss-arena'].map(name=>session+'/'+name+'-3d-playcanvas'),
 ];
 
 function readProject(folder:string) {
@@ -68,9 +68,9 @@ test('Compile and run the combined catalog with the platform PlayCanvas package'
     assert.ok(resolvedGraph.sdkImports.includes('registerPlayCanvasApp'));
     assert.ok(!pc.includes('Application'));
     if (catalog.includes(folder)) {
-      const course=folder.includes('/breakwater-rush-');
+      const course=folder.includes('/breakwater-');
       assert.equal(pc.includes('AnimComponentSystem'),course||folder.includes('arena-3d-'));
-      assert.equal(pc.includes('LightComponentSystem'),!course);
+      assert.equal(pc.includes('LightComponentSystem'),!folder.includes('/breakwater-rush-'));
       assert.equal(pc.includes('SoundManager'),course || folder.includes('/crystal-'));
     }
 

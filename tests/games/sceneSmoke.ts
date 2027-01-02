@@ -32,7 +32,7 @@ async function openScene(game:string,mod:Module,canvas:ReturnType<typeof canvasS
     assert.ok(ok||recovering,message);
     availability.push(ok);
   }
-  if (game==='breakwater-rush') {
+  if (game.startsWith('breakwater-')) {
     const routeFor=mod('course').routeFor;
     const makeRunner=mod('simulation').runner;
     let runner=makeRunner(routeFor(0,null,()=>0));
@@ -47,12 +47,25 @@ async function openScene(game:string,mod:Module,canvas:ReturnType<typeof canvasS
       assert.ok(wood);
       return wood;
     };
-    await scene.prepare(runner);
+    const gauntlet=game==='breakwater-gauntlet';
+    const bosses=gauntlet?mod('bosses').bosses:[];
+    await scene.prepare(runner,bosses[0]);
     const wood=verifyRoute();
-    for(let round=1;round<3;round++){
+    for(let round=1;round<(gauntlet?bosses.length:3);round++){
       runner=makeRunner(routeFor(round,runner.route,()=>round===1?.999:0));
-      await scene.prepare(runner);
+      await scene.prepare(runner,bosses[round]);
       assert.equal(verifyRoute(),wood);
+    }
+    if(gauntlet){
+      const {battle,stepBattle,impact,movieLength}=mod('combat');
+      assert.ok(impact>0 && impact<movieLength,'The HUD and arena share the impact frame');
+      const state=battle(bosses.at(-1));
+      assert.equal(scene.app.root.findComponents('anim').length,2);
+      for(let tick=0;tick<172;tick++)stepBattle(state);
+      scene.drawBattle(state,1/60,false);
+      assert.equal(decks().filter((c:RenderComponent)=>c.entity.enabled).length,0);
+      assert.ok(scene.app.root.findByName('Portcullis').enabled);
+      return {app:scene.app,availability,draw:()=>scene.drawBattle(state,1/60,false),dispose:scene.dispose};
     }
     return {app:scene.app,availability,draw:()=>scene.draw(runner,1/60),dispose:scene.dispose};
   }
@@ -275,8 +288,14 @@ export async function checkScene(root:string,folder:string,compiled:CompiledMult
         assert.ok(device.height>0&&device.height<=canvas.clientHeight);
         assert.ok(lights.every(c=>!c.castShadows));
       }
-      const actor=game==='breakwater-rush'?app.root.findComponent('anim'):null;
-      if (game==='breakwater-rush'){
+      const actor=game.startsWith('breakwater-')?app.root.findComponent('anim'):null;
+      if (game.startsWith('breakwater-')){
+        if(game==='breakwater-gauntlet'){
+          assert.equal(lights.length,1);
+          const bodies=models.filter(m=>m.skinInstance);
+          assert.equal(bodies.length,2);
+          assert.ok(bodies.every(m=>(m.material as StandardMaterial).useLighting));
+        }
         assert.ok(actor?.playing);
         const material=(name:string)=>renders.find(c=>c.entity.name===name)!.meshInstances[0].material as StandardMaterial;
         assert.equal(material('Sky').useFog,false);

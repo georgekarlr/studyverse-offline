@@ -1,0 +1,26 @@
+{
+  "game_type": "study_session",
+  "name": "Breakwater Gauntlet",
+  "bundle_name": null,
+  "description": "Clear eight harbor obstacles, battle a guardian and answer one study question to land the finishing blow.",
+  "framework": "vanilla",
+  "entry_file": "src/main.js",
+  "supported_types": [
+    "flashcard",
+    "multiple_choice",
+    "multiple_select",
+    "fill_blank",
+    "short_answer",
+    "matching",
+    "ordering"
+  ],
+  "session_requirements": {
+    "progressionPolicy": "continuous_only",
+    "allowedEncounterModes": [
+      "completion",
+      "mastery"
+    ],
+    "defaultEncounterMode": "completion",
+    "requiredCheckMode": "after_answering"
+  }
+}
